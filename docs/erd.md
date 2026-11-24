@@ -1,11 +1,12 @@
-# Scout — Diagrama entidad-relación
+# Scout — Diagrama entidad-relación (versión 2)
 
-Sacado de las pantallas «Scout MVP_Students» (23-nov-2026). El esquema completo, con todas las columnas, reglas y vistas, está en [`db/schema.sql`](../db/schema.sql).
+24-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web), y de las decisiones del 24-nov-2026 (abajo). El esquema completo, con todas las columnas, reglas y vistas, está en [`db/schema.sql`](../db/schema.sql): 40 tablas, 15 tipos fijos, 8 reglas automáticas y 6 vistas.
 
-GitHub dibuja el diagrama de abajo solo al abrir este archivo.
+GitHub dibuja el diagrama solo al abrir este archivo. Para que se lea, cada tabla muestra sus llaves y las columnas que explican la relación; las demás están en `db/schema.sql`.
 
 ```mermaid
 erDiagram
+    AUTH_USERS ||--|| USUARIO : "cuenta de Supabase"
     USUARIO ||--o| ESTUDIANTE : "es"
     USUARIO ||--o| RECLUTADOR : "es"
     USUARIO ||--o{ NOTIFICACION : "recibe"
@@ -21,13 +22,17 @@ erDiagram
     ESTUDIANTE ||--o{ ESTUDIANTE_MODALIDAD : "prefiere"
     ESTUDIANTE ||--o{ ESTUDIANTE_CIUDAD_DESEADA : "quiere trabajar en"
     CIUDAD ||--o{ ESTUDIANTE_CIUDAD_DESEADA : ""
-    ESTUDIANTE ||--o{ ESTUDIANTE_HABILIDAD : "tiene"
+    ESTUDIANTE ||--o{ ESTUDIANTE_HABILIDAD : "domina o conoce"
     HABILIDAD ||--o{ ESTUDIANTE_HABILIDAD : ""
+    ESTUDIANTE ||--o{ ESTUDIANTE_IDIOMA : "habla"
+    IDIOMA ||--o{ ESTUDIANTE_IDIOMA : ""
     ESTUDIANTE ||--o{ DOCUMENTO : "sube"
-    ESTUDIANTE ||--o{ ACTIVIDAD_EXTRACURRICULAR : "hizo"
     ESTUDIANTE ||--o{ EXPERIENCIA : "trabajó en"
+    ESTUDIANTE ||--o{ ACTIVIDAD_EXTRACURRICULAR : "participó en"
+    ESTUDIANTE ||--o{ PROYECTO : "hizo"
 
     CIUDAD |o--o{ EMPRESA : "está en"
+    EMPRESA ||--o{ EMPRESA_VALOR : "se describe con"
     EMPRESA ||--o{ EMPRESA_CARRERA : "busca"
     CARRERA ||--o{ EMPRESA_CARRERA : ""
     EMPRESA ||--o{ RECLUTADOR : "emplea"
@@ -43,145 +48,163 @@ erDiagram
     AREA_INTERES |o--o{ VACANTE : "pertenece a"
     CIUDAD |o--o{ VACANTE : "se ubica en"
 
+    ESTUDIANTE ||--o{ VACANTE_VISTA : "abre"
+    VACANTE ||--o{ VACANTE_VISTA : ""
     ESTUDIANTE ||--o{ VACANTE_DESCARTADA : "descarta"
     VACANTE ||--o{ VACANTE_DESCARTADA : ""
     ESTUDIANTE ||--o{ VACANTE_GUARDADA : "guarda"
     VACANTE ||--o{ VACANTE_GUARDADA : ""
+    ESTUDIANTE ||--o{ EMPRESA_VISTA : "visita"
+    EMPRESA ||--o{ EMPRESA_VISTA : ""
+    ESTUDIANTE ||--o{ EMPRESA_GUARDADA : "guarda"
+    EMPRESA ||--o{ EMPRESA_GUARDADA : ""
 
-    VACANTE ||--o{ INVITACION : "invita a"
-    ESTUDIANTE ||--o{ INVITACION : "recibe"
-    RECLUTADOR |o--o{ INVITACION : "envía"
-
-    ESTUDIANTE ||--o{ POSTULACION : "se postula"
+    ESTUDIANTE ||--o{ POSTULACION : "muestra interés o es invitado"
     VACANTE ||--o{ POSTULACION : "recibe"
+    RECLUTADOR |o--o{ POSTULACION : "invita"
     DOCUMENTO |o--o{ POSTULACION : "CV enviado"
-    INVITACION |o--o| POSTULACION : "se vuelve"
     POSTULACION ||--o{ POSTULACION_HISTORIAL : "cambia de estado"
     POSTULACION ||--o{ RESPUESTA_PREGUNTA : "responde"
     VACANTE_PREGUNTA ||--o{ RESPUESTA_PREGUNTA : ""
+    POSTULACION ||--o{ NOTA_CANDIDATO : "tiene notas"
+    RECLUTADOR |o--o{ NOTA_CANDIDATO : "escribe"
     POSTULACION ||--o{ ENTREVISTA : "agenda"
+    RECLUTADOR |o--o{ ENTREVISTA : "agenda"
 
+    EMPRESA ||--o{ CANDIDATO_GUARDADO : "guarda"
+    ESTUDIANTE ||--o{ CANDIDATO_GUARDADO : ""
     ESTUDIANTE ||--o{ VISTA_PERFIL : "es visto"
     EMPRESA ||--o{ VISTA_PERFIL : "ve"
 
+    NOTIFICACION }o--o| VACANTE : "avisa de"
     NOTIFICACION }o--o| POSTULACION : "avisa de"
-    NOTIFICACION }o--o| INVITACION : "avisa de"
     NOTIFICACION }o--o| ENTREVISTA : "avisa de"
 
+    AUTH_USERS {
+        uuid id PK "tabla de Supabase"
+    }
     USUARIO {
-        int id PK
-        varchar correo UK
-        varchar contrasena_hash
-        enum proveedor "correo, google, apple"
+        uuid id PK, FK
         enum rol "estudiante, reclutador, administrador"
         bool es_mayor_de_edad
         timestamptz acepto_terminos_en
-        timestamptz correo_verificado_en
     }
     ESTUDIANTE {
-        int usuario_id PK, FK
+        uuid usuario_id PK, FK
         varchar nombre_completo
-        text foto_url
-        text portada_url
         int ciudad_id FK
         int universidad_id FK
         int carrera_id FK
         smallint semestre
-        date fecha_graduacion
-        varchar bio "100"
-        varchar sobre_mi "600"
+        numeric promedio
+        varchar bio
+        varchar sobre_mi
+        text linkedin_url
+        text github_url
         text portafolio_url
         smallint horas_por_semana
-        date disponible_desde
-        timestamptz registro_terminado_en
+        bool perfil_visible
     }
     RECLUTADOR {
-        int usuario_id PK, FK
+        uuid usuario_id PK, FK
         int empresa_id FK
         varchar nombre_completo
         varchar puesto
+        enum papel "administrador, miembro"
     }
     CIUDAD {
         int id PK
         varchar nombre
-        varchar estado
     }
     UNIVERSIDAD {
         int id PK
-        varchar nombre UK
-        varchar siglas
+        varchar nombre
     }
     CARRERA {
         int id PK
-        varchar nombre UK
+        varchar nombre
     }
     AREA_INTERES {
         int id PK
-        varchar nombre UK
+        varchar nombre
+    }
+    IDIOMA {
+        int id PK
+        varchar nombre
     }
     HABILIDAD {
         int id PK
         varchar nombre
         enum tipo "tecnica, blanda"
         bool aprobada
-        int propuesta_por FK
+        uuid propuesta_por FK
     }
     ESTUDIANTE_AREA_INTERES {
-        int estudiante_id PK, FK
+        uuid estudiante_id PK, FK
         int area_interes_id PK, FK
     }
     ESTUDIANTE_TIPO_PUESTO {
-        int estudiante_id PK, FK
+        uuid estudiante_id PK, FK
         enum tipo PK
     }
     ESTUDIANTE_MODALIDAD {
-        int estudiante_id PK, FK
+        uuid estudiante_id PK, FK
         enum modalidad PK
     }
     ESTUDIANTE_CIUDAD_DESEADA {
-        int estudiante_id PK, FK
+        uuid estudiante_id PK, FK
         int ciudad_id PK, FK
     }
     ESTUDIANTE_HABILIDAD {
-        int estudiante_id PK, FK
+        uuid estudiante_id PK, FK
         int habilidad_id PK, FK
+        enum nivel "domina, conoce"
+    }
+    ESTUDIANTE_IDIOMA {
+        uuid estudiante_id PK, FK
+        int idioma_id PK, FK
+        enum nivel "nativo, A1 ... C2"
+        varchar certificacion
     }
     DOCUMENTO {
         int id PK
-        int estudiante_id FK
+        uuid estudiante_id FK
         enum tipo "cv, carta_recomendacion"
-        varchar nombre_archivo
-        text url
-        int tamano_bytes
+        text ruta "Supabase Storage"
         bool es_predeterminado
-    }
-    ACTIVIDAD_EXTRACURRICULAR {
-        int id PK
-        int estudiante_id FK
-        varchar titulo
-        varchar organizacion
-        text descripcion
     }
     EXPERIENCIA {
         int id PK
-        int estudiante_id FK
+        uuid estudiante_id FK
         varchar organizacion
         varchar puesto
-        date fecha_inicio
-        date fecha_fin
-        text descripcion
+    }
+    ACTIVIDAD_EXTRACURRICULAR {
+        int id PK
+        uuid estudiante_id FK
+        varchar titulo
+    }
+    PROYECTO {
+        int id PK
+        uuid estudiante_id FK
+        varchar titulo
+        varchar categoria
+        varchar herramientas
     }
     EMPRESA {
         int id PK
         varchar nombre UK
-        text logo_url
-        varchar sector
+        varchar industria
         varchar tamano
         int ciudad_id FK
-        bool verificada
-        text como_es_trabajar
-        varchar valores
-        varchar sitio_web
+        smallint anio_fundacion
+        varchar dominio_correo UK
+        timestamptz verificada_en
+    }
+    EMPRESA_VALOR {
+        int id PK
+        int empresa_id FK
+        varchar texto
     }
     EMPRESA_CARRERA {
         int empresa_id PK, FK
@@ -190,27 +213,21 @@ erDiagram
     VACANTE {
         int id PK
         int empresa_id FK
-        int creada_por FK
+        uuid creada_por FK
         varchar titulo
-        text descripcion
         int area_interes_id FK
-        enum tipo
         enum modalidad
         int ciudad_id FK
-        smallint horas_por_semana
-        numeric pago_mensual
-        char moneda
-        smallint duracion_meses
-        date fecha_inicio
+        enum tipo
+        numeric sueldo_minimo
+        numeric sueldo_maximo
         smallint semestre_minimo
         date fecha_limite
-        enum estado "borrador, abierta, cerrada"
+        enum estado "borrador, activa, cerrada"
     }
     VACANTE_RESPONSABILIDAD {
         int id PK
         int vacante_id FK
-        smallint orden
-        varchar texto
     }
     VACANTE_HABILIDAD {
         int vacante_id PK, FK
@@ -224,121 +241,169 @@ erDiagram
     VACANTE_PREGUNTA {
         int id PK
         int vacante_id FK
-        smallint orden
-        varchar texto
         bool obligatoria
     }
+    VACANTE_VISTA {
+        bigint id PK
+        int vacante_id FK
+        uuid estudiante_id FK
+    }
     VACANTE_DESCARTADA {
-        int estudiante_id PK, FK
+        uuid estudiante_id PK, FK
         int vacante_id PK, FK
-        timestamptz descartada_en
     }
     VACANTE_GUARDADA {
-        int estudiante_id PK, FK
+        uuid estudiante_id PK, FK
         int vacante_id PK, FK
-        timestamptz guardada_en
-        bool es_prioridad
-        timestamptz marcada_prioridad_en
     }
-    INVITACION {
-        int id PK
-        int vacante_id FK
-        int estudiante_id FK
-        int reclutador_id FK
-        date fecha_limite
-        enum estado "pendiente, aceptada, rechazada, vencida"
+    EMPRESA_VISTA {
+        bigint id PK
+        int empresa_id FK
+        uuid estudiante_id FK
+    }
+    EMPRESA_GUARDADA {
+        uuid estudiante_id PK, FK
+        int empresa_id PK, FK
     }
     POSTULACION {
         int id PK
-        int estudiante_id FK
+        uuid estudiante_id FK
         int vacante_id FK
+        enum origen "estudiante, empresa"
+        enum estado "interesado ... contratado"
+        bool es_super_like
+        timestamptz revisada_en
+        uuid invitado_por FK
         int documento_id FK
-        int invitacion_id FK
-        enum origen "estudiante, invitacion"
-        varchar motivo "500"
-        varchar nota_empresa "300"
-        enum estado "enviada ... contratado"
-        timestamptz creada_en
+        timestamptz aplico_en
     }
     POSTULACION_HISTORIAL {
-        int id PK
+        bigint id PK
         int postulacion_id FK
         enum estado
         timestamptz cambiado_en
-        int cambiado_por FK
     }
     RESPUESTA_PREGUNTA {
         int postulacion_id PK, FK
         int pregunta_id PK, FK
-        text respuesta
+    }
+    NOTA_CANDIDATO {
+        int id PK
+        int postulacion_id FK
+        uuid autor_id FK
+    }
+    CANDIDATO_GUARDADO {
+        int empresa_id PK, FK
+        uuid estudiante_id PK, FK
     }
     ENTREVISTA {
         int id PK
         int postulacion_id FK
+        uuid agendada_por FK
         timestamptz inicia_en
-        smallint duracion_min
-        enum modalidad
-        text enlace
-        enum estado
     }
     VISTA_PERFIL {
-        int id PK
-        int estudiante_id FK
+        bigint id PK
+        uuid estudiante_id FK
         int empresa_id FK
-        timestamptz vista_en
     }
     NOTIFICACION {
-        int id PK
-        int usuario_id FK
+        bigint id PK
+        uuid usuario_id FK
         enum tipo
-        varchar titulo
-        varchar cuerpo
+        int vacante_id FK
         int postulacion_id FK
-        int invitacion_id FK
         int entrevista_id FK
         timestamptz leida_en
     }
 ```
 
+## El camino de una postulación
+
+Una sola fila de `postulacion` por estudiante y vacante, de principio a fin. Son las columnas del Panel del reclutador.
+
+| Estado | Columna del reclutador | Cómo llega ahí | Lo que ve el estudiante |
+|---|---|---|---|
+| `interesado` | Mostró interés | El estudiante da corazón (o estrella = super like) en Descubrir, o «Me interesa» en la ficha | Enviada |
+| `invitado` | Invitado a aplicar | La empresa lo invita, haya mostrado interés o no | Invitación (pantalla Confirmar aplicación) |
+| `aplico` | Aplicó | El estudiante elige CV, responde las preguntas y envía | En revisión |
+| `entrevista` | Entrevista | La empresa agenda la entrevista | Entrevista |
+| `oferta` | Oferta | La empresa hace la oferta | Oferta |
+| `contratado` | — | El estudiante acepta la oferta | — |
+| `rechazado` | Rechazados | La empresa lo descarta | — |
+| `declinado` | — | El estudiante rechaza la invitación o la oferta | — |
+| `retirado` | — | El estudiante se retira | — |
+
 ## De qué pantalla sale cada tabla
 
 | Pantalla | Tablas |
 |---|---|
-| Crea tu cuenta, Log in | `usuario` |
-| Registro 1 · Datos básicos | `estudiante`, `ciudad`, `universidad`, `carrera` |
-| Registro 2 · Intereses y preferencias | `estudiante_area_interes`, `estudiante_tipo_puesto`, `estudiante_modalidad`, `estudiante_ciudad_deseada`, y en `estudiante` las horas y la fecha de disponibilidad |
-| Registro 3 · Habilidades | `habilidad`, `estudiante_habilidad` |
-| Registro 4 · Documentos | `documento`, `actividad_extracurricular`, y en `estudiante` el portafolio |
-| Inicio | vista `resumen_estudiante`, vista `perfil_completo`, `postulacion`, vista `match_estudiante_vacante` |
-| Descubrir | `vacante`, `vacante_habilidad`, `vacante_descartada` (la X), `vacante_guardada` (la estrella), `postulacion` (el corazón) |
-| Ficha de vacante | `vacante`, `vacante_responsabilidad`, `vacante_habilidad`, `vacante_carrera`, `postulacion_historial` |
-| Me interesa | `postulacion` (motivo), `vacante_guardada` (prioridad) |
-| Confirmar aplicación | `invitacion`, `postulacion`, `documento`, `vacante_pregunta`, `respuesta_pregunta` |
-| Guardadas | `vacante_guardada`, `postulacion` |
-| Perfil, Editar perfil | `estudiante`, `documento`, `experiencia`, `estudiante_area_interes`, vista `resumen_estudiante` |
-| Notificaciones | `notificacion`, `entrevista`, `invitacion`, `vista_perfil` |
-| Perfil de empresa | `empresa`, `empresa_carrera`, vista `estadisticas_empresa` |
+| Estudiante: Crea tu cuenta, Log in · Reclutador: Acceso, Registro de empresa | `auth.users` (Supabase), `usuario`, `reclutador`, `empresa` (dominio del correo) |
+| Registro 1 a 4 del estudiante, Editar perfil | `estudiante`, `estudiante_area_interes`, `estudiante_tipo_puesto`, `estudiante_modalidad`, `estudiante_ciudad_deseada`, `estudiante_habilidad`, `documento`, `actividad_extracurricular` |
+| Inicio, Perfil del estudiante | vistas `resumen_estudiante`, `perfil_completo`, `match_estudiante_vacante`; `postulacion`, `experiencia` |
+| Descubrir | `vacante`, `vacante_vista`, `vacante_descartada` (X), `postulacion` (corazón y estrella) |
+| Ficha de vacante, Me interesa | `vacante`, `vacante_responsabilidad`, `vacante_habilidad`, `vacante_carrera`, `vacante_guardada`, `postulacion` |
+| Confirmar aplicación | `postulacion`, `documento`, `vacante_pregunta`, `respuesta_pregunta` |
+| Guardadas | `vacante_guardada`, `postulacion` (las prioridades son los super likes) |
+| Notificaciones (las dos) | `notificacion`, `entrevista` |
+| Perfil de empresa (las dos) | `empresa`, `empresa_valor`, `empresa_carrera`, `empresa_vista`, `empresa_guardada`, vistas `resumen_empresa` y `respuesta_empresa` |
+| Panel, Panel vacío | vistas `resumen_empresa`, `resumen_vacante`; `postulacion` |
+| Mis vacantes, Publicar vacante (5 pasos) | `vacante`, `vacante_habilidad`, `vacante_carrera`, `vacante_responsabilidad`, `vacante_pregunta`, vista `resumen_vacante` |
+| Detalle de vacante | `postulacion`, `candidato_guardado`, vistas `resumen_vacante` y `match_estudiante_vacante` |
+| Perfil del candidato | `estudiante`, `estudiante_idioma`, `estudiante_habilidad`, `proyecto`, `actividad_extracurricular`, `documento`, `vista_perfil`, `candidato_guardado` |
+| Revisión de documentos | `postulacion`, `documento`, `respuesta_pregunta`, `nota_candidato` |
 
 ## Lo que se calcula y no se guarda
 
-- **% de match**: vista `match_estudiante_vacante`. Fórmula provisional: 70 % habilidades necesarias, 20 % habilidades que suman puntos, 10 % carrera.
-- **% de perfil completo**: vista `perfil_completo`, diez apartados de 10 % cada uno.
-- **Tasa de respuesta, días típicos de respuesta, vacantes abiertas, estudiantes contratados**: vista `estadisticas_empresa`.
-- **Vistas al perfil de la semana, empresas que lo vieron, postulaciones activas, entrevistas, guardadas, prioridades disponibles**: vista `resumen_estudiante`.
+| Vista | Qué da | Dónde se ve |
+|---|---|---|
+| `match_estudiante_vacante` | % de match y compatibilidad alta (≥ 70 %), media (51–69 %) o baja (≤ 50 %); habilidades necesarias que cumple | Descubrir, Ficha, Panel, Detalle de vacante, Perfil del candidato |
+| `perfil_completo` | % de perfil completo, diez apartados de 10 % | Inicio y Perfil del estudiante |
+| `resumen_estudiante` | Vistas al perfil, postulaciones activas, entrevistas, guardadas, prioridades disponibles, horas típicas de respuesta | Inicio, Perfil del estudiante, Perfil del candidato |
+| `resumen_vacante` | Interesados, aplicaron, por revisar, visualizaciones, tasa de interés, días restantes, match promedio | Mis vacantes, Detalle de vacante, Panel |
+| `resumen_empresa` | Candidatos activos, sin revisar, esperan más de 7 días, entrevistas de la semana, visitas al perfil, estudiantes que la guardaron, contratados | Panel, Perfil de empresa |
+| `respuesta_empresa` | Tasa de respuesta y días típicos de respuesta, sobre las últimas 30 postulaciones | Perfil de empresa (las dos versiones) |
+
+Fórmula del match: 60 % habilidades necesarias + 15 % habilidades que suman + 10 % carrera + 10 % modalidad + 5 % semestre mínimo.
 
 ## Reglas que pone la base de datos
 
 - Hasta 3 áreas de interés por estudiante.
-- Hasta 5 prioridades en los últimos 7 días.
+- Hasta 5 super likes (prioridades) en los últimos 7 días.
 - Un solo CV predeterminado por estudiante; PDF de máximo 5 MB.
-- El CV de una postulación tiene que ser del mismo estudiante.
-- Una sola postulación por estudiante y vacante; una sola invitación por estudiante y vacante.
+- Desde «aplicó» en adelante, la postulación tiene CV y fecha de aplicación; el CV es del mismo estudiante y no se puede borrar mientras esté en una postulación.
+- Una sola postulación por estudiante y vacante.
+- Quien invita, agenda una entrevista o escribe una nota tiene que ser reclutador de la empresa de esa vacante.
+- Un borrador puede estar incompleto; una vacante publicada tiene descripción, modalidad, tipo y, si no es remota, ciudad.
 - Cada cambio de estado de una postulación se anota solo en `postulacion_historial`.
-- Una vacante que no es remota necesita ciudad.
+- La interfaz automática de Supabase no ve ninguna tabla: todas tienen la seguridad por filas encendida y sin permisos. El backend no se ve afectado.
 
-## Decisiones abiertas
+## Decisiones tomadas (24-nov-2026)
 
-1. **Dónde vive la prioridad.** Está en `vacante_guardada` porque en Guardadas hay prioridades «Sin postular». Si la empresa debe ver que una postulación fue prioritaria, se consulta uniendo con `vacante_guardada`.
-2. **La estrella de Descubrir** se tomó como «guardar». Si David la diseñó como «prioridad», basta con poner `es_prioridad = TRUE` al guardar.
-3. **El lado del reclutador** no tiene pantallas todavía; `reclutador`, `invitacion` y `entrevista` tienen sólo lo que el lado del estudiante necesita.
-4. **La fórmula del match** es provisional.
+| # | Decisión | Queda así |
+|---|---|---|
+| 1.1 | Dónde vive la base | Supabase |
+| 1.2 | Quién maneja las cuentas | Supabase Auth (correo, Google, Apple, Microsoft); `usuario.id` es el identificador de Supabase |
+| 1.3 | Dónde se guardan los archivos | Supabase Storage; la base guarda la ruta |
+| 1.4 | Quién escribe en la base | Todo pasa por el backend; el frontend usa Supabase sólo para iniciar sesión |
+| 1.5 | Versión de PostgreSQL | La de Supabase (17); el esquema se prueba en 17 |
+| 1.6 | Cómo se crea la base | Migraciones de Alembic; la primera carga este esquema completo |
+| 2.1 | Dónde vive la prioridad | En la postulación, como super like (lo resolvieron las pantallas del reclutador) |
+| 2.2 | Qué hace la estrella de Descubrir | Super like |
+| 2.3 | La empresa ve la prioridad | Sí («Dio super like a la vacante») |
+| 2.4 | Fórmula del match | La de arriba |
+| 2.5 | Se puede postular sin CV | Mostrar interés, sí; aplicar, no |
+| 3.1 | Reclutadores por empresa | Varios; uno es administrador |
+| 3.2 | Verificación de empresa | Por el dominio del correo del reclutador (pantalla de registro); el administrador del sistema puede verificar a mano |
+| 3.3 | Formulario de vacante | Los campos del paso 1 están en `vacante`; los pasos 2 a 5 se tomaron de la Ficha de vacante |
+| 3.4 | Tipos de pregunta | Sólo texto libre |
+| 3.5 | Buscar estudiantes que no se postularon | Sí, si el estudiante tiene el perfil visible |
+| 3.6 | Etapas | Las mismas para todas las empresas (tabla de arriba) |
+| 3.7 | Notas y motivo de rechazo | Notas privadas (`nota_candidato`) y motivo de rechazo opcional |
+| 3.8 | Entrevistas | El reclutador fija la hora |
+| 3.9 | Mensajes | No en esta versión |
+
+## Pendiente de revisar con David
+
+- Las pantallas muestran sólo el paso 1 de Publicar vacante y el paso 1 del registro de empresa. Si los pasos que faltan piden algo que no esté en `vacante` o en `empresa`, hay que agregarlo.
+- La pregunta de «¿Con qué herramienta de visualización tienes más experiencia?» trae un ícono de ojo tachado en Revisión de documentos. Si significa algo (por ejemplo, una pregunta que el estudiante no ve), falta una columna.
