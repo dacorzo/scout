@@ -1,6 +1,8 @@
-# Scout — Diagrama entidad-relación (versión 2)
+# Scout — Diagrama entidad-relación (versión 3)
 
-24-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web), y de las decisiones del 24-nov-2026 (abajo). El esquema completo, con todas las columnas, reglas y vistas, está en [`db/schema.sql`](../db/schema.sql): 40 tablas, 15 tipos fijos, 8 reglas automáticas y 6 vistas.
+24-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web, con los 5 pasos de Publicar vacante y los 4 del Registro de empresa), y de las decisiones del 24-nov-2026 (abajo). El esquema completo, con todas las columnas, reglas y vistas, está en [`db/schema.sql`](../db/schema.sql): 44 tablas, 18 tipos fijos, 11 reglas automáticas y 6 vistas.
+
+La versión 3 cambia a la 2 con [`db/migraciones/0002_pasos_publicar_vacante_y_registro.sql`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql).
 
 GitHub dibuja el diagrama solo al abrir este archivo. Para que se lea, cada tabla muestra sus llaves y las columnas que explican la relación; las demás están en `db/schema.sql`.
 
@@ -32,7 +34,8 @@ erDiagram
     ESTUDIANTE ||--o{ PROYECTO : "hizo"
 
     CIUDAD |o--o{ EMPRESA : "está en"
-    EMPRESA ||--o{ EMPRESA_VALOR : "se describe con"
+    EMPRESA ||--o{ EMPRESA_VALOR : "elige hasta 3"
+    VALOR ||--o{ EMPRESA_VALOR : ""
     EMPRESA ||--o{ EMPRESA_CARRERA : "busca"
     CARRERA ||--o{ EMPRESA_CARRERA : ""
     EMPRESA ||--o{ RECLUTADOR : "emplea"
@@ -44,7 +47,12 @@ erDiagram
     HABILIDAD ||--o{ VACANTE_HABILIDAD : ""
     VACANTE ||--o{ VACANTE_CARRERA : "es para"
     CARRERA ||--o{ VACANTE_CARRERA : ""
+    VACANTE ||--o{ VACANTE_UNIVERSIDAD : "prefiere"
+    UNIVERSIDAD ||--o{ VACANTE_UNIVERSIDAD : ""
+    VACANTE ||--o{ VACANTE_BENEFICIO : "ofrece"
     VACANTE ||--o{ VACANTE_PREGUNTA : "pregunta"
+    VACANTE_PREGUNTA ||--o{ VACANTE_PREGUNTA_OPCION : "da a elegir"
+    VACANTE_PREGUNTA_OPCION |o--o{ RESPUESTA_PREGUNTA : "elegida en"
     AREA_INTERES |o--o{ VACANTE : "pertenece a"
     CIUDAD |o--o{ VACANTE : "se ubica en"
 
@@ -132,6 +140,11 @@ erDiagram
         int id PK
         varchar nombre
     }
+    VALOR {
+        int id PK
+        varchar nombre UK
+        bool aprobado
+    }
     HABILIDAD {
         int id PK
         varchar nombre
@@ -199,12 +212,12 @@ erDiagram
         int ciudad_id FK
         smallint anio_fundacion
         varchar dominio_correo UK
-        timestamptz verificada_en
+        enum estado_verificacion "en_revision, verificada, rechazada"
+        enum metodo_verificacion "dominio, manual"
     }
     EMPRESA_VALOR {
-        int id PK
-        int empresa_id FK
-        varchar texto
+        int empresa_id PK, FK
+        int valor_id PK, FK
     }
     EMPRESA_CARRERA {
         int empresa_id PK, FK
@@ -215,6 +228,8 @@ erDiagram
         int empresa_id FK
         uuid creada_por FK
         varchar titulo
+        text candidato_ideal
+        text cultura
         int area_interes_id FK
         enum modalidad
         int ciudad_id FK
@@ -233,6 +248,16 @@ erDiagram
         int vacante_id PK, FK
         int habilidad_id PK, FK
         enum peso "necesaria, suma_puntos"
+        smallint orden
+    }
+    VACANTE_UNIVERSIDAD {
+        int vacante_id PK, FK
+        int universidad_id PK, FK
+    }
+    VACANTE_BENEFICIO {
+        int id PK
+        int vacante_id FK
+        varchar texto
     }
     VACANTE_CARRERA {
         int vacante_id PK, FK
@@ -241,7 +266,14 @@ erDiagram
     VACANTE_PREGUNTA {
         int id PK
         int vacante_id FK
+        enum tipo "texto_libre, si_no, opcion_multiple"
+        bool privada
         bool obligatoria
+    }
+    VACANTE_PREGUNTA_OPCION {
+        int id PK
+        int pregunta_id FK
+        varchar texto
     }
     VACANTE_VISTA {
         bigint id PK
@@ -286,6 +318,9 @@ erDiagram
     RESPUESTA_PREGUNTA {
         int postulacion_id PK, FK
         int pregunta_id PK, FK
+        text texto
+        bool si_no
+        int opcion_id FK
     }
     NOTA_CANDIDATO {
         int id PK
@@ -338,17 +373,23 @@ Una sola fila de `postulacion` por estudiante y vacante, de principio a fin. Son
 
 | Pantalla | Tablas |
 |---|---|
-| Estudiante: Crea tu cuenta, Log in · Reclutador: Acceso, Registro de empresa | `auth.users` (Supabase), `usuario`, `reclutador`, `empresa` (dominio del correo) |
+| Estudiante: Crea tu cuenta, Log in · Reclutador: Acceso | `auth.users` (Supabase), `usuario` |
+| Registro de empresa (4 pasos: tu cuenta, tu empresa, cómo es tu empresa, en revisión) | `usuario`, `reclutador`, `empresa` (dominio del correo y verificación), `empresa_carrera`, `valor`, `empresa_valor` |
 | Registro 1 a 4 del estudiante, Editar perfil | `estudiante`, `estudiante_area_interes`, `estudiante_tipo_puesto`, `estudiante_modalidad`, `estudiante_ciudad_deseada`, `estudiante_habilidad`, `documento`, `actividad_extracurricular` |
 | Inicio, Perfil del estudiante | vistas `resumen_estudiante`, `perfil_completo`, `match_estudiante_vacante`; `postulacion`, `experiencia` |
 | Descubrir | `vacante`, `vacante_vista`, `vacante_descartada` (X), `postulacion` (corazón y estrella) |
 | Ficha de vacante, Me interesa | `vacante`, `vacante_responsabilidad`, `vacante_habilidad`, `vacante_carrera`, `vacante_guardada`, `postulacion` |
-| Confirmar aplicación | `postulacion`, `documento`, `vacante_pregunta`, `respuesta_pregunta` |
+| Confirmar aplicación | `postulacion`, `documento`, `vacante_pregunta`, `vacante_pregunta_opcion`, `respuesta_pregunta` |
 | Guardadas | `vacante_guardada`, `postulacion` (las prioridades son los super likes) |
 | Notificaciones (las dos) | `notificacion`, `entrevista` |
-| Perfil de empresa (las dos) | `empresa`, `empresa_valor`, `empresa_carrera`, `empresa_vista`, `empresa_guardada`, vistas `resumen_empresa` y `respuesta_empresa` |
+| Perfil de empresa (las dos) | `empresa`, `valor`, `empresa_valor`, `empresa_carrera`, `empresa_vista`, `empresa_guardada`, vistas `resumen_empresa` y `respuesta_empresa` |
 | Panel, Panel vacío | vistas `resumen_empresa`, `resumen_vacante`; `postulacion` |
-| Mis vacantes, Publicar vacante (5 pasos) | `vacante`, `vacante_habilidad`, `vacante_carrera`, `vacante_responsabilidad`, `vacante_pregunta`, vista `resumen_vacante` |
+| Mis vacantes | `vacante`, vista `resumen_vacante` |
+| Publicar vacante 1 · Lo básico | `vacante` |
+| Publicar vacante 2 · El candidato | `vacante` (candidato ideal, semestre mínimo), `vacante_universidad`, `vacante_carrera` |
+| Publicar vacante 3 · Skills | `vacante_habilidad` (indispensable o deseable, en orden) |
+| Publicar vacante 4 · La vacante | `vacante` (descripción, cultura), `vacante_responsabilidad`, `vacante_beneficio` |
+| Publicar vacante 5 · Preguntas | `vacante_pregunta`, `vacante_pregunta_opcion` |
 | Detalle de vacante | `postulacion`, `candidato_guardado`, vistas `resumen_vacante` y `match_estudiante_vacante` |
 | Perfil del candidato | `estudiante`, `estudiante_idioma`, `estudiante_habilidad`, `proyecto`, `actividad_extracurricular`, `documento`, `vista_perfil`, `candidato_guardado` |
 | Revisión de documentos | `postulacion`, `documento`, `respuesta_pregunta`, `nota_candidato` |
@@ -368,7 +409,9 @@ Fórmula del match: 60 % habilidades necesarias + 15 % habilidades que suman + 1
 
 ## Reglas que pone la base de datos
 
-- Hasta 3 áreas de interés por estudiante.
+- Hasta 3 áreas de interés por estudiante; hasta 3 valores por empresa; hasta 5 preguntas por vacante.
+- Cada respuesta corresponde al tipo de su pregunta (texto, sí/no u opción de esa misma pregunta), y la pregunta es de la vacante de la postulación.
+- Una empresa está «verificada» sólo con fecha y método (por dominio o a mano).
 - Hasta 5 super likes (prioridades) en los últimos 7 días.
 - Un solo CV predeterminado por estudiante; PDF de máximo 5 MB.
 - Desde «aplicó» en adelante, la postulación tiene CV y fecha de aplicación; el CV es del mismo estudiante y no se puede borrar mientras esté en una postulación.
@@ -383,9 +426,9 @@ Fórmula del match: 60 % habilidades necesarias + 15 % habilidades que suman + 1
 | # | Decisión | Queda así |
 |---|---|---|
 | 1.1 | Dónde vive la base | Supabase |
-| 1.2 | Quién maneja las cuentas | Supabase Auth (correo, Google, Apple, Microsoft); `usuario.id` es el identificador de Supabase |
+| 1.2 | Quién maneja las cuentas | Supabase Auth con correo, Google y Microsoft (Apple no); `usuario.id` es el identificador de Supabase |
 | 1.3 | Dónde se guardan los archivos | Supabase Storage; la base guarda la ruta |
-| 1.4 | Quién escribe en la base | Todo pasa por el backend; el frontend usa Supabase sólo para iniciar sesión |
+| 1.4 | Quién escribe en la base | Todo pasa por el backend; el frontend usa Supabase sólo para iniciar sesión y manda al backend el comprobante de la sesión en cada llamada |
 | 1.5 | Versión de PostgreSQL | La de Supabase (17); el esquema se prueba en 17 |
 | 1.6 | Cómo se crea la base | Migraciones de Alembic; la primera carga este esquema completo |
 | 2.1 | Dónde vive la prioridad | En la postulación, como super like (lo resolvieron las pantallas del reclutador) |
@@ -394,16 +437,18 @@ Fórmula del match: 60 % habilidades necesarias + 15 % habilidades que suman + 1
 | 2.4 | Fórmula del match | La de arriba |
 | 2.5 | Se puede postular sin CV | Mostrar interés, sí; aplicar, no |
 | 3.1 | Reclutadores por empresa | Varios; uno es administrador |
-| 3.2 | Verificación de empresa | Por el dominio del correo del reclutador (pantalla de registro); el administrador del sistema puede verificar a mano |
-| 3.3 | Formulario de vacante | Los campos del paso 1 están en `vacante`; los pasos 2 a 5 se tomaron de la Ficha de vacante |
-| 3.4 | Tipos de pregunta | Sólo texto libre |
+| 3.2 | Verificación de empresa | Sola si el dominio del correo coincide con el sitio web; si no, queda en revisión y se revisa a mano en 1–2 días hábiles |
+| 3.3 | Formulario de vacante | Los 5 pasos de Publicar vacante (tabla de arriba) |
+| 3.4 | Tipos de pregunta | Texto libre, sí/no y opción múltiple; máximo 5 por vacante; cada una «Privada» o «Compartida» |
 | 3.5 | Buscar estudiantes que no se postularon | Sí, si el estudiante tiene el perfil visible |
 | 3.6 | Etapas | Las mismas para todas las empresas (tabla de arriba) |
 | 3.7 | Notas y motivo de rechazo | Notas privadas (`nota_candidato`) y motivo de rechazo opcional |
 | 3.8 | Entrevistas | El reclutador fija la hora |
 | 3.9 | Mensajes | No en esta versión |
+| 4.1 | Apps | La del estudiante y la del reclutador son apps distintas; comparten esta base y el mismo backend |
 
 ## Pendiente de revisar con David
 
-- Las pantallas muestran sólo el paso 1 de Publicar vacante y el paso 1 del registro de empresa. Si los pasos que faltan piden algo que no esté en `vacante` o en `empresa`, hay que agregarlo.
-- La pregunta de «¿Con qué herramienta de visualización tienes más experiencia?» trae un ícono de ojo tachado en Revisión de documentos. Si significa algo (por ejemplo, una pregunta que el estudiante no ve), falta una columna.
+- **«Privada / Compartida»** en las preguntas (paso 5): la columna `vacante_pregunta.privada` ya existe, pero falta saber qué hace. El ojo tachado de Revisión de documentos no significa nada, según David.
+- **Duración e inicio:** la Ficha de vacante muestra «6 meses» y «Ene 2027», pero Publicar vacante no los pide. Las columnas `duracion_meses` y `fecha_inicio` existen y pueden quedar vacías.
+- **Paso 4 de Publicar vacante:** los cuadros de texto muestran «[object Object]» en el prototipo; es un error de la pantalla, no del esquema.

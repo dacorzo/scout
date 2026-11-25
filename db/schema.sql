@@ -1,13 +1,14 @@
 -- =====================================================================
--- Scout — esquema de la base de datos (versión 2, 24-nov-2026)
+-- Scout — esquema de la base de datos (versión 3, 24-nov-2026)
 -- PostgreSQL 17 en Supabase.
 --
 -- Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y
--- «Scout Recruiter Web App» (reclutador, web), y de las decisiones del
+-- «Scout Recruiter Web App» (reclutador, web, con los pasos completos de
+-- Publicar vacante y Registro de empresa), y de las decisiones del
 -- 24-nov-2026 (ver docs/erd.md, «Decisiones tomadas»).
 --
 -- Cómo encaja con Supabase:
---   · Las cuentas (correo y contraseña, Google, Apple, Microsoft) las
+--   · Las cuentas (correo y contraseña, Google, Microsoft) las
 --     maneja Supabase Auth en su tabla auth.users. Aquí, `usuario` sólo
 --     guarda lo que Supabase no: el papel y la aceptación de términos.
 --   · Todo lo lee y escribe el backend, que se conecta directo a la base.
@@ -50,6 +51,11 @@ CREATE TYPE estado_postulacion   AS ENUM ('interesado', 'invitado', 'aplico', 'e
                                           'contratado', 'rechazado', 'declinado', 'retirado');
 CREATE TYPE origen_postulacion   AS ENUM ('estudiante', 'empresa');
 CREATE TYPE estado_entrevista    AS ENUM ('agendada', 'realizada', 'cancelada');
+CREATE TYPE tipo_pregunta        AS ENUM ('texto_libre', 'si_no', 'opcion_multiple');
+-- Registro de empresa: si el dominio del correo coincide con el sitio web se verifica sola;
+-- si no, queda «en revisión» y la revisamos a mano en 1–2 días hábiles.
+CREATE TYPE estado_verificacion  AS ENUM ('en_revision', 'verificada', 'rechazada');
+CREATE TYPE metodo_verificacion  AS ENUM ('dominio', 'manual');
 CREATE TYPE modalidad_entrevista AS ENUM ('videollamada', 'presencial', 'telefono');
 CREATE TYPE tipo_notificacion    AS ENUM (
     -- para el estudiante
@@ -90,6 +96,15 @@ CREATE TABLE area_interes (
 CREATE TABLE idioma (
     id      INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre  VARCHAR(60) NOT NULL UNIQUE
+);
+
+-- «Valores de tu empresa» (Registro de empresa, paso 3): Aprendizaje continuo,
+-- Transparencia, Impacto social, Innovación, Diversidad, Colaboración,
+-- Excelencia, Autonomía. «Otro» agrega uno nuevo, pendiente de revisar.
+CREATE TABLE valor (
+    id        INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nombre    VARCHAR(60) NOT NULL UNIQUE,
+    aprobado  BOOLEAN NOT NULL DEFAULT TRUE
 );
 
 -- ---------------------------------------------------------------------
@@ -242,23 +257,25 @@ CREATE TABLE empresa (
     ciudad_id           INTEGER REFERENCES ciudad(id),
     anio_fundacion      SMALLINT CHECK (anio_fundacion BETWEEN 1800 AND 2100),
     descripcion         TEXT,                     -- «Sobre la empresa»
-    como_es_trabajar    TEXT,
+    como_es_trabajar    VARCHAR(500),
     sitio_web           VARCHAR(255),
     linkedin_url        TEXT,
     instagram           VARCHAR(100),
     correo_contacto     VARCHAR(255),
-    dominio_correo      VARCHAR(255) UNIQUE,      -- para verificarla por el correo de sus reclutadores
-    verificada_en       TIMESTAMPTZ,              -- vacío = no verificada
-    creada_en           TIMESTAMPTZ NOT NULL DEFAULT now()
+    dominio_correo      VARCHAR(255) UNIQUE,      -- el del correo de quien la registró
+    estado_verificacion estado_verificacion NOT NULL DEFAULT 'en_revision',
+    metodo_verificacion metodo_verificacion,
+    verificada_en       TIMESTAMPTZ,
+    creada_en           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((estado_verificacion = 'verificada')
+           = (verificada_en IS NOT NULL AND metodo_verificacion IS NOT NULL))
 );
 
--- Etiquetas de «Cómo es trabajar aquí» (Aprendizaje continuo, Transparencia, Impacto)
+-- Hasta 3 valores por empresa (se ven en «Cómo es trabajar aquí»)
 CREATE TABLE empresa_valor (
-    id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    empresa_id  INTEGER NOT NULL REFERENCES empresa(id) ON DELETE CASCADE,
-    orden       SMALLINT NOT NULL,
-    texto       VARCHAR(60) NOT NULL,
-    UNIQUE (empresa_id, orden)
+    empresa_id  INTEGER REFERENCES empresa(id) ON DELETE CASCADE,
+    valor_id    INTEGER REFERENCES valor(id),
+    PRIMARY KEY (empresa_id, valor_id)
 );
 
 CREATE TABLE empresa_carrera (
@@ -296,10 +313,13 @@ CREATE TABLE vacante (
     sueldo_visible    BOOLEAN NOT NULL DEFAULT TRUE,      -- «No especificar sueldo» = FALSE
     moneda            CHAR(3) NOT NULL DEFAULT 'MXN',
     fecha_limite      DATE,
-    -- paso 2: el candidato
+    -- paso 2: el candidato (universidades y carreras preferidas, en sus tablas)
+    candidato_ideal   TEXT,                               -- «Buscamos a alguien curioso…»
     semestre_minimo   SMALLINT CHECK (semestre_minimo BETWEEN 1 AND 14),
-    -- paso 4: la vacante
+    -- paso 4: la vacante (responsabilidades y beneficios, en sus tablas)
     descripcion       TEXT,
+    cultura           TEXT,                               -- «Así es la vida aquí»
+    -- la Ficha de vacante las muestra, pero Publicar vacante todavía no las pide
     duracion_meses    SMALLINT CHECK (duracion_meses > 0),
     fecha_inicio      DATE,
     -- estado
@@ -323,29 +343,57 @@ CREATE TABLE vacante_responsabilidad (
     UNIQUE (vacante_id, orden)
 );
 
--- paso 3: skills («Necesitas» y «Suman puntos»)
+CREATE TABLE vacante_beneficio (
+    id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    vacante_id  INTEGER NOT NULL REFERENCES vacante(id) ON DELETE CASCADE,
+    orden       SMALLINT NOT NULL,
+    texto       VARCHAR(300) NOT NULL,
+    UNIQUE (vacante_id, orden)
+);
+
+-- paso 3: skills «Indispensable» (necesaria) y «Deseable» (suma puntos), en orden de importancia
 CREATE TABLE vacante_habilidad (
     vacante_id    INTEGER REFERENCES vacante(id) ON DELETE CASCADE,
     habilidad_id  INTEGER REFERENCES habilidad(id),
     peso          peso_habilidad NOT NULL,
-    PRIMARY KEY (vacante_id, habilidad_id)
+    orden         SMALLINT NOT NULL,
+    PRIMARY KEY (vacante_id, habilidad_id),
+    UNIQUE (vacante_id, peso, orden)
 );
 
--- paso 2: «Para quién»
+-- paso 2: «Carreras preferidas»
 CREATE TABLE vacante_carrera (
     vacante_id  INTEGER REFERENCES vacante(id) ON DELETE CASCADE,
     carrera_id  INTEGER REFERENCES carrera(id),
     PRIMARY KEY (vacante_id, carrera_id)
 );
 
--- paso 5: preguntas propias (sólo texto libre)
+-- paso 2: «Universidades preferidas» (vacío = cualquier universidad)
+CREATE TABLE vacante_universidad (
+    vacante_id      INTEGER REFERENCES vacante(id) ON DELETE CASCADE,
+    universidad_id  INTEGER REFERENCES universidad(id),
+    PRIMARY KEY (vacante_id, universidad_id)
+);
+
+-- paso 5: «Preguntas para candidatos», máximo 5 por vacante
 CREATE TABLE vacante_pregunta (
     id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     vacante_id   INTEGER NOT NULL REFERENCES vacante(id) ON DELETE CASCADE,
     orden        SMALLINT NOT NULL,
     texto        VARCHAR(300) NOT NULL,
+    tipo         tipo_pregunta NOT NULL DEFAULT 'texto_libre',
+    privada      BOOLEAN NOT NULL DEFAULT FALSE,      -- interruptor «Privada / Compartida»
     obligatoria  BOOLEAN NOT NULL DEFAULT TRUE,
     UNIQUE (vacante_id, orden)
+);
+
+-- Opciones de una pregunta de opción múltiple
+CREATE TABLE vacante_pregunta_opcion (
+    id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    pregunta_id  INTEGER NOT NULL REFERENCES vacante_pregunta(id) ON DELETE CASCADE,
+    orden        SMALLINT NOT NULL,
+    texto        VARCHAR(150) NOT NULL,
+    UNIQUE (pregunta_id, orden)
 );
 
 -- ---------------------------------------------------------------------
@@ -438,11 +486,15 @@ CREATE TABLE postulacion_historial (
     cambiado_por    UUID REFERENCES usuario(id) ON DELETE SET NULL
 );
 
+-- Una sola de las tres respuestas, según el tipo de pregunta
 CREATE TABLE respuesta_pregunta (
     postulacion_id  INTEGER REFERENCES postulacion(id) ON DELETE CASCADE,
     pregunta_id     INTEGER REFERENCES vacante_pregunta(id) ON DELETE CASCADE,
-    respuesta       TEXT NOT NULL,
-    PRIMARY KEY (postulacion_id, pregunta_id)
+    texto           TEXT,                                                  -- texto libre
+    si_no           BOOLEAN,                                               -- sí / no
+    opcion_id       INTEGER REFERENCES vacante_pregunta_opcion(id) ON DELETE CASCADE,  -- opción múltiple
+    PRIMARY KEY (postulacion_id, pregunta_id),
+    CHECK (num_nonnulls(texto, si_no, opcion_id) = 1)
 );
 
 -- «Notas del reclutador» (privadas de la empresa)
@@ -531,6 +583,60 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER maximo_areas
     BEFORE INSERT ON estudiante_area_interes
     FOR EACH ROW EXECUTE FUNCTION revisar_maximo_areas();
+
+-- Máximo 3 valores por empresa
+CREATE FUNCTION revisar_maximo_valores() RETURNS trigger AS $$
+BEGIN
+    IF (SELECT count(*) FROM empresa_valor WHERE empresa_id = NEW.empresa_id) >= 3 THEN
+        RAISE EXCEPTION 'Una empresa puede elegir hasta 3 valores';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER maximo_valores
+    BEFORE INSERT ON empresa_valor
+    FOR EACH ROW EXECUTE FUNCTION revisar_maximo_valores();
+
+-- Máximo 5 preguntas por vacante
+CREATE FUNCTION revisar_maximo_preguntas() RETURNS trigger AS $$
+BEGIN
+    IF (SELECT count(*) FROM vacante_pregunta WHERE vacante_id = NEW.vacante_id) >= 5 THEN
+        RAISE EXCEPTION 'Una vacante puede tener hasta 5 preguntas';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER maximo_preguntas
+    BEFORE INSERT ON vacante_pregunta
+    FOR EACH ROW EXECUTE FUNCTION revisar_maximo_preguntas();
+
+-- La respuesta corresponde al tipo de la pregunta, y la opción es de esa pregunta;
+-- la pregunta es de la vacante de la postulación
+CREATE FUNCTION revisar_respuesta() RETURNS trigger AS $$
+DECLARE p vacante_pregunta%ROWTYPE;
+BEGIN
+    SELECT * INTO p FROM vacante_pregunta WHERE id = NEW.pregunta_id;
+    IF p.vacante_id <> (SELECT vacante_id FROM postulacion WHERE id = NEW.postulacion_id) THEN
+        RAISE EXCEPTION 'La pregunta no es de la vacante de esta postulación';
+    END IF;
+    IF (p.tipo = 'texto_libre'     AND NEW.texto     IS NULL)
+    OR (p.tipo = 'si_no'           AND NEW.si_no     IS NULL)
+    OR (p.tipo = 'opcion_multiple' AND NEW.opcion_id IS NULL) THEN
+        RAISE EXCEPTION 'La respuesta no corresponde al tipo de la pregunta';
+    END IF;
+    IF NEW.opcion_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM vacante_pregunta_opcion WHERE id = NEW.opcion_id AND pregunta_id = NEW.pregunta_id) THEN
+        RAISE EXCEPTION 'La opción elegida no es de esta pregunta';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER respuesta_valida
+    BEFORE INSERT OR UPDATE ON respuesta_pregunta
+    FOR EACH ROW EXECUTE FUNCTION revisar_respuesta();
 
 -- Máximo 5 super likes en los últimos 7 días
 CREATE FUNCTION revisar_super_likes() RETURNS trigger AS $$
