@@ -1,11 +1,14 @@
 -- =====================================================================
--- Scout — esquema de la base de datos (versión 3, 24-nov-2026)
+-- Scout — esquema de la base de datos (versión 4, 25-nov-2026)
 -- PostgreSQL 17 en Supabase.
 --
 -- Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y
 -- «Scout Recruiter Web App» (reclutador, web, con los pasos completos de
--- Publicar vacante y Registro de empresa), y de las decisiones del
--- 24-nov-2026 (ver docs/erd.md, «Decisiones tomadas»).
+-- Publicar vacante y Registro de empresa), de las decisiones del
+-- 24-nov-2026 (ver docs/erd.md, «Decisiones tomadas») y de lo que trajo
+-- el esquema de David del 25-nov-2026 (documentos por vacante y su
+-- revisión, ofertas, liga para agendar, cupo de invitaciones, reglas de
+-- qué estado sigue a cuál).
 --
 -- Cómo encaja con Supabase:
 --   · Las cuentas (correo y contraseña, Google, Microsoft) las
@@ -35,9 +38,10 @@ CREATE TYPE modalidad_trabajo    AS ENUM ('hibrido', 'remoto', 'presencial');
 CREATE TYPE tipo_habilidad       AS ENUM ('tecnica', 'blanda');
 CREATE TYPE nivel_habilidad      AS ENUM ('domina', 'conoce');
 CREATE TYPE nivel_idioma         AS ENUM ('nativo', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2');
-CREATE TYPE tipo_documento       AS ENUM ('cv', 'carta_recomendacion');
+CREATE TYPE tipo_documento       AS ENUM ('cv', 'carta_recomendacion', 'carta_motivacion', 'kardex',
+                                          'portafolio', 'comprobante_inscripcion');
 CREATE TYPE peso_habilidad       AS ENUM ('necesaria', 'suma_puntos');
-CREATE TYPE estado_vacante       AS ENUM ('borrador', 'activa', 'cerrada');
+CREATE TYPE estado_vacante       AS ENUM ('borrador', 'activa', 'pausada', 'cerrada');
 -- Un solo camino para estudiante y empresa (columnas del Panel del reclutador):
 --   interesado  = «Mostró interés» (corazón o super like del estudiante)
 --   invitado    = «Invitado a aplicar» (la empresa lo invita)
@@ -50,16 +54,19 @@ CREATE TYPE estado_vacante       AS ENUM ('borrador', 'activa', 'cerrada');
 CREATE TYPE estado_postulacion   AS ENUM ('interesado', 'invitado', 'aplico', 'entrevista', 'oferta',
                                           'contratado', 'rechazado', 'declinado', 'retirado');
 CREATE TYPE origen_postulacion   AS ENUM ('estudiante', 'empresa');
-CREATE TYPE estado_entrevista    AS ENUM ('agendada', 'realizada', 'cancelada');
+-- por_agendar = la empresa ya mandó la liga para agendar; agendada = ya hay hora
+CREATE TYPE estado_entrevista    AS ENUM ('por_agendar', 'agendada', 'realizada', 'cancelada');
 CREATE TYPE tipo_pregunta        AS ENUM ('texto_libre', 'si_no', 'opcion_multiple');
 -- Registro de empresa: si el dominio del correo coincide con el sitio web se verifica sola;
 -- si no, queda «en revisión» y la revisamos a mano en 1–2 días hábiles.
 CREATE TYPE estado_verificacion  AS ENUM ('en_revision', 'verificada', 'rechazada');
 CREATE TYPE metodo_verificacion  AS ENUM ('dominio', 'manual');
+CREATE TYPE estado_revision_documento AS ENUM ('pendiente', 'aprobado', 'requiere_cambios');
+CREATE TYPE estado_oferta        AS ENUM ('pendiente', 'aceptada', 'rechazada', 'vencida');
 CREATE TYPE modalidad_entrevista AS ENUM ('videollamada', 'presencial', 'telefono');
 CREATE TYPE tipo_notificacion    AS ENUM (
     -- para el estudiante
-    'invitacion', 'entrevista_agendada', 'cambio_de_estado', 'vistas_al_perfil',
+    'invitacion', 'entrevista_agendada', 'cambio_de_estado', 'vistas_al_perfil', 'oferta', 'rechazo',
     -- para el reclutador
     'nuevo_interes', 'super_like', 'nueva_aplicacion', 'entrevista_hoy', 'oferta_aceptada',
     'cierra_pronto', 'nuevos_interesados', 'recordatorio_borrador',
@@ -150,6 +157,7 @@ CREATE TABLE estudiante (
     portafolio_url         TEXT,
     horas_por_semana       SMALLINT CHECK (horas_por_semana BETWEEN 1 AND 48),
     disponible_desde       DATE,
+    sueldo_minimo_deseado  NUMERIC(10,2) CHECK (sueldo_minimo_deseado >= 0),
     perfil_visible         BOOLEAN NOT NULL DEFAULT TRUE,   -- las empresas pueden encontrarlo e invitarlo
     registro_terminado_en  TIMESTAMPTZ
 );
@@ -255,6 +263,7 @@ CREATE TABLE empresa (
     industria           VARCHAR(100),             -- «Tecnología · Analítica de datos»
     tamano              VARCHAR(30),              -- «20–50 personas»
     ciudad_id           INTEGER REFERENCES ciudad(id),
+    colonia             VARCHAR(100),
     anio_fundacion      SMALLINT CHECK (anio_fundacion BETWEEN 1800 AND 2100),
     descripcion         TEXT,                     -- «Sobre la empresa»
     como_es_trabajar    VARCHAR(500),
@@ -266,6 +275,7 @@ CREATE TABLE empresa (
     estado_verificacion estado_verificacion NOT NULL DEFAULT 'en_revision',
     metodo_verificacion metodo_verificacion,
     verificada_en       TIMESTAMPTZ,
+    cupo_invitaciones_mes SMALLINT NOT NULL DEFAULT 10 CHECK (cupo_invitaciones_mes >= 0),  -- invitaciones directas
     creada_en           TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK ((estado_verificacion = 'verificada')
            = (verificada_en IS NOT NULL AND metodo_verificacion IS NOT NULL))
@@ -282,6 +292,23 @@ CREATE TABLE empresa_carrera (
     empresa_id  INTEGER REFERENCES empresa(id) ON DELETE CASCADE,
     carrera_id  INTEGER REFERENCES carrera(id),
     PRIMARY KEY (empresa_id, carrera_id)
+);
+
+CREATE TABLE empresa_foto (
+    id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    empresa_id  INTEGER NOT NULL REFERENCES empresa(id) ON DELETE CASCADE,
+    orden       SMALLINT NOT NULL,
+    ruta        TEXT NOT NULL,
+    pie         VARCHAR(200),
+    UNIQUE (empresa_id, orden)
+);
+
+CREATE TABLE empresa_beneficio (
+    id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    empresa_id  INTEGER NOT NULL REFERENCES empresa(id) ON DELETE CASCADE,
+    orden       SMALLINT NOT NULL,
+    texto       VARCHAR(300) NOT NULL,
+    UNIQUE (empresa_id, orden)
 );
 
 CREATE TABLE reclutador (
@@ -396,6 +423,13 @@ CREATE TABLE vacante_pregunta_opcion (
     UNIQUE (pregunta_id, orden)
 );
 
+-- Documentos que pide la vacante, además del CV (que siempre va)
+CREATE TABLE vacante_documento_requerido (
+    vacante_id  INTEGER REFERENCES vacante(id) ON DELETE CASCADE,
+    tipo        tipo_documento,
+    PRIMARY KEY (vacante_id, tipo)
+);
+
 -- ---------------------------------------------------------------------
 -- Lo que hace el estudiante con vacantes y empresas
 -- ---------------------------------------------------------------------
@@ -460,28 +494,44 @@ CREATE TABLE postulacion (
     invitado_por         UUID REFERENCES reclutador(usuario_id) ON DELETE SET NULL,
     invitado_en          TIMESTAMPTZ,
     invitacion_vence     DATE,                             -- «Tienes hasta el 30 nov»
-    -- aplicación (Confirmar aplicación)
-    documento_id         INTEGER REFERENCES documento(id),   -- el CV que eligió (no se puede borrar mientras esté en una postulación)
+    -- aplicación (Confirmar aplicación; los documentos van en postulacion_documento)
     nota_empresa         VARCHAR(300),
     aplico_en            TIMESTAMPTZ,
+    match_al_postular    SMALLINT CHECK (match_al_postular BETWEEN 0 AND 100),  -- foto del % al aplicar
     -- cierre
-    motivo_rechazo       VARCHAR(300),
+    motivo_rechazo       VARCHAR(300),                     -- el que elige el reclutador
+    mensaje_rechazo      VARCHAR(500),                     -- el que ve el estudiante
     creada_en            TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizada_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (estudiante_id, vacante_id),
     CHECK (origen = 'empresa' OR interes_en IS NOT NULL),
     CHECK (origen = 'estudiante' OR invitado_en IS NOT NULL),
     CHECK (NOT es_super_like OR interes_en IS NOT NULL),
-    -- desde «aplicó» en adelante hay CV y fecha de aplicación
-    CHECK (estado NOT IN ('aplico', 'entrevista', 'oferta', 'contratado')
-           OR (documento_id IS NOT NULL AND aplico_en IS NOT NULL))
+    -- desde «aplicó» en adelante hay fecha de aplicación (el CV lo revisa una regla)
+    CHECK (estado NOT IN ('aplico', 'entrevista', 'oferta', 'contratado') OR aplico_en IS NOT NULL)
+);
+
+-- Documentos enviados con la postulación: copia congelada + revisión del reclutador
+CREATE TABLE postulacion_documento (
+    postulacion_id   INTEGER REFERENCES postulacion(id) ON DELETE CASCADE,
+    tipo             tipo_documento,
+    documento_id     INTEGER REFERENCES documento(id) ON DELETE SET NULL,   -- el original; el estudiante puede borrarlo
+    ruta             TEXT NOT NULL,                                          -- copia congelada al aplicar
+    nombre_archivo   VARCHAR(255) NOT NULL,
+    estado_revision  estado_revision_documento NOT NULL DEFAULT 'pendiente',
+    revisado_por     UUID REFERENCES reclutador(usuario_id) ON DELETE SET NULL,
+    revisado_en      TIMESTAMPTZ,
+    PRIMARY KEY (postulacion_id, tipo),
+    CHECK ((estado_revision = 'pendiente') = (revisado_en IS NULL))
 );
 
 -- Cada cambio de estado (barras de progreso y tiempos de respuesta)
 CREATE TABLE postulacion_historial (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     postulacion_id  INTEGER NOT NULL REFERENCES postulacion(id) ON DELETE CASCADE,
+    estado_anterior estado_postulacion,
     estado          estado_postulacion NOT NULL,
+    mensaje         VARCHAR(500),
     cambiado_en     TIMESTAMPTZ NOT NULL DEFAULT now(),
     cambiado_por    UUID REFERENCES usuario(id) ON DELETE SET NULL
 );
@@ -497,13 +547,16 @@ CREATE TABLE respuesta_pregunta (
     CHECK (num_nonnulls(texto, si_no, opcion_id) = 1)
 );
 
--- «Notas del reclutador» (privadas de la empresa)
+-- «Notas del reclutador» (nunca las ve el estudiante); con respuestas y compartidas con el equipo
 CREATE TABLE nota_candidato (
-    id              INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    postulacion_id  INTEGER NOT NULL REFERENCES postulacion(id) ON DELETE CASCADE,
-    autor_id        UUID REFERENCES reclutador(usuario_id) ON DELETE SET NULL,
-    texto           TEXT NOT NULL,
-    creada_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                     INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    postulacion_id         INTEGER NOT NULL REFERENCES postulacion(id) ON DELETE CASCADE,
+    autor_id               UUID REFERENCES reclutador(usuario_id) ON DELETE SET NULL,
+    respuesta_a            INTEGER REFERENCES nota_candidato(id) ON DELETE CASCADE,
+    texto                  TEXT NOT NULL,
+    compartida_con_equipo  BOOLEAN NOT NULL DEFAULT FALSE,
+    creada_en              TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizada_en         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Candidato «Guardado» por la empresa
@@ -515,17 +568,39 @@ CREATE TABLE candidato_guardado (
     PRIMARY KEY (empresa_id, estudiante_id)
 );
 
--- El reclutador fija la hora
+-- Al pasar a Entrevista la empresa manda una liga para agendar; cuando el estudiante agenda, ya hay hora
 CREATE TABLE entrevista (
     id              INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     postulacion_id  INTEGER NOT NULL REFERENCES postulacion(id) ON DELETE CASCADE,
     agendada_por    UUID REFERENCES reclutador(usuario_id) ON DELETE SET NULL,
-    inicia_en       TIMESTAMPTZ NOT NULL,
+    enlace_agenda   TEXT,                                    -- liga tipo Calendly
+    inicia_en       TIMESTAMPTZ,
     duracion_min    SMALLINT NOT NULL DEFAULT 30 CHECK (duracion_min > 0),
     modalidad       modalidad_entrevista NOT NULL DEFAULT 'videollamada',
-    enlace          TEXT,
-    estado          estado_entrevista NOT NULL DEFAULT 'agendada',
-    creada_en       TIMESTAMPTZ NOT NULL DEFAULT now()
+    enlace          TEXT,                                    -- liga de la videollamada
+    estado          estado_entrevista NOT NULL DEFAULT 'por_agendar',
+    creada_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (estado <> 'por_agendar' OR enlace_agenda IS NOT NULL),
+    CHECK (estado = 'por_agendar' OR inicia_en IS NOT NULL)
+);
+
+-- Oferta: los términos los pone la empresa; el estudiante acepta o rechaza
+CREATE TABLE oferta (
+    id                  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    postulacion_id      INTEGER NOT NULL UNIQUE REFERENCES postulacion(id) ON DELETE CASCADE,
+    creada_por          UUID REFERENCES reclutador(usuario_id) ON DELETE SET NULL,
+    sueldo_mensual      NUMERIC(10,2) NOT NULL CHECK (sueldo_mensual >= 0),
+    frecuencia_pago     VARCHAR(20) NOT NULL DEFAULT 'quincenal',
+    fecha_inicio        DATE NOT NULL,
+    duracion_meses      SMALLINT NOT NULL CHECK (duracion_meses > 0),
+    horas_por_semana    SMALLINT CHECK (horas_por_semana BETWEEN 1 AND 48),
+    modalidad           modalidad_trabajo,
+    mensaje             TEXT,
+    responder_antes_de  DATE NOT NULL,
+    estado              estado_oferta NOT NULL DEFAULT 'pendiente',
+    respondida_en       TIMESTAMPTZ,
+    creada_en           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((estado IN ('aceptada', 'rechazada')) = (respondida_en IS NOT NULL))
 );
 
 -- La empresa abrió el perfil del estudiante («Vistas al perfil», «12 empresas vieron tu perfil»)
@@ -565,6 +640,8 @@ CREATE INDEX nota_postulacion_idx         ON nota_candidato (postulacion_id);
 CREATE INDEX entrevista_postulacion_idx   ON entrevista (postulacion_id, inicia_en);
 CREATE INDEX notificacion_no_leida_idx    ON notificacion (usuario_id, creada_en DESC) WHERE leida_en IS NULL;
 CREATE INDEX vista_perfil_semana_idx      ON vista_perfil (estudiante_id, vista_en);
+CREATE INDEX postulacion_documento_revision_idx ON postulacion_documento (postulacion_id, estado_revision);
+CREATE INDEX oferta_estado_idx ON oferta (estado, responder_antes_de);
 
 -- ---------------------------------------------------------------------
 -- Reglas que no caben en un CHECK
@@ -656,21 +733,106 @@ CREATE TRIGGER super_likes_semana
     BEFORE INSERT OR UPDATE OF es_super_like ON postulacion
     FOR EACH ROW EXECUTE FUNCTION revisar_super_likes();
 
--- El CV elegido tiene que ser un CV del mismo estudiante
-CREATE FUNCTION revisar_cv_postulacion() RETURNS trigger AS $$
+-- El documento enviado es del mismo estudiante y del mismo tipo
+CREATE FUNCTION revisar_documento_postulacion() RETURNS trigger AS $$
 BEGIN
     IF NEW.documento_id IS NOT NULL AND NOT EXISTS (
-        SELECT 1 FROM documento
-         WHERE id = NEW.documento_id AND estudiante_id = NEW.estudiante_id AND tipo = 'cv') THEN
-        RAISE EXCEPTION 'El CV elegido no es de este estudiante';
+        SELECT 1 FROM documento d JOIN postulacion p ON p.estudiante_id = d.estudiante_id
+         WHERE d.id = NEW.documento_id AND p.id = NEW.postulacion_id AND d.tipo = NEW.tipo) THEN
+        RAISE EXCEPTION 'El documento no es de este estudiante o no es del tipo indicado';
     END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER cv_postulacion
-    BEFORE INSERT OR UPDATE OF documento_id ON postulacion
-    FOR EACH ROW EXECUTE FUNCTION revisar_cv_postulacion();
+CREATE TRIGGER documento_postulacion_valido
+    BEFORE INSERT OR UPDATE OF documento_id, tipo ON postulacion_documento
+    FOR EACH ROW EXECUTE FUNCTION revisar_documento_postulacion();
+
+-- Qué estado puede seguir a cuál, y qué tiene que existir para llegar
+CREATE FUNCTION revisar_cambio_de_estado() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.estado NOT IN ('interesado', 'invitado') THEN
+            RAISE EXCEPTION 'Una postulación empieza como «interesado» o «invitado»';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.estado IS NOT DISTINCT FROM OLD.estado THEN
+        RETURN NEW;
+    END IF;
+    IF (OLD.estado::text, NEW.estado::text) NOT IN (
+        ('interesado', 'invitado'), ('interesado', 'rechazado'), ('interesado', 'retirado'),
+        ('invitado',   'aplico'),   ('invitado',   'declinado'), ('invitado',   'rechazado'),
+        ('aplico',     'entrevista'), ('aplico',   'rechazado'), ('aplico',     'retirado'),
+        ('entrevista', 'oferta'),   ('entrevista', 'rechazado'), ('entrevista', 'aplico'), ('entrevista', 'retirado'),
+        ('oferta',     'contratado'), ('oferta',   'declinado'), ('oferta',     'entrevista')) THEN
+        RAISE EXCEPTION 'Cambio de estado no permitido: % → %', OLD.estado, NEW.estado;
+    END IF;
+    IF NEW.estado = 'aplico' AND OLD.estado = 'invitado' THEN
+        IF NOT EXISTS (SELECT 1 FROM postulacion_documento WHERE postulacion_id = NEW.id AND tipo = 'cv') THEN
+            RAISE EXCEPTION 'Falta el CV para aplicar';
+        END IF;
+        IF EXISTS (SELECT 1 FROM vacante_documento_requerido r
+                    WHERE r.vacante_id = NEW.vacante_id
+                      AND NOT EXISTS (SELECT 1 FROM postulacion_documento pd
+                                       WHERE pd.postulacion_id = NEW.id AND pd.tipo = r.tipo)) THEN
+            RAISE EXCEPTION 'Faltan documentos que pide la vacante';
+        END IF;
+        IF EXISTS (SELECT 1 FROM vacante_pregunta q
+                    WHERE q.vacante_id = NEW.vacante_id AND q.obligatoria AND NOT q.privada
+                      AND NOT EXISTS (SELECT 1 FROM respuesta_pregunta r
+                                       WHERE r.postulacion_id = NEW.id AND r.pregunta_id = q.id)) THEN
+            RAISE EXCEPTION 'Faltan respuestas obligatorias';
+        END IF;
+    END IF;
+    IF NEW.estado = 'entrevista' AND NOT EXISTS (
+        SELECT 1 FROM entrevista WHERE postulacion_id = NEW.id AND estado <> 'cancelada') THEN
+        RAISE EXCEPTION 'Falta registrar la entrevista (al menos la liga para agendarla)';
+    END IF;
+    IF NEW.estado = 'oferta' AND NOT EXISTS (SELECT 1 FROM oferta WHERE postulacion_id = NEW.id) THEN
+        RAISE EXCEPTION 'Falta registrar la oferta';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER cambio_de_estado_valido
+    BEFORE INSERT OR UPDATE OF estado ON postulacion
+    FOR EACH ROW EXECUTE FUNCTION revisar_cambio_de_estado();
+
+-- Cupo mensual de invitaciones directas por empresa
+CREATE FUNCTION revisar_cupo_invitaciones() RETURNS trigger AS $$
+DECLARE v_empresa INTEGER; v_cupo SMALLINT;
+BEGIN
+    SELECT v.empresa_id, e.cupo_invitaciones_mes INTO v_empresa, v_cupo
+      FROM vacante v JOIN empresa e ON e.id = v.empresa_id WHERE v.id = NEW.vacante_id;
+    IF (SELECT count(*) FROM postulacion p JOIN vacante v ON v.id = p.vacante_id
+         WHERE v.empresa_id = v_empresa AND p.origen = 'empresa'
+           AND p.invitado_en >= date_trunc('month', now())) >= v_cupo THEN
+        RAISE EXCEPTION 'Ya usaron sus % invitaciones directas de este mes', v_cupo;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER cupo_invitaciones
+    BEFORE INSERT ON postulacion
+    FOR EACH ROW WHEN (NEW.origen = 'empresa') EXECUTE FUNCTION revisar_cupo_invitaciones();
+
+-- Una vacante nueva toma la cultura de su empresa si no trae la suya
+CREATE FUNCTION copiar_cultura_de_empresa() RETURNS trigger AS $$
+BEGIN
+    IF NEW.cultura IS NULL THEN
+        SELECT como_es_trabajar INTO NEW.cultura FROM empresa WHERE id = NEW.empresa_id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER vacante_cultura
+    BEFORE INSERT ON vacante
+    FOR EACH ROW EXECUTE FUNCTION copiar_cultura_de_empresa();
 
 -- El reclutador que invita, agenda o escribe notas tiene que ser de la empresa de la vacante
 CREATE FUNCTION revisar_reclutador_de_la_empresa(p_reclutador UUID, p_postulacion INTEGER, p_vacante INTEGER)
@@ -719,11 +881,16 @@ CREATE TRIGGER agendada_por_de_la_empresa
     BEFORE INSERT ON entrevista
     FOR EACH ROW EXECUTE FUNCTION revisar_agendada_por();
 
--- Cada estado nuevo de una postulación queda en el historial
+-- Cada estado nuevo de una postulación queda en el historial, con el estado
+-- del que venía y, si fue rechazo, el mensaje que ve el estudiante
 CREATE FUNCTION anotar_historial_postulacion() RETURNS trigger AS $$
 BEGIN
-    IF TG_OP = 'INSERT' OR NEW.estado IS DISTINCT FROM OLD.estado THEN
+    IF TG_OP = 'INSERT' THEN
         INSERT INTO postulacion_historial (postulacion_id, estado) VALUES (NEW.id, NEW.estado);
+    ELSIF NEW.estado IS DISTINCT FROM OLD.estado THEN
+        INSERT INTO postulacion_historial (postulacion_id, estado_anterior, estado, mensaje)
+        VALUES (NEW.id, OLD.estado, NEW.estado,
+                CASE WHEN NEW.estado = 'rechazado' THEN NEW.mensaje_rechazo END);
     END IF;
     RETURN NULL;
 END;
@@ -742,6 +909,10 @@ $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER postulacion_actualizada_en
     BEFORE UPDATE ON postulacion
+    FOR EACH ROW EXECUTE FUNCTION tocar_actualizada_en();
+
+CREATE TRIGGER nota_actualizada_en
+    BEFORE UPDATE ON nota_candidato
     FOR EACH ROW EXECUTE FUNCTION tocar_actualizada_en();
 
 -- ---------------------------------------------------------------------
@@ -884,7 +1055,7 @@ SELECT em.id AS empresa_id,
 -- «Así te ven los estudiantes»: sobre sus últimas 30 postulaciones
 CREATE VIEW respuesta_empresa WITH (security_invoker = true) AS
 WITH ultimas AS (
-    SELECT p.*, v.empresa_id,
+    SELECT p.id, p.creada_en, v.empresa_id,
            row_number() OVER (PARTITION BY v.empresa_id ORDER BY p.creada_en DESC) AS n
       FROM postulacion p JOIN vacante v ON v.id = p.vacante_id
      WHERE p.origen = 'estudiante'
