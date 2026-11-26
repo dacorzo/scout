@@ -112,3 +112,25 @@ def url_para_psycopg2(url: str) -> str:
         if url.startswith(prefijo):
             return "postgresql+psycopg2://" + url[len(prefijo):]
     return url
+
+
+def database_url_sola() -> str:
+    """SÓLO DATABASE_URL: de la terminal o, si no está, de backend/.env.
+
+    No lee ni toca las demás variables. La usan las migraciones
+    (migrations/env.py) y los scripts de backend/scripts/.
+    """
+    import os
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if not url and ARCHIVO_ENV.exists():
+        for linea in ARCHIVO_ENV.read_text(encoding="utf-8").splitlines():
+            linea = linea.strip()
+            if linea.startswith("DATABASE_URL="):
+                url = linea.split("=", 1)[1].strip().strip('"').strip("'")
+                break
+    if not url:
+        raise RuntimeError(
+            "Falta la variable de entorno DATABASE_URL. "
+            "Ponla en backend/.env (ver backend/.env.example) o en la terminal."
+        )
+    return url

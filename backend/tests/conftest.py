@@ -42,6 +42,7 @@ MIEMBRO_A = uuid.UUID("00000000-0000-4000-8000-00000000000b")
 RECLUTADOR_B = uuid.UUID("00000000-0000-4000-8000-00000000000c")
 ESTUDIANTE = uuid.UUID("00000000-0000-4000-8000-00000000000d")
 SIN_REGISTRO = uuid.UUID("00000000-0000-4000-8000-00000000000e")
+ADMIN_SCOUT = uuid.UUID("00000000-0000-4000-8000-00000000000f")
 
 
 # ---------------------------------------------------------------------------
@@ -106,20 +107,29 @@ def motor(url_de_base):
     motor = create_engine(url_para_psycopg2(url_de_base))
     with motor.begin() as c:
         _cargar_datos(c)
+    # 3) los catálogos de db/datos/catalogos.sql (dos veces: no debe repetir nada)
+    con = psycopg2.connect(url_de_base)
+    con.autocommit = True
+    with con.cursor() as cur:
+        for _ in range(2):
+            cur.execute((CARPETA_DB / "datos" / "catalogos.sql").read_text(encoding="utf-8"))
+    con.close()
     yield motor
     motor.dispose()
 
 
 def _cargar_datos(c):
     for uid, correo in [(ADMIN_A, "admin@a.mx"), (MIEMBRO_A, "miembro@a.mx"), (RECLUTADOR_B, "rec@b.mx"),
-                        (ESTUDIANTE, "est@uni.mx"), (SIN_REGISTRO, "nuevo@x.mx")]:
-        c.execute(text("INSERT INTO auth.users (id, email) VALUES (:id, :email)"), {"id": uid, "email": correo})
+                        (ESTUDIANTE, "est@uni.mx"), (SIN_REGISTRO, "nuevo@x.mx"), (ADMIN_SCOUT, "equipo@scout.mx")]:
+        c.execute(text("INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (:id, :email, now())"),
+                  {"id": uid, "email": correo})
     for uid, rol in [(ADMIN_A, "reclutador"), (MIEMBRO_A, "reclutador"), (RECLUTADOR_B, "reclutador"),
-                     (ESTUDIANTE, "estudiante")]:
+                     (ESTUDIANTE, "estudiante"), (ADMIN_SCOUT, "administrador")]:
         c.execute(text("INSERT INTO usuario (id, rol, es_mayor_de_edad, acepto_terminos_en) "
                        "VALUES (:id, CAST(:rol AS rol_usuario), true, now())"), {"id": uid, "rol": rol})
-    a = c.execute(text("INSERT INTO empresa (nombre, estado_verificacion, metodo_verificacion, verificada_en) "
-                       "VALUES ('Empresa A', 'verificada', 'dominio', now()) RETURNING id")).scalar_one()
+    a = c.execute(text("INSERT INTO empresa (nombre, sitio_web, dominio_correo, estado_verificacion, "
+                       "metodo_verificacion, verificada_en) "
+                       "VALUES ('Empresa A', 'a.mx', 'a.mx', 'verificada', 'dominio', now()) RETURNING id")).scalar_one()
     b = c.execute(text("INSERT INTO empresa (nombre) VALUES ('Empresa B') RETURNING id")).scalar_one()
     for uid, empresa, nombre, papel in [(ADMIN_A, a, "Ana Admin", "administrador"),
                                          (MIEMBRO_A, a, "Mario Miembro", "miembro"),
@@ -263,3 +273,12 @@ def sin_peticion(cuerpo: dict) -> dict:
     error = dict(cuerpo["error"])
     error.pop("peticion")
     return error
+
+
+def cuenta_nueva(conexion, correo: str, confirmado: bool = True) -> uuid.UUID:
+    """Una cuenta de Supabase sin registro en Scout (dentro de la transacción de la prueba)."""
+    uid = uuid.uuid4()
+    conexion.execute(text("INSERT INTO auth.users (id, email, email_confirmed_at) "
+                          "VALUES (:id, :email, CASE WHEN :c THEN now() END)"),
+                     {"id": uid, "email": correo, "c": confirmado})
+    return uid

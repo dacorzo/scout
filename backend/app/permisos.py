@@ -4,6 +4,10 @@ El backend entra a la base con el usuario dueño de las tablas: la seguridad
 por filas NO lo frena. Estas piezas son lo único que impide que alguien vea o
 cambie lo ajeno.
 
+Piezas: usuario_registrado, reclutador_actual, reclutador_administrador,
+empresa_verificada, estudiante_actual, administrador_de_scout, y las de
+pertenencia (vacante_de_mi_empresa, postulacion_de_mi_empresa).
+
 Regla para todas las llamadas: toda consulta del reclutador filtra por su
 empresa_id DENTRO del SQL (no después en Python), y toda consulta del
 estudiante filtra por su id.
@@ -89,3 +93,13 @@ def postulacion_de_mi_empresa(conexion: Connection, reclutador: ReclutadorActual
     if consultas_pertenencia.postulacion_de_empresa(conexion, postulacion_id, reclutador.empresa_id) is None:
         raise no_encontrado()
     return postulacion_id
+
+
+# ---------------------------------------------------------------------------
+# Administradores de Scout (usuario.rol = 'administrador'). No es lo mismo que
+# el administrador de una empresa (reclutador.papel = 'administrador').
+# ---------------------------------------------------------------------------
+def administrador_de_scout(usuario: UsuarioActual = Depends(usuario_registrado)) -> UsuarioActual:
+    if usuario.rol != "administrador":
+        raise ErrorDeAPI(403, "solo_administradores_de_scout", "Esta sección es sólo para administradores de Scout.")
+    return usuario

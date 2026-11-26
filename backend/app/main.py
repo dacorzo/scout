@@ -17,7 +17,8 @@ from app.config import Configuracion, configuracion
 from app.errores import ErrorDeAPI, MENSAJE_INTERNO, registrar_manejadores, respuesta_de_error
 from app.registro import (anotar_peticion, configurar_registro, numero_de_peticion, peticion_actual,
                           registro)
-from app.rutas import reclutador, salud
+from app.rutas import admin, catalogos, empresa, reclutador, salud
+from app.rutas import registro as rutas_registro
 from app.sesion import RevisorDeComprobantes
 
 CARPETA_BACKEND = Path(__file__).resolve().parent.parent
@@ -142,6 +143,10 @@ def crear_app(config: Configuracion | None = None, base: Base | None = None,
     registrar_manejadores(app)
     app.include_router(salud.router)
     app.include_router(reclutador.router)
+    app.include_router(rutas_registro.router)
+    app.include_router(empresa.router)
+    app.include_router(catalogos.router)
+    app.include_router(admin.router)
     if es_pruebas:
         from app.rutas import pruebas
         app.include_router(pruebas.router)

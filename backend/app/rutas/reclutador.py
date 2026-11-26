@@ -1,4 +1,6 @@
 """Llamadas de la app del reclutador (/v1/reclutador/...)."""
+from uuid import UUID
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import Connection
 
@@ -25,7 +27,12 @@ router = APIRouter(prefix="/v1/reclutador", tags=["reclutador"])
 )
 def yo(reclutador: ReclutadorActual = Depends(reclutador_actual),
        conexion: Connection = DependenciaDeConexion):
-    fila = consultas_reclutadores.yo(conexion, reclutador.usuario_id, reclutador.empresa_id)
+    return datos_de_yo(conexion, reclutador.usuario_id, reclutador.empresa_id)
+
+
+def datos_de_yo(conexion: Connection, usuario_id: UUID, empresa_id: int) -> dict:
+    """Lo que contesta GET /v1/reclutador/yo (también lo usa el registro)."""
+    fila = consultas_reclutadores.yo(conexion, usuario_id, empresa_id)
     if fila is None:
         raise registro_incompleto()
     return {

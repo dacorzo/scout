@@ -125,9 +125,9 @@ def test_falta_el_dato_y_espacios_de_los_lados(cliente, conexion):
     assert _error(r)["campos"] == [{"campo": "nombre", "mensaje": "Falta este dato."}]
     r = cliente.post("/v1/_pruebas/carreras", json={"nombre": "   "}, headers=con_sesion(ADMIN_A))
     assert _error(r)["campos"] == [{"campo": "nombre", "mensaje": "No puede ir vacío."}]
-    r = cliente.post("/v1/_pruebas/carreras", json={"nombre": "  Física  "}, headers=con_sesion(ADMIN_A))
+    r = cliente.post("/v1/_pruebas/carreras", json={"nombre": "  Astronomía  "}, headers=con_sesion(ADMIN_A))
     assert r.status_code == 200
-    assert conexion.execute(text("SELECT count(*) FROM carrera WHERE nombre = 'Física'")).scalar_one() == 1
+    assert conexion.execute(text("SELECT count(*) FROM carrera WHERE nombre = 'Astronomía'")).scalar_one() == 1
 
 
 def test_mensajes_de_validacion_en_espanol():

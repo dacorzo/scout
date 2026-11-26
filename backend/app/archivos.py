@@ -52,8 +52,19 @@ def ruta_foto_empresa(empresa_id: int, extension: str) -> str:
     return f"empresas/{int(empresa_id)}/fotos/{uuid.uuid4()}.{extension}"
 
 
+def ruta_imagen_empresa(empresa_id: int, cual: Literal["logo", "portada"], extension: str) -> str:
+    if cual not in ("logo", "portada"):
+        raise ValueError(cual)
+    return f"empresas/{int(empresa_id)}/{cual}/{uuid.uuid4()}.{extension}"
+
+
 def ruta_documento_estudiante(estudiante_id: uuid.UUID) -> str:
     return f"estudiantes/{uuid.UUID(str(estudiante_id))}/documentos/{uuid.uuid4()}.pdf"
+
+
+def liga_publica_de_foto(supabase_url: str, ruta: str) -> str:
+    """La liga pública de un archivo del espacio `fotos` (no necesita la llave de servicio)."""
+    return f"{supabase_url}/storage/v1/object/public/fotos/" + quote(ruta, safe="/")
 
 
 class Almacen(Protocol):
@@ -100,7 +111,7 @@ class AlmacenSupabase:
         return self.base + datos["signedURL"]
 
     def liga_publica(self, ruta: str) -> str:
-        return self._url("object", "public", "fotos", ruta)
+        return liga_publica_de_foto(self.base.removesuffix("/storage/v1"), ruta)
 
     def borrar(self, espacio: Espacio, ruta: str) -> None:
         self._pedir("DELETE", self._url("object", espacio, ruta))
@@ -122,3 +133,12 @@ def subir_en_transaccion(
     almacen_.subir(espacio, ruta, contenido, tipo)
     t.al_deshacer.append(lambda: almacen_.borrar(espacio, ruta))
     return ruta
+
+
+def borrar_despues_de_confirmar(t: Transaccion, almacen_: Almacen, espacio: Espacio, ruta: str) -> None:
+    """Deja anotado que se borre el archivo SÓLO si la transacción se confirma.
+
+    Si el borrado falla, sólo se anota en el registro (el archivo queda suelto,
+    pero la base ya no lo usa).
+    """
+    t.al_confirmar.append(lambda: almacen_.borrar(espacio, ruta))

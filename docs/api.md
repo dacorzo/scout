@@ -8,7 +8,8 @@ Para David (frontend). Corta a propósito: el detalle de cada llamada está en l
 - **Todo va bajo `/v1`:**
   - lo del reclutador, en `/v1/reclutador/...`;
   - lo del estudiante, en `/v1/estudiante/...`;
-  - lo común (catálogos), en `/v1/...`.
+  - lo común (catálogos), en `/v1/catalogos/...`;
+  - la revisión a mano de empresas (sólo administradores de Scout), en `/v1/admin/...`.
 - **Cada llamada lleva el comprobante de la sesión de Supabase:**
 
   ```
@@ -30,6 +31,32 @@ Llamar `GET /v1/reclutador/yo`:
 | 409 `registro_incompleto` | Registro de empresa |
 | 200 y `empresa.estado_verificacion` distinto de `verificada` | «En revisión» |
 | 200 y `verificada` | Panel |
+
+## Registro de empresa
+
+Cuatro pasos: tu cuenta, tu empresa, cómo es tu empresa y en revisión. El detalle de cada llamada está en `/docs`.
+
+1. **Tu cuenta.** La app crea la cuenta en Supabase y guarda en la pantalla el nombre, el puesto y las dos casillas («Tengo 18 años o más» y los términos). **Todavía no llama al backend para guardar nada.**
+2. **Tu empresa.**
+   1. `GET /v1/reclutador/registro/mi-dominio` dice qué mostrar (ver abajo).
+   2. Para la ciudad: `GET /v1/catalogos/ciudades?buscar=…`.
+   3. `POST /v1/reclutador/registro` con `cuenta` (lo del paso 1) y, si es empresa nueva, `empresa`. Crea todo junto y contesta 201 con lo mismo que `GET /v1/reclutador/yo`.
+3. **Cómo es tu empresa.** La empresa ya existe:
+   - `GET /v1/catalogos/valores` y `GET /v1/catalogos/carreras?buscar=…` para las opciones;
+   - `PUT /v1/reclutador/empresa/cultura` con `valores` (ids), `valor_nuevo` («Otro», opcional) y `carreras` (ids). Máximo 3 entre `valores` y `valor_nuevo`. Reemplaza lo que hubiera;
+   - opcional: `PUT /v1/reclutador/empresa/beneficios` y `PUT /v1/reclutador/empresa/imagen/logo` (o `/portada`).
+4. **En revisión.** Si la respuesta del paso 2 trae `empresa.estado_verificacion` = `verificada`, va directo al Panel; si no, a «En revisión». Al verificarla o rechazarla a mano, a cada reclutador le llega una notificación de tipo `sistema`.
+
+**Qué hacer con la respuesta de `mi-dominio`:**
+
+| Respuesta | Qué muestra la app en el paso 2 |
+|---|---|
+| `empresa_de_mi_dominio` trae una empresa | «Ya hay una empresa con tu dominio: {nombre}». Si dice que sí, `POST /v1/reclutador/registro` **sin** `empresa`: entra como `miembro` |
+| `null` y `correo_personal: true` | El formulario de empresa nueva, avisando que con un correo personal la empresa queda en revisión (1–2 días hábiles) |
+| `null` y `correo_confirmado: false` | El formulario de empresa nueva, avisando que queda en revisión; si confirma su correo antes de registrarse, puede verificarse sola |
+| `null` (correo de empresa confirmado) | El formulario de empresa nueva. Si el sitio web es del mismo dominio que el correo (o el correo es de un subdominio), se verifica sola |
+
+**El perfil de empresa** (`/recruiter/company`): `GET /v1/reclutador/empresa` para verlo (cualquier reclutador de la empresa) y `PATCH /v1/reclutador/empresa` para cambiar sólo los campos que lleguen (sólo el administrador de la empresa). Todas las llamadas de `/v1/reclutador/empresa…` contestan con lo mismo que el `GET`.
 
 ## Errores
 
@@ -58,9 +85,12 @@ Todos los errores, sin excepción (también el 401, 403, 404, 405, 413, 422 y 50
 | 403 | `solo_estudiantes` | La llamada es de la app del estudiante y quien llama no lo es | Mostrar el mensaje; no reintentar |
 | 403 | `solo_administrador` | Sólo el administrador de la empresa puede hacerlo | Mostrar el mensaje o esconder la opción |
 | 403 | `empresa_en_revision` | La empresa todavía no está verificada | Mandar a «En revisión» |
+| 403 | `solo_administradores_de_scout` | La llamada es de `/v1/admin/...` y quien llama no es administrador de Scout | Mostrar el mensaje; no reintentar |
 | 404 | `no_encontrado` | No existe, **o no es tuyo** (la respuesta es la misma a propósito) o la ruta no existe | Mostrar «no encontrado» |
 | 405 | `metodo_no_permitido` | La ruta no acepta ese método | Es un error del frontend |
 | 409 | `registro_incompleto` | Tiene cuenta de Supabase pero no terminó su registro | Mandar al registro |
+| 409 | `ya_registrado` | Ya terminó su registro y manda otra vez `POST /v1/reclutador/registro` | Llamar `GET /v1/reclutador/yo` y mandarlo a donde diga |
+| 409 | `empresa_ya_registrada` | Quiere registrar una empresa nueva, pero el dominio de su correo ya es de otra (el mensaje trae su nombre) | Ofrecer unirse a esa empresa (registro sin `empresa`) |
 | 409 | `ya_existe` | Algo repetido (p. ej. «Ya existe una postulación para esta vacante.») | Mostrar el mensaje |
 | 409 | `intenta_de_nuevo` | Dos cambios chocaron al mismo tiempo | Repetir la llamada una vez |
 | 413 | `peticion_muy_grande` | La petición pesa más de 6 MB | Mostrar el mensaje |
@@ -107,7 +137,16 @@ Otras dos direcciones, sin `/v1`:
 El backend entra a la base con el usuario dueño de las tablas, así que la seguridad por filas de Supabase **no lo frena**. **El backend es lo único que impide que alguien vea o cambie lo ajeno.** Por eso:
 
 1. **El rol nunca sale del comprobante.** El usuario puede cambiar su `user_metadata`. El rol sale de `usuario.rol` en la base.
-2. Cada llamada pide la pieza de permiso que necesita: `usuario_registrado`, `reclutador_actual`, `reclutador_administrador`, `empresa_verificada` o `estudiante_actual` (`backend/app/permisos.py`).
+2. Cada llamada pide la pieza de permiso que necesita (`backend/app/permisos.py`):
+
+   | Pieza | Quién pasa |
+   |---|---|
+   | `usuario_registrado` | Cualquiera que ya terminó su registro |
+   | `reclutador_actual` | Un reclutador con su empresa |
+   | `reclutador_administrador` | El administrador de su empresa (`reclutador.papel`) |
+   | `empresa_verificada` | Un reclutador de una empresa ya verificada |
+   | `estudiante_actual` | Un estudiante con su perfil |
+   | `administrador_de_scout` | Un administrador de Scout (`usuario.rol = 'administrador'`); no es lo mismo que el administrador de una empresa |
 3. **Toda consulta del reclutador filtra por su `empresa_id` dentro del SQL**, no después en Python. **Toda consulta del estudiante filtra por su id** dentro del SQL.
 4. Si algo no existe **o es de otra empresa**, la respuesta es exactamente la misma: 404 `no_encontrado`. Así nadie puede adivinar qué existe en otras empresas (`vacante_de_mi_empresa`, `postulacion_de_mi_empresa`).
 5. Las rutas no escriben SQL: lo llaman de `backend/app/consultas/`. El SQL va escrito a mano y siempre con parámetros; nunca se arma texto de SQL con lo que manda el usuario.

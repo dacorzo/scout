@@ -54,6 +54,9 @@ class Transaccion:
 
     conexion: Connection
     al_deshacer: list[Callable[[], None]] = field(default_factory=list)
+    # Lo de fuera de la base que se hace SÓLO después de confirmar (p. ej. borrar
+    # la imagen anterior). Si falla, sólo se anota: lo de la base ya quedó.
+    al_confirmar: list[Callable[[], None]] = field(default_factory=list)
 
 
 def transaccion(request: Request) -> Iterator[Transaccion]:
@@ -72,6 +75,11 @@ def transaccion(request: Request) -> Iterator[Transaccion]:
                 except Exception:
                     registro.exception("no se pudo deshacer algo fuera de la base")
         raise
+    for despues in t.al_confirmar:
+        try:
+            despues()
+        except Exception:
+            registro.exception("no se pudo terminar algo fuera de la base después de confirmar")
 
 
 # scope="function": la transacción se cierra (y se confirma) ANTES de mandar la
