@@ -22,28 +22,9 @@ services:
       context: ./backend
     ports:
       - "8000:8000"
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-scout}:${POSTGRES_PASSWORD:-scout}@db:5432/${POSTGRES_DB:-scout}
-    depends_on:
-      db:
-        condition: service_healthy
+    # La base vive en Supabase. DATABASE_URL sale de backend/.env, que no se
+    # sube a Git (copiar backend/.env.example y llenarlo).
+    env_file:
+      - path: ./backend/.env
+        required: false
     restart: unless-stopped
-
-  db:
-    image: postgres:17-alpine
-    ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-scout}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scout}
-      POSTGRES_DB: ${POSTGRES_DB:-scout}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-volumes:
-  postgres_data:
