@@ -1,26 +1,39 @@
 @import "tailwindcss";
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&display=swap");
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --color-forest:    #103713;
+  --color-lime:      #abeb68;
+  --color-offwhite:  #f5f5f0;
+  --color-nearblack: #0d0d0d;
+  --color-surface:   #ffffff;
+  --color-muted:     #6b6b6b;
+  --color-border:    #e5e5e3;
+  --color-danger:    #dc2626;
+  --font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --sidebar-w: 220px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter), system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono);
-}
+*, *::before, *::after { box-sizing: border-box; }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
+html, body {
+  margin: 0; padding: 0;
   font-family: var(--font-sans);
+  background: var(--color-forest);
+  color: var(--color-offwhite);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
+
+/* No base heading styles — each heading sets its own weight/size/tracking explicitly */
+h1, h2, h3, h4, h5, h6, p { margin: 0; }
+button { font-family: var(--font-sans); cursor: pointer; }
+input, textarea, select { font-family: var(--font-sans); }
+a { color: inherit; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(13,13,13,0.15); border-radius: 99px; }
