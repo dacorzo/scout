@@ -88,7 +88,7 @@ export function SignUpScreen() {
         >
           <ProgressBar current={CURRENT_STEP} total={TOTAL_STEPS} />
 
-          <h1 className="mt-6 text-[34px] leading-[1.05] font-black tracking-[-0.03em]">
+          <h1 className="mt-6 text-[34px] leading-[1.05] font-extrabold tracking-[-0.03em]">
             Crea tu cuenta
           </h1>
 
@@ -166,7 +166,7 @@ export function SignUpScreen() {
 
             <p
               aria-live="polite"
-              className={`mt-3 text-center text-[13px] font-light ${
+              className={`mt-3 text-center text-[13px] font-normal ${
                 status.kind === "error"
                   ? "text-[#ff8a7a]"
                   : status.kind === "sent"
@@ -184,7 +184,7 @@ export function SignUpScreen() {
 
           <div className="my-7 flex items-center gap-3" role="separator">
             <span className="h-px flex-1 bg-[#f5f5f0]/15" />
-            <span className="text-[13px] font-light text-[#f5f5f0]/55">o continúa con</span>
+            <span className="text-[13px] font-normal text-[#f5f5f0]/55">o continúa con</span>
             <span className="h-px flex-1 bg-[#f5f5f0]/15" />
           </div>
 
@@ -244,7 +244,7 @@ function ProgressBar({ current, total }: { current: number; total: number }) {
           />
         ))}
       </div>
-      <p className="mt-2 text-xs font-light text-[#f5f5f0]/55">
+      <p className="mt-2 text-xs font-normal text-[#f5f5f0]/55">
         Paso {current} de {total} · Cuenta
       </p>
     </div>
@@ -274,7 +274,7 @@ function Field({
       {children}
       {(error || hint) && (
         <p
-          className={`mt-1.5 text-xs font-light ${
+          className={`mt-1.5 text-xs font-normal ${
             error ? "text-[#ff8a7a]" : "text-[#f5f5f0]/50"
           }`}
         >
