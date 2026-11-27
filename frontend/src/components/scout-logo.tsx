@@ -35,7 +35,7 @@ export function ScoutLogo({ className, color = "#abeb68" }: ScoutLogoProps) {
           transform="translate(0 1)"
         />
       </svg>
-      <span className="text-[28px] leading-none font-black tracking-[-0.04em]">
+      <span className="text-[28px] leading-none font-extrabold tracking-[-0.04em]">
         scout
       </span>
     </div>

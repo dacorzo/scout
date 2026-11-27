@@ -117,6 +117,16 @@ export const MOCK_VACANCIES: Vacancy[] = [
     newApplicants: 0,
     createdAt: "2026-11-20",
   },
+  {
+    id: "v4",
+    title: "Pasante de Finanzas",
+    area: "Finanzas",
+    companyId: "c1",
+    status: "draft",
+    applicants: 0,
+    newApplicants: 0,
+    createdAt: "2026-11-24",
+  },
 ];
 
 export const MOCK_CANDIDATES: Candidate[] = [
@@ -126,6 +136,7 @@ export const MOCK_CANDIDATES: Candidate[] = [
   { id: "cd4", name: "Diego Fuentes",  university: "ITAM",  career: "Ciencia de Datos",       gpa: 9.0, avatarInitials: "DF", avatarColor: "#6b6b6b", match: 89, superLike: true,  stage: "aplico" },
   { id: "cd5", name: "Camila Rosas",   university: "Ibero", career: "Comunicación",           gpa: 8.5, avatarInitials: "CR", avatarColor: "#abeb68", match: 90, superLike: true,  stage: "sugerido" },
   { id: "cd6", name: "Sebastián Vega", university: "UP",    career: "Ing. Industrial",        gpa: 8.9, avatarInitials: "SV", avatarColor: "#103713", match: 76,                   stage: "entrevista" },
+  { id: "cd7", name: "Fernanda Gil",   university: "UNAM",  career: "Administración",         gpa: 8.1, avatarInitials: "FG", avatarColor: "#6b6b6b", match: 61,                   stage: "rechazado" },
 ];
 
 export const MOCK_KANBAN_CARDS: KanbanCard[] = [
