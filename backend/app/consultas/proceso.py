@@ -68,19 +68,22 @@ def para_reclutador(conexion: Connection, postulacion_id: int, empresa_id: int) 
     fila = conexion.execute(
         text(f"""
             SELECT {COLUMNAS_PARA_RECLUTADOR}, {_ESTUDIANTE_EN_LISTA}, v.titulo AS vacante_titulo,
-                   v.estado::text AS vacante_estado,
-                   COALESCE(m.porcentaje_match, 0) AS porcentaje_match,
-                   COALESCE(m.compatibilidad, 'baja') AS compatibilidad,
-                   ri.nombre_completo AS invitado_por_nombre
+                   v.estado::text AS vacante_estado, ri.nombre_completo AS invitado_por_nombre
               FROM postulacion p
               JOIN vacante v ON v.id = p.vacante_id
               {_JOIN_ESTUDIANTE}
               LEFT JOIN reclutador ri ON ri.usuario_id = p.invitado_por
-              LEFT JOIN LATERAL (SELECT porcentaje_match, compatibilidad FROM match_estudiante_vacante mv
-                                  WHERE mv.estudiante_id = p.estudiante_id AND mv.vacante_id = p.vacante_id) m ON true
              WHERE p.id = :p AND v.empresa_id = :e
         """), {"p": postulacion_id, "e": empresa_id}).mappings().one_or_none()
-    return dict(fila) if fila else None
+    if fila is None:
+        return None
+    # El match se pide con el estudiante y la vacante ya conocidos: así la vista se filtra antes (rápido).
+    m = conexion.execute(
+        text("SELECT porcentaje_match, compatibilidad FROM match_estudiante_vacante "
+             "WHERE estudiante_id = :e AND vacante_id = :v"),
+        {"e": fila["estudiante_id"], "v": fila["vacante_id"]}).mappings().one_or_none()
+    return {**fila, "porcentaje_match": m["porcentaje_match"] if m else 0,
+            "compatibilidad": m["compatibilidad"] if m else "baja"}
 
 
 def marcar_revisada(conexion: Connection, postulacion_id: int) -> None:

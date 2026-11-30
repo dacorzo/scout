@@ -13,8 +13,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 | 4. Estudiante: registro, perfil y documentos | hecha | 9c2af83 |
 | 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | hecha | 51800d2 |
 | 6. Postulaciones de punta a punta | hecha | 82e5e34 |
-| 7. Tareas automáticas | hecha | (este commit) |
-| 8. Seguridad y rendimiento | pendiente | |
+| 7. Tareas automáticas | hecha | a9acb97 |
+| 8. Seguridad y rendimiento | hecha | (este commit) |
 | 9. Punta a punta contra Supabase | pendiente | |
 | 10. Listo para publicar y cierre | pendiente | |
 
@@ -112,6 +112,35 @@ Campos sin lugar o que no encajan (para el informe y para David):
 - Corre cada hora dentro del backend con `TAREAS_AUTOMATICAS=true` (hilo `TareasEnSegundoPlano`), o a mano con
   `python -m scripts.tareas`.
 - Pruebas: 248 (las de tareas mueven la hora con el parámetro `ahora`).
+
+## Etapa 8
+
+- `tests/test_seguridad_rutas.py`: recorre las 131 rutas de la app (`iter_route_contexts`): sin comprobante 401; con
+  el rol equivocado 403 (más de 150 combinaciones); con ids de otra empresa o de otro estudiante 404 (más de 45 rutas),
+  y revisa que nada ajeno cambió.
+- `scripts/datos_de_ejemplo.py` (sólo base local): 2,000 estudiantes, 60 empresas, 300 vacantes, 20,000 postulaciones.
+- `scripts/medir_tiempos.py` (sólo base local): mediana de 15 llamadas por ruta y `EXPLAIN ANALYZE` de la consulta más lenta.
+- Mediciones (PostgreSQL 17 en Docker, en la computadora; mediana de 15):
+
+  | Llamada | Antes | Después |
+  |---|---|---|
+  | Descubrir | 24 ms | 24 ms |
+  | Postulaciones de una vacante (por match) | 83 ms | 85 ms |
+  | Sugeridos | 27 ms | 28 ms |
+  | Panel | 24 ms | 23 ms |
+  | **Mis vacantes** | **2,210 ms** | **28 ms** |
+  | **Una vacante (5 pasos)** | **2,139 ms** | **23 ms** |
+  | **Una postulación (reclutador)** | **3,733 ms** | **17 ms** |
+
+  Lo lento era la vista `match_estudiante_vacante` sin filtrar: `resumen_vacante` (y el LATERAL de una postulación)
+  la calculaban para todos los estudiantes y vacantes. Se reescribió la consulta del backend (`vacantes.resumen`, que
+  da lo mismo que la vista: hay prueba) y el match de una postulación se pide con el estudiante y la vacante ya
+  conocidos. **No se cambió ninguna vista.**
+- Los 4 índices de la 0004, quitándolos y volviéndolos a poner: Descubrir 27 → 23 ms, Notificaciones 8.9 → 7.5 ms,
+  Mi perfil 17.4 → 15.3 ms; lo demás igual. No hizo falta ningún índice más.
+- `test_zz_registro.py` ahora también revisa correos de todos los usuarios de prueba, llaves `sb_…` y contenido de
+  documentos y textos de usuario.
+- Pruebas: 256.
 
 ## Decisiones sobre la marcha
 

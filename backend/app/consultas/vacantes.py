@@ -125,15 +125,51 @@ def documentos_requeridos(conexion: Connection, vacante_id: int) -> list[str]:
 
 
 def resumen(conexion: Connection, vacante_ids: list[int]) -> dict[int, dict]:
+    """Los números de la vista `resumen_vacante`, calculados sólo para estas vacantes.
+
+    La vista calcula el match de TODOS los estudiantes contra todas las vacantes
+    antes de filtrar (2 s con 2,000 estudiantes y 300 vacantes). Aquí se cuentan
+    las mismas cosas, y el match promedio se pide a `match_estudiante_vacante`
+    filtrada antes por vacante y por estudiante (no se cambia la vista). Una prueba
+    revisa que dé lo mismo que `resumen_vacante`.
+    """
     if not vacante_ids:
         return {}
     filas = conexion.execute(
-        text("""SELECT vacante_id, interesados, aplicaron, por_revisar, postulaciones, super_likes, visualizaciones,
-                       visualizaciones_semana, tasa_interes, dias_restantes, match_promedio
-                  FROM resumen_vacante WHERE vacante_id = ANY(:ids)"""),
-        {"ids": vacante_ids},
-    ).mappings().all()
-    return {f["vacante_id"]: {k: v for k, v in f.items() if k != "vacante_id"} for f in filas}
+        text(f"""
+            SELECT v.id AS vacante_id,
+                   (SELECT count(*) FROM postulacion p WHERE p.vacante_id = v.id AND p.interes_en IS NOT NULL) AS interesados,
+                   (SELECT count(*) FROM postulacion p WHERE p.vacante_id = v.id AND p.aplico_en IS NOT NULL) AS aplicaron,
+                   (SELECT count(*) FROM postulacion p WHERE p.vacante_id = v.id AND p.estado = 'interesado'
+                       AND p.revisada_en IS NULL) AS por_revisar,
+                   (SELECT count(*) FROM postulacion p WHERE p.vacante_id = v.id) AS postulaciones,
+                   (SELECT count(*) FROM postulacion p WHERE p.vacante_id = v.id AND p.es_super_like) AS super_likes,
+                   (SELECT count(*) FROM vacante_vista vv WHERE vv.vacante_id = v.id) AS visualizaciones,
+                   (SELECT count(*) FROM vacante_vista vv WHERE vv.vacante_id = v.id
+                       AND vv.vista_en > now() - INTERVAL '7 days') AS visualizaciones_semana,
+                   round(100.0 * (SELECT count(*) FROM postulacion p WHERE p.vacante_id = v.id AND p.interes_en IS NOT NULL)
+                         / NULLIF((SELECT count(DISTINCT vv.estudiante_id) FROM vacante_vista vv WHERE vv.vacante_id = v.id), 0))
+                       AS tasa_interes,
+                   CASE WHEN v.fecha_limite IS NOT NULL THEN GREATEST(v.fecha_limite - CURRENT_DATE, 0) END AS dias_restantes
+              FROM vacante v WHERE v.id = ANY(:ids)
+        """), {"ids": vacante_ids}).mappings().all()
+    resultado = {f["vacante_id"]: {**{k: v for k, v in f.items() if k != "vacante_id"}, "match_promedio": None}
+                 for f in filas}
+    pares = conexion.execute(text("SELECT vacante_id, estudiante_id FROM postulacion WHERE vacante_id = ANY(:ids)"),
+                             {"ids": vacante_ids}).all()
+    if pares:
+        promedios = conexion.execute(
+            text("""
+                SELECT m.vacante_id, round(avg(m.porcentaje_match)) AS match_promedio
+                  FROM match_estudiante_vacante m
+                 WHERE m.vacante_id = ANY(:ids) AND m.estudiante_id = ANY(CAST(:estudiantes AS uuid[]))
+                   AND EXISTS (SELECT 1 FROM postulacion p WHERE p.vacante_id = m.vacante_id
+                                  AND p.estudiante_id = m.estudiante_id)
+                 GROUP BY m.vacante_id
+            """), {"ids": sorted({p[0] for p in pares}), "estudiantes": sorted({str(p[1]) for p in pares})}).all()
+        for vacante_id, promedio in promedios:
+            resultado[vacante_id]["match_promedio"] = promedio
+    return resultado
 
 
 def ya_aplicaron(conexion: Connection, vacante_id: int) -> bool:
