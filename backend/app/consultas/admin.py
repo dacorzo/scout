@@ -81,3 +81,66 @@ def poner_rol_administrador(conexion: Connection, usuario_id: UUID) -> None:
         """),
         {"id": usuario_id},
     )
+
+
+# --- Valores y habilidades propuestos (R18) --------------------------------------
+
+def valores_propuestos(conexion: Connection) -> list[dict]:
+    filas = conexion.execute(
+        text("""
+            SELECT v.id, v.nombre, v.propuesta_por,
+                   r.nombre_completo AS propuesto_por_nombre, e.nombre AS empresa,
+                   (SELECT count(*) FROM empresa_valor ev WHERE ev.valor_id = v.id) AS lo_usan
+              FROM valor v
+              LEFT JOIN reclutador r ON r.usuario_id = v.propuesta_por
+              LEFT JOIN empresa e ON e.id = r.empresa_id
+             WHERE NOT v.aprobado
+             ORDER BY v.id
+        """)
+    ).mappings().all()
+    return [dict(f) for f in filas]
+
+
+def habilidades_propuestas(conexion: Connection) -> list[dict]:
+    filas = conexion.execute(
+        text("""
+            SELECT h.id, h.nombre, h.tipo::text AS tipo, h.propuesta_por,
+                   COALESCE(es.nombre_completo, r.nombre_completo) AS propuesto_por_nombre,
+                   (SELECT count(*) FROM estudiante_habilidad eh WHERE eh.habilidad_id = h.id)
+                 + (SELECT count(*) FROM vacante_habilidad vh WHERE vh.habilidad_id = h.id) AS lo_usan
+              FROM habilidad h
+              LEFT JOIN estudiante es ON es.usuario_id = h.propuesta_por
+              LEFT JOIN reclutador r ON r.usuario_id = h.propuesta_por
+             WHERE NOT h.aprobada
+             ORDER BY h.id
+        """)
+    ).mappings().all()
+    return [dict(f) for f in filas]
+
+
+def propuesta_sin_aprobar(conexion: Connection, cual: str, propuesta_id: int) -> bool | None:
+    """None si no existe; si no, si está sin aprobar. Toma la fila."""
+    tabla, columna = {"valores": ("valor", "aprobado"), "habilidades": ("habilidad", "aprobada")}[cual]   # lista fija
+    aprobada = conexion.execute(
+        text(f"SELECT {columna} FROM {tabla} WHERE id = :id FOR UPDATE"), {"id": propuesta_id}
+    ).scalar_one_or_none()
+    return None if aprobada is None else not aprobada
+
+
+def aprobar_propuesta(conexion: Connection, cual: str, propuesta_id: int) -> None:
+    tabla, columna = {"valores": ("valor", "aprobado"), "habilidades": ("habilidad", "aprobada")}[cual]
+    conexion.execute(text(f"UPDATE {tabla} SET {columna} = true WHERE id = :id"), {"id": propuesta_id})
+
+
+def rechazar_propuesta(conexion: Connection, cual: str, propuesta_id: int) -> int:
+    """Quita el valor o la habilidad de quien lo usaba y lo borra. Dice a cuántos se les quitó."""
+    if cual == "valores":
+        quitados = conexion.execute(text("DELETE FROM empresa_valor WHERE valor_id = :id"), {"id": propuesta_id}).rowcount
+        conexion.execute(text("DELETE FROM valor WHERE id = :id AND NOT aprobado"), {"id": propuesta_id})
+    else:
+        quitados = conexion.execute(text("DELETE FROM estudiante_habilidad WHERE habilidad_id = :id"),
+                                    {"id": propuesta_id}).rowcount
+        quitados += conexion.execute(text("DELETE FROM vacante_habilidad WHERE habilidad_id = :id"),
+                                     {"id": propuesta_id}).rowcount
+        conexion.execute(text("DELETE FROM habilidad WHERE id = :id AND NOT aprobada"), {"id": propuesta_id})
+    return quitados

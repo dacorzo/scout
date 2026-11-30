@@ -7,8 +7,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 | Etapa | Estado | Commit |
 |---|---|---|
 | 0. Ubicarse | hecha | f1c9d03 |
-| 1. Migración 0004 y catálogos | hecha | (este commit) |
-| 2. Pendientes de antes, equipo, notificaciones | pendiente | |
+| 1. Migración 0004 y catálogos | hecha | 3e8bf74 |
+| 2. Pendientes de antes, equipo, notificaciones | hecha | (este commit) |
 | 3. Vacantes del reclutador | pendiente | |
 | 4. Estudiante: registro, perfil y documentos | pendiente | |
 | 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | pendiente | |
@@ -61,6 +61,17 @@ Campos sin lugar o que no encajan (para el informe y para David):
 - **Supabase:** 0004 aplicada (`alembic current` = `0004_lo_que_pide_el_backend_completo`); catálogos cargados
   (antes 0 universidades, 0 áreas, 0 idiomas y 0 habilidades; después 40, 15, 15 y 121; ciudades, carreras y valores igual).
 
+## Etapa 2
+
+- `PATCH /v1/reclutador/yo`, `GET /equipo`, `PATCH`/`DELETE /equipo/{usuario_id}` (siempre queda un administrador).
+- `/v1/notificaciones` (lista por páginas, `no-leidas`, `{id}/leida`, `leer-todas`) y `consultas/notificaciones.py`
+  (`crear`, `a_reclutadores`, que manda a todos los de la empresa: G4).
+- Catálogos: `universidades`, `areas-interes`, `idiomas`, `habilidades` y las propuestas `POST habilidades` y `POST valores`.
+- `/v1/admin/propuestas` y `.../{valores|habilidades}/{id}/{aprobar|rechazar}` (R18). Rechazar empresa quita `dominio_correo` (R17).
+- `app/estados.py`: tabla de cambios (una prueba la compara con la regla de la base), etiquetas G2 y el mensaje propio.
+- `quien_llama` hace `set_config('scout.usuario_id', …, true)` en cada petición con usuario registrado.
+- Pruebas: 177.
+
 ## Decisiones sobre la marcha
 
 1. **Borrar una empresa fallaba ya en la versión 4** (y borrar la cuenta de un estudiante habría empezado a fallar con
@@ -70,6 +81,14 @@ Campos sin lugar o que no encajan (para el informe y para David):
 2. **Mensaje del historial:** «La oferta venció.» se guarda con `scout.mensaje_historial`, que lee la misma regla del historial.
 3. **Índices:** se pusieron en la 0004 desde ahora (ya aplicada en Supabase). Si la etapa 8 pide más, se agregan a la 0004 con
    `IF NOT EXISTS` y se aplican a mano en Supabase, anotándolo.
+4. **Proponer algo que otro ya propuso y sigue en revisión:** 409 `ya_existe` (no se le deja usar lo que propuso otro
+   sin aprobar). Si ya existe aprobado, o lo propuso él (o su empresa, en valores), contesta 200 con ese.
+5. **`GET /v1/catalogos/valores` sigue sin los valores sin aprobar**, ni siquiera los de la propia empresa: la empresa
+   los ve en su perfil (`GET /v1/reclutador/empresa`). Así no cambia lo que ya probaba el encargo anterior.
+6. **Quitar a alguien del equipo** borra su fila de `reclutador`; su cuenta (`usuario`) se queda. Después recibe 409
+   `registro_incompleto` y no puede volver a registrarse (ya tiene `usuario`): queda para un encargo futuro si hace falta.
+7. **La lista del equipo no trae correos**: lo más conservador.
+8. **No hay `gh` en la computadora**: no se pudo leer el estado de GitHub Actions desde aquí; se revisa al final en el navegador.
 
 ## Pendientes
 

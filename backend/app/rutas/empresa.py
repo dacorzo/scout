@@ -134,7 +134,7 @@ def cultura(datos: Cultura, request: Request,
     if set(valores) - consultas.valores_elegibles(conexion, reclutador.empresa_id, valores):
         raise ErrorDeAPI(422, "referencia_invalida", "Uno de los valores no existe. Recarga la lista y vuelve a intentar.")
     if datos.valor_nuevo:
-        nuevo_id = consultas.valor_por_nombre_o_nuevo(conexion, datos.valor_nuevo)
+        nuevo_id = consultas.valor_por_nombre_o_nuevo(conexion, datos.valor_nuevo, reclutador.usuario_id)
         if nuevo_id in valores:
             raise error_de_validacion([CampoConError("valor_nuevo", "Ese valor ya está en tu lista.")])
         valores.append(nuevo_id)

@@ -1,7 +1,9 @@
 from typing import Literal
 from uuid import UUID
 
-from app.modelos.base import Salida
+from app.modelos import largos
+from app.modelos.base import Entrada, Salida
+from app.modelos.tipos import Texto
 
 
 class EmpresaDelReclutador(Salida):
@@ -28,3 +30,22 @@ class ReclutadorYo(Salida):
             }]
         }
     }
+
+
+class CambiosDeYo(Entrada):
+    nombre_completo: Texto(largos.RECLUTADOR_NOMBRE_COMPLETO) | None = None
+    puesto: Texto(largos.RECLUTADOR_PUESTO) | None = None
+
+    model_config = {"json_schema_extra": {"examples": [{"nombre_completo": "Ana López", "puesto": "Head of Talent"}]}}
+
+
+class MiembroDelEquipo(Salida):
+    usuario_id: UUID
+    nombre_completo: str
+    puesto: str | None
+    papel: Literal["administrador", "miembro"]
+    soy_yo: bool
+
+
+class CambioDePapel(Entrada):
+    papel: Literal["administrador", "miembro"]

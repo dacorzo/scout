@@ -99,7 +99,8 @@ def rechazar(conexion: Connection, empresa_id: int) -> None:
     conexion.execute(
         text("""
             UPDATE empresa
-               SET estado_verificacion = 'rechazada', metodo_verificacion = NULL, verificada_en = NULL
+               SET estado_verificacion = 'rechazada', metodo_verificacion = NULL, verificada_en = NULL,
+                   dominio_correo = NULL   -- R17: que no bloquee a la empresa real
              WHERE id = :empresa_id
         """),
         {"empresa_id": empresa_id},
@@ -124,7 +125,7 @@ def valores_elegibles(conexion: Connection, empresa_id: int, ids: list[int]) -> 
     ).scalars())
 
 
-def valor_por_nombre_o_nuevo(conexion: Connection, nombre: str) -> int:
+def valor_por_nombre_o_nuevo(conexion: Connection, nombre: str, propuesta_por=None) -> int:
     """El valor con ese nombre (sin importar mayúsculas); si no hay, uno nuevo sin aprobar."""
     existente = conexion.execute(
         text("SELECT id FROM valor WHERE lower(nombre) = lower(:nombre) ORDER BY id LIMIT 1"), {"nombre": nombre}
@@ -132,9 +133,9 @@ def valor_por_nombre_o_nuevo(conexion: Connection, nombre: str) -> int:
     if existente is not None:
         return existente
     nuevo = conexion.execute(
-        text("INSERT INTO valor (nombre, aprobado) VALUES (:nombre, false) "
+        text("INSERT INTO valor (nombre, aprobado, propuesta_por) VALUES (:nombre, false, :propuesta_por) "
              "ON CONFLICT (nombre) DO NOTHING RETURNING id"),
-        {"nombre": nombre},
+        {"nombre": nombre, "propuesta_por": propuesta_por},
     ).scalar_one_or_none()
     if nuevo is not None:
         return nuevo

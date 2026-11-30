@@ -168,4 +168,7 @@ def quien_llama(
     if rol is None:
         correo = datos.get("email")
         return UsuarioSinRegistro(usuario_id, correo if isinstance(correo, str) else None)
+    # Quién hace los cambios de esta transacción: la regla del historial de
+    # postulaciones lo guarda en `cambiado_por` (versión 5 del esquema).
+    consultas_usuarios.anotar_quien(conexion, usuario_id)
     return UsuarioActual(usuario_id, rol)

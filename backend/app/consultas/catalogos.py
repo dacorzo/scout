@@ -63,3 +63,101 @@ def valores_aprobados(conexion: Connection) -> list[dict]:
         text("SELECT id, nombre FROM valor WHERE aprobado ORDER BY nombre, id")
     ).mappings().all()
     return [dict(f) for f in filas]
+
+
+def universidades(conexion: Connection, buscar: str | None, despues_nombre: str | None,
+                  despues_id: int | None, limite_mas_uno: int) -> list[dict]:
+    filas = conexion.execute(
+        text(f"""
+            SELECT id, nombre, siglas
+              FROM universidad
+             WHERE (CAST(:patron AS text) IS NULL
+                    OR {SIN_ACENTOS.format('nombre')} LIKE {SIN_ACENTOS.format(':patron')}
+                    OR {SIN_ACENTOS.format("coalesce(siglas, '')")} LIKE {SIN_ACENTOS.format(':patron')})
+               AND (CAST(:despues_nombre AS text) IS NULL
+                    OR (nombre, id) > (CAST(:despues_nombre AS text), CAST(:despues_id AS integer)))
+             ORDER BY nombre, id
+             LIMIT :limite_mas_uno
+        """),
+        {"patron": patron_de_busqueda(buscar), "despues_nombre": despues_nombre,
+         "despues_id": despues_id, "limite_mas_uno": limite_mas_uno},
+    ).mappings().all()
+    return [dict(f) for f in filas]
+
+
+def areas_interes(conexion: Connection) -> list[dict]:
+    return [dict(f) for f in conexion.execute(text("SELECT id, nombre FROM area_interes ORDER BY nombre, id")).mappings()]
+
+
+def idiomas(conexion: Connection) -> list[dict]:
+    return [dict(f) for f in conexion.execute(text("SELECT id, nombre FROM idioma ORDER BY nombre, id")).mappings()]
+
+
+def habilidades(conexion: Connection, usuario_id, tipo: str | None, buscar: str | None,
+                despues_nombre: str | None, despues_id: int | None, limite_mas_uno: int) -> list[dict]:
+    """Las aprobadas y las que propuso quien pregunta (sólo él las ve hasta que se aprueben)."""
+    filas = conexion.execute(
+        text(f"""
+            SELECT id, nombre, tipo::text AS tipo, aprobada
+              FROM habilidad
+             WHERE (aprobada OR propuesta_por = :usuario)
+               AND (CAST(:tipo AS text) IS NULL OR tipo = CAST(:tipo AS tipo_habilidad))
+               AND (CAST(:patron AS text) IS NULL
+                    OR {SIN_ACENTOS.format('nombre')} LIKE {SIN_ACENTOS.format(':patron')})
+               AND (CAST(:despues_nombre AS text) IS NULL
+                    OR (nombre, id) > (CAST(:despues_nombre AS text), CAST(:despues_id AS integer)))
+             ORDER BY nombre, id
+             LIMIT :limite_mas_uno
+        """),
+        {"usuario": usuario_id, "tipo": tipo, "patron": patron_de_busqueda(buscar),
+         "despues_nombre": despues_nombre, "despues_id": despues_id, "limite_mas_uno": limite_mas_uno},
+    ).mappings().all()
+    return [dict(f) for f in filas]
+
+
+def habilidad_por_nombre(conexion: Connection, nombre: str, tipo: str):
+    return conexion.execute(
+        text("""SELECT id, nombre, tipo::text AS tipo, aprobada, propuesta_por FROM habilidad
+                 WHERE lower(nombre) = lower(:nombre) AND tipo = CAST(:tipo AS tipo_habilidad)
+                 ORDER BY id LIMIT 1"""),
+        {"nombre": nombre, "tipo": tipo},
+    ).mappings().one_or_none()
+
+
+def proponer_habilidad(conexion: Connection, nombre: str, tipo: str, usuario_id) -> dict | None:
+    fila = conexion.execute(
+        text("""INSERT INTO habilidad (nombre, tipo, aprobada, propuesta_por)
+                VALUES (:nombre, CAST(:tipo AS tipo_habilidad), false, :u)
+                ON CONFLICT (nombre, tipo) DO NOTHING
+                RETURNING id, nombre, tipo::text AS tipo, aprobada"""),
+        {"nombre": nombre, "tipo": tipo, "u": usuario_id},
+    ).mappings().one_or_none()
+    return dict(fila) if fila else None
+
+
+def habilidades_usables(conexion: Connection, usuario_id, ids: list[int]) -> set[int]:
+    """De esos ids, los que este usuario puede usar: aprobadas o propuestas por él."""
+    if not ids:
+        return set()
+    return set(conexion.execute(
+        text("SELECT id FROM habilidad WHERE id = ANY(:ids) AND (aprobada OR propuesta_por = :u)"),
+        {"ids": ids, "u": usuario_id},
+    ).scalars())
+
+
+def valor_por_nombre(conexion: Connection, nombre: str):
+    return conexion.execute(
+        text("""SELECT v.id, v.nombre, v.aprobado, r.empresa_id AS empresa_de_quien_lo_propuso
+                  FROM valor v LEFT JOIN reclutador r ON r.usuario_id = v.propuesta_por
+                 WHERE lower(v.nombre) = lower(:nombre) ORDER BY v.id LIMIT 1"""),
+        {"nombre": nombre},
+    ).mappings().one_or_none()
+
+
+def proponer_valor(conexion: Connection, nombre: str, usuario_id) -> dict | None:
+    fila = conexion.execute(
+        text("""INSERT INTO valor (nombre, aprobado, propuesta_por) VALUES (:nombre, false, :u)
+                ON CONFLICT (nombre) DO NOTHING RETURNING id, nombre, aprobado"""),
+        {"nombre": nombre, "u": usuario_id},
+    ).mappings().one_or_none()
+    return dict(fila) if fila else None

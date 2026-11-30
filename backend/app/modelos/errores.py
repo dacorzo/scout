@@ -21,3 +21,10 @@ class RespuestaDeError(BaseModel):
 def respuestas(*estados: int) -> dict:
     """Para documentar en /docs los errores que puede dar una llamada."""
     return {e: {"model": RespuestaDeError} for e in estados}
+
+
+def con_ejemplo(ejemplo, *estados: int, codigo: int = 200) -> dict:
+    """Errores de una llamada más un ejemplo de su respuesta buena, para /docs."""
+    r = respuestas(*estados)
+    r[codigo] = {"content": {"application/json": {"example": ejemplo}}}
+    return r
