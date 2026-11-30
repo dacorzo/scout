@@ -14,8 +14,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 | 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | hecha | 51800d2 |
 | 6. Postulaciones de punta a punta | hecha | 82e5e34 |
 | 7. Tareas automáticas | hecha | a9acb97 |
-| 8. Seguridad y rendimiento | hecha | (este commit) |
-| 9. Punta a punta contra Supabase | pendiente | |
+| 8. Seguridad y rendimiento | hecha | 5b5325e |
+| 9. Punta a punta contra Supabase | hecha | (este commit) |
 | 10. Listo para publicar y cierre | pendiente | |
 
 ## Etapa 0
@@ -142,6 +142,25 @@ Campos sin lugar o que no encajan (para el informe y para David):
   documentos y textos de usuario.
 - Pruebas: 256.
 
+## Etapa 9
+
+- `scripts/prueba_supabase.py` corrió completo contra Supabase de verdad, con el backend en Docker
+  (`docker compose up -d --build backend`, `/health/listo` en la 0004) y comprobantes reales (ES256):
+  registro de empresa verificada sola por dominio, unión del segundo reclutador, vacante publicada, dos estudiantes con
+  CV real en Storage (la liga temporal abre el PDF), corazón → invitación sin cupo, invitación directa (1 del cupo),
+  aplicar con la copia en Storage (la liga del reclutador abre el PDF), rechazo del otro estudiante, revisión del CV,
+  entrevista → agendada → oferta → aceptada (contratado, con quién hizo cada cambio) y las notificaciones de cada quien.
+  **Todo bien (203 s).**
+- Limpieza: 4 usuarios, 1 empresa y 3 archivos borrados; quedan 0 usuarios, 0 empresas, 0 filas y 0 archivos del dominio
+  de prueba. `--solo-limpiar` también corrió (no encontró nada).
+- Las llaves nuevas funcionaron sólo en `apikey` (Storage, administración de usuarios e inicio de sesión).
+- Lentitud desde la computadora: una ida y vuelta a la base de Supabase tarda ~70 ms, y cada petición hace ~15 consultas;
+  la mediana de una petición desde Docker fue ~2 s. Una vez Storage tardó más de 30 s en dar una liga (se contestó sin
+  liga, como está previsto). En producción conviene publicar el backend en la misma región que Supabase.
+- `ADMIN_SCOUT_CORREO`: se corrió `hacer_administrador.py` con ese correo, pero **todavía no hay cuenta de Supabase con
+  ese correo**: no se cambió nada. Pendiente: que Juan Pablo cree su cuenta y lo vuelva a correr.
+- Pruebas: 259 (3 nuevas del script, sin Supabase).
+
 ## Decisiones sobre la marcha
 
 1. **Borrar una empresa fallaba ya en la versión 4** (y borrar la cuenta de un estudiante habría empezado a fallar con
@@ -197,4 +216,4 @@ Campos sin lugar o que no encajan (para el informe y para David):
 
 ## Pendientes
 
-(ninguno por ahora)
+- Hacer administrador de Scout la cuenta de `ADMIN_SCOUT_CORREO` cuando exista (`python -m scripts.hacer_administrador <correo>`).
