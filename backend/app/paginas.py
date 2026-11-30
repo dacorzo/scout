@@ -142,3 +142,52 @@ def armar_pagina_por_nombre(filas: list, pedido: PedidoDePagina) -> dict:
     filas = filas[: pedido.limite]
     siguiente = codificar_marca_de_nombre(filas[-1]["nombre"], filas[-1]["id"]) if hay_mas and filas else None
     return {"elementos": filas, "siguiente": siguiente}
+
+
+# ---------------------------------------------------------------------------
+# Listas por match (Descubrir, sugeridos): la marca guarda el match, la fecha y el id
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class MarcaDeMatch:
+    match: int
+    fecha: datetime
+    id: int | str
+
+
+def codificar_marca_de_match(match: int, fecha: datetime, id_: int | str) -> str:
+    crudo = json.dumps(["m", int(match), fecha.isoformat(), id_], separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(crudo).decode().rstrip("=")
+
+
+def decodificar_marca_de_match(marca: str) -> MarcaDeMatch:
+    try:
+        crudo = base64.urlsafe_b64decode(marca + "=" * (-len(marca) % 4))
+        clase, match, fecha_texto, id_ = json.loads(crudo)
+        fecha = datetime.fromisoformat(fecha_texto)
+    except (binascii.Error, ValueError, TypeError, UnicodeDecodeError):
+        raise _marca_invalida() from None
+    if (clase != "m" or isinstance(match, bool) or not isinstance(match, int) or fecha.tzinfo is None
+            or isinstance(id_, bool) or not isinstance(id_, (int, str))):
+        raise _marca_invalida()
+    return MarcaDeMatch(match, fecha, id_)
+
+
+def pedido_de_pagina_por_match(
+    limite: int = Query(LIMITE_POR_OMISION, ge=1, le=LIMITE_MAXIMO, description="Cuántos elementos por página (1 a 100)."),
+    despues: str | None = Query(None, max_length=300, description="La marca `siguiente` de la página anterior."),
+) -> PedidoDePagina:
+    return PedidoDePagina(limite, decodificar_marca_de_match(despues) if despues else None)
+
+
+def parametros_por_match(pedido: PedidoDePagina) -> dict:
+    m = pedido.despues
+    return {"despues_match": m.match if m else None, "despues_fecha": m.fecha if m else None,
+            "despues_id": m.id if m else None, "limite_mas_uno": pedido.limite + 1}
+
+
+def armar_pagina_por_match(filas: list, pedido: PedidoDePagina, match_de, fecha_de, id_de) -> dict:
+    hay_mas = len(filas) > pedido.limite
+    filas = filas[: pedido.limite]
+    siguiente = (codificar_marca_de_match(match_de(filas[-1]), fecha_de(filas[-1]), id_de(filas[-1]))
+                 if hay_mas and filas else None)
+    return {"elementos": filas, "siguiente": siguiente}

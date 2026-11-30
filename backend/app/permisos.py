@@ -103,3 +103,13 @@ def administrador_de_scout(usuario: UsuarioActual = Depends(usuario_registrado))
     if usuario.rol != "administrador":
         raise ErrorDeAPI(403, "solo_administradores_de_scout", "Esta sección es sólo para administradores de Scout.")
     return usuario
+
+
+def estudiante_con_registro_terminado(
+    estudiante: EstudianteActual = Depends(estudiante_actual),
+    conexion: Connection = DependenciaDeConexion,
+) -> EstudianteActual:
+    """E2: Descubrir, la Ficha y mostrar interés piden el registro terminado."""
+    if not consultas_estudiantes.registro_terminado(conexion, estudiante.usuario_id):
+        raise ErrorDeAPI(409, "registro_incompleto", "Termina tu registro para ver vacantes.")
+    return estudiante

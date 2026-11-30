@@ -244,3 +244,9 @@ def predeterminar_el_mas_reciente(conexion: Connection, estudiante_id: UUID) -> 
                               ORDER BY subido_en DESC, id DESC LIMIT 1)
                    AND NOT EXISTS (SELECT 1 FROM documento WHERE estudiante_id = :e AND tipo = 'cv' AND es_predeterminado)"""),
         {"e": estudiante_id})
+
+
+def registro_terminado(conexion: Connection, estudiante_id: UUID) -> bool:
+    return conexion.execute(
+        text("SELECT registro_terminado_en IS NOT NULL FROM estudiante WHERE usuario_id = :e"), {"e": estudiante_id}
+    ).scalar_one()

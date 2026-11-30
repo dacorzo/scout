@@ -10,8 +10,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 | 1. Migración 0004 y catálogos | hecha | 3e8bf74 |
 | 2. Pendientes de antes, equipo, notificaciones | hecha | 265f125 |
 | 3. Vacantes del reclutador | hecha | b0028df |
-| 4. Estudiante: registro, perfil y documentos | hecha | (este commit) |
-| 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | pendiente | |
+| 4. Estudiante: registro, perfil y documentos | hecha | 9c2af83 |
+| 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | hecha | (este commit) |
 | 6. Postulaciones de punta a punta | pendiente | |
 | 7. Tareas automáticas | pendiente | |
 | 8. Seguridad y rendimiento | pendiente | |
@@ -86,6 +86,14 @@ Campos sin lugar o que no encajan (para el informe y para David):
 - Dependencia nueva: `pypdf==5.4.0` (para leer el número de páginas).
 - Pruebas: 197.
 
+## Etapa 5
+
+- `/v1/estudiante`: `descubrir` (páginas por match con su propia marca), `vacantes/{id}` (Ficha), `vista`, `descartada`
+  (PUT/DELETE, G6), `interes` (PUT/DELETE, E3 y G6), `guardada`, `guardadas`, `empresas/{id}` y su `guardada`.
+- `consultas/postulaciones.py` empieza aquí: lo que ve el estudiante de una postulación (sin notas, `motivo_rechazo`,
+  quién lo hizo ni `revisada_en`).
+- Pruebas: 208.
+
 ## Decisiones sobre la marcha
 
 1. **Borrar una empresa fallaba ya en la versión 4** (y borrar la cuenta de un estudiante habría empezado a fallar con
@@ -108,6 +116,14 @@ Campos sin lugar o que no encajan (para el informe y para David):
 11. **Un PDF que no se puede leer** (dañado o con contraseña) se rechaza: 422 `archivo_invalido`.
 12. **Fotos del estudiante** en `fotos/estudiantes/{id}/{foto|portada|proyectos}/{uuid}.{ext}` (espacio público, como las de la empresa).
 13. **`fecha_graduacion`** se guarda como el día 1 del mes que llegue.
+14. **Un corazón que se vuelve estrella** pone `interes_en = ahora`: si no, una estrella sobre un corazón de hace
+    más de 7 días no contaría en las 5 de la semana.
+15. **Descubrir, la Ficha, la X y el interés piden registro terminado** (409 `registro_incompleto`, «Termina tu registro
+    para ver vacantes.»). Guardar, ver empresas y deshacer no.
+16. **Perfil de empresa del estudiante:** sólo empresas verificadas (las demás, 404) y sólo valores aprobados. Una vacante
+    a la vista es activa, no vencida y de empresa verificada.
+17. **409 `ya_existe` del interés:** el estado va en `campos` (`[{"campo": "estado", "mensaje": "invitado"}]`) y la etiqueta en el mensaje.
+18. **Deshacer el corazón** borra la postulación; sus notificaciones (p. ej. `super_like`) se borran con ella (cascada).
 8. **No hay `gh` en la computadora**: no se pudo leer el estado de GitHub Actions desde aquí; se revisa al final en el navegador.
 
 ## Pendientes

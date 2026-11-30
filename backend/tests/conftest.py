@@ -325,3 +325,15 @@ def estudiante_nuevo(conexion, nombre="Estudiante Nuevo", terminado=True, visibl
     if terminado:
         conexion.execute(text("INSERT INTO estudiante_area_interes SELECT :id, min(id) FROM area_interes"), {"id": uid})
     return uid
+
+
+def vacante_publicada(conexion, empresa_id: int, titulo: str = "Vacante publicada", creada_por=None, **campos) -> int:
+    """Una vacante activa, lista para que la vean los estudiantes (dentro de la transacción de la prueba)."""
+    datos = {"modalidad": "remoto", "tipo": "practicas_profesionales", "descripcion": "Descripción.", **campos}
+    columnas = ", ".join(datos)
+    valores = ", ".join(f"CAST(:{c} AS modalidad_trabajo)" if c == "modalidad" else
+                        f"CAST(:{c} AS tipo_puesto)" if c == "tipo" else f":{c}" for c in datos)
+    return conexion.execute(
+        text(f"INSERT INTO vacante (empresa_id, titulo, creada_por, estado, publicada_en, {columnas}) "
+             f"VALUES (:empresa_id, :titulo, :creada_por, 'activa', now(), {valores}) RETURNING id"),
+        {"empresa_id": empresa_id, "titulo": titulo, "creada_por": creada_por, **datos}).scalar_one()
