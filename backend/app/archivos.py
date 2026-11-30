@@ -5,6 +5,9 @@
 - Antes de subir se revisa el tipo REAL por el contenido, no por el nombre.
 - Las rutas se arman con identificadores, nunca con el nombre del usuario.
 - Se usa la interfaz de Storage con la llave de servicio, que nunca sale del servidor.
+  Las llaves de Supabase son del formato nuevo (`sb_secret_…`): van SÓLO en el
+  encabezado `apikey`. `Authorization` sólo lleva el comprobante de un usuario,
+  y aquí no hay ninguno (ver `encabezados_de_supabase`).
 - Si la base falla después de subir, el archivo se borra (ver `subir_en_transaccion`).
 """
 import uuid
@@ -67,8 +70,33 @@ def liga_publica_de_foto(supabase_url: str, ruta: str) -> str:
     return f"{supabase_url}/storage/v1/object/public/fotos/" + quote(ruta, safe="/")
 
 
+def encabezados_de_supabase(llave: str, comprobante: str | None = None) -> dict[str, str]:
+    """Encabezados para hablar con Supabase (Storage, Auth).
+
+    La llave (secreta o pública) va sólo en `apikey`: Supabase rechaza las
+    llaves nuevas en `Authorization: Bearer`. Ahí sólo va el comprobante de un
+    usuario, cuando lo hay.
+    """
+    encabezados = {"apikey": llave}
+    if comprobante:
+        encabezados["Authorization"] = f"Bearer {comprobante}"
+    return encabezados
+
+
+def ruta_documento_postulacion(postulacion_id: int, tipo: str) -> str:
+    """La copia congelada de un documento enviado con una postulación (G7)."""
+    return f"postulaciones/{int(postulacion_id)}/{tipo}-{uuid.uuid4()}.pdf"
+
+
+def ruta_foto_estudiante(estudiante_id: uuid.UUID, cual: str, extension: str) -> str:
+    if cual not in ("foto", "portada", "proyectos"):
+        raise ValueError(cual)
+    return f"estudiantes/{uuid.UUID(str(estudiante_id))}/{cual}/{uuid.uuid4()}.{extension}"
+
+
 class Almacen(Protocol):
     def subir(self, espacio: Espacio, ruta: str, contenido: bytes, tipo: str) -> None: ...
+    def copiar(self, espacio: Espacio, origen: str, destino: str) -> None: ...
     def liga_temporal(self, ruta: str) -> str: ...
     def liga_publica(self, ruta: str) -> str: ...
     def borrar(self, espacio: Espacio, ruta: str) -> None: ...
@@ -85,7 +113,7 @@ class AlmacenSupabase:
     def __init__(self, supabase_url: str, llave_de_servicio: str, cliente: httpx.Client | None = None):
         self.base = f"{supabase_url}/storage/v1"
         self._cliente = cliente or httpx.Client(timeout=30)
-        self._encabezados = {"Authorization": f"Bearer {llave_de_servicio}", "apikey": llave_de_servicio}
+        self._encabezados = encabezados_de_supabase(llave_de_servicio)
 
     def _url(self, *partes: str) -> str:
         return self.base + "/" + "/".join(quote(p, safe="/") for p in partes)
@@ -104,6 +132,10 @@ class AlmacenSupabase:
     def subir(self, espacio: Espacio, ruta: str, contenido: bytes, tipo: str) -> None:
         self._pedir("POST", self._url("object", espacio, ruta), content=contenido,
                     headers={"Content-Type": tipo, "x-upsert": "false"})
+
+    def copiar(self, espacio: Espacio, origen: str, destino: str) -> None:
+        self._pedir("POST", self._url("object", "copy"),
+                    json={"bucketId": espacio, "sourceKey": origen, "destinationKey": destino})
 
     def liga_temporal(self, ruta: str) -> str:
         datos = self._pedir("POST", self._url("object", "sign", "documentos", ruta),
@@ -133,6 +165,13 @@ def subir_en_transaccion(
     almacen_.subir(espacio, ruta, contenido, tipo)
     t.al_deshacer.append(lambda: almacen_.borrar(espacio, ruta))
     return ruta
+
+
+def copiar_en_transaccion(t: Transaccion, almacen_: Almacen, espacio: Espacio, origen: str, destino: str) -> str:
+    """Copia el archivo y deja anotado que la copia se borre si la transacción se deshace."""
+    almacen_.copiar(espacio, origen, destino)
+    t.al_deshacer.append(lambda: almacen_.borrar(espacio, destino))
+    return destino
 
 
 def borrar_despues_de_confirmar(t: Transaccion, almacen_: Almacen, espacio: Espacio, ruta: str) -> None:

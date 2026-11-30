@@ -79,4 +79,28 @@ def test_almacen_supabase_habla_bien_con_storage():
         ("POST", "https://p.supabase.co/storage/v1/object/sign/documentos/a/b.pdf"),
         ("DELETE", "https://p.supabase.co/storage/v1/object/documentos/a/b.pdf"),
     ]
-    assert all(k == "llave-servicio-falsa" and a == "Bearer llave-servicio-falsa" for _, _, k, a in pedidas)
+    # La llave va sólo en `apikey`: las llaves nuevas de Supabase no se aceptan en Authorization.
+    assert all(k == "llave-servicio-falsa" and a is None for _, _, k, a in pedidas)
+
+
+def test_encabezados_de_supabase():
+    from app.archivos import encabezados_de_supabase
+    assert encabezados_de_supabase("sb_secret_x") == {"apikey": "sb_secret_x"}
+    assert encabezados_de_supabase("sb_publishable_y", "comprobante") == {
+        "apikey": "sb_publishable_y", "Authorization": "Bearer comprobante"}
+
+
+def test_almacen_supabase_copia():
+    pedidas = []
+
+    def responder(p: httpx.Request):
+        import json
+        pedidas.append((p.method, str(p.url), json.loads(p.content), p.headers.get("authorization")))
+        return httpx.Response(200, json={"Key": "documentos/b"})
+
+    s = AlmacenSupabase("https://p.supabase.co", "llave-servicio-falsa",
+                        httpx.Client(transport=httpx.MockTransport(responder)))
+    s.copiar("documentos", "estudiantes/x/documentos/a.pdf", "postulaciones/1/cv-z.pdf")
+    assert pedidas == [("POST", "https://p.supabase.co/storage/v1/object/copy",
+                        {"bucketId": "documentos", "sourceKey": "estudiantes/x/documentos/a.pdf",
+                         "destinationKey": "postulaciones/1/cv-z.pdf"}, None)]

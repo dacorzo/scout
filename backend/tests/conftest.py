@@ -190,9 +190,22 @@ class BaseDePrueba:
 class AlmacenFalso:
     def __init__(self):
         self.archivos: dict[tuple[str, str], tuple[bytes, str]] = {}
+        self.fallar_copia_numero: int | None = None    # la copia número N falla (para probar G7)
+        self.copias = 0
 
     def subir(self, espacio, ruta, contenido, tipo):
         self.archivos[(espacio, ruta)] = (contenido, tipo)
+
+    def copiar(self, espacio, origen, destino):
+        from app.errores import ErrorDeAPI
+        self.copias += 1
+        if self.fallar_copia_numero is not None and self.copias == self.fallar_copia_numero:
+            raise ErrorDeAPI(503, "almacenamiento_no_disponible",
+                             "No pudimos guardar el archivo. Intenta de nuevo en un momento.")
+        if (espacio, origen) not in self.archivos:
+            raise ErrorDeAPI(503, "almacenamiento_no_disponible",
+                             "No pudimos guardar el archivo. Intenta de nuevo en un momento.")
+        self.archivos[(espacio, destino)] = self.archivos[(espacio, origen)]
 
     def liga_temporal(self, ruta):
         return f"https://falso/documentos/{ruta}?token=x"
