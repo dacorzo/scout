@@ -15,8 +15,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 | 6. Postulaciones de punta a punta | hecha | 82e5e34 |
 | 7. Tareas automáticas | hecha | a9acb97 |
 | 8. Seguridad y rendimiento | hecha | 5b5325e |
-| 9. Punta a punta contra Supabase | hecha | (este commit) |
-| 10. Listo para publicar y cierre | pendiente | |
+| 9. Punta a punta contra Supabase | hecha | 3bb11f8 |
+| 10. Listo para publicar y cierre | hecha | (este commit) |
 
 ## Etapa 0
 
@@ -115,8 +115,8 @@ Campos sin lugar o que no encajan (para el informe y para David):
 
 ## Etapa 8
 
-- `tests/test_seguridad_rutas.py`: recorre las 131 rutas de la app (`iter_route_contexts`): sin comprobante 401; con
-  el rol equivocado 403 (más de 150 combinaciones); con ids de otra empresa o de otro estudiante 404 (más de 45 rutas),
+- `tests/test_seguridad_rutas.py`: recorre las 121 rutas de la app (`iter_route_contexts`): sin comprobante 401; con
+  el rol equivocado 403 (212 combinaciones); con ids de otra empresa o de otro estudiante 404 (63 rutas),
   y revisa que nada ajeno cambió.
 - `scripts/datos_de_ejemplo.py` (sólo base local): 2,000 estudiantes, 60 empresas, 300 vacantes, 20,000 postulaciones.
 - `scripts/medir_tiempos.py` (sólo base local): mediana de 15 llamadas por ruta y `EXPLAIN ANALYZE` de la consulta más lenta.
@@ -160,6 +160,14 @@ Campos sin lugar o que no encajan (para el informe y para David):
 - `ADMIN_SCOUT_CORREO`: se corrió `hacer_administrador.py` con ese correo, pero **todavía no hay cuenta de Supabase con
   ese correo**: no se cambió nada. Pendiente: que Juan Pablo cree su cuenta y lo vuelva a correr.
 - Pruebas: 259 (3 nuevas del script, sin Supabase).
+
+## Etapa 10
+
+- `backend/Dockerfile`: sin recarga automática, 2 procesos (`WEB_CONCURRENCY`), puerto `PORT` y `--proxy-headers`.
+  Probado en Docker: arrancan 2 procesos; con `PORT=9123` escucha en 9123; `/health/listo` 200; 121 operaciones en `/docs`.
+- `docs/publicar.md` (Render), `docs/api.md` completo (un apartado por app y el camino de una postulación) e
+  `INFORME-BACKEND-COMPLETO.md`. No se publicó nada.
+- Pruebas: 259.
 
 ## Decisiones sobre la marcha
 
@@ -212,8 +220,10 @@ Campos sin lugar o que no encajan (para el informe y para David):
 29. **`entrevista_hoy` va una por entrevista** (con su `entrevista_id`); `nuevos_interesados` y `cierra_pronto`, una por vacante.
 30. **Una oferta que vence no manda notificación** (la tabla no la pide); queda en el historial con su mensaje.
 31. **`cierra_pronto`** avisa de las vacantes activas cuya fecha límite es exactamente dentro de 3 días.
-8. **No hay `gh` en la computadora**: no se pudo leer el estado de GitHub Actions desde aquí; se revisa al final en el navegador.
+8. **No hay `gh` en la computadora** y el navegador no tiene sesión en GitHub: no se pudo leer el estado de GitHub
+   Actions desde aquí (queda pendiente para Juan Pablo).
 
 ## Pendientes
 
 - Hacer administrador de Scout la cuenta de `ADMIN_SCOUT_CORREO` cuando exista (`python -m scripts.hacer_administrador <correo>`).
+- Ver en GitHub Actions que las corridas de la rama `backend` quedaron en verde.

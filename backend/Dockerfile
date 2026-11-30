@@ -15,5 +15,9 @@ COPY . .
 RUN useradd --create-home --shell /usr/sbin/nologin app
 USER app
 
+# Listo para publicar: sin recarga automática, 2 procesos y el puerto que pida el
+# servicio (PORT; 8000 si no hay). El registro de cada petición lo hace el backend.
+ENV PORT=8000 \
+    WEB_CONCURRENCY=2
 EXPOSE 8000
-CMD ["uvicorn", "app.main:crear_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+CMD ["sh", "-c", "exec uvicorn app.main:crear_app --factory --host 0.0.0.0 --port ${PORT} --workers ${WEB_CONCURRENCY} --no-access-log --proxy-headers --forwarded-allow-ips='*'"]
