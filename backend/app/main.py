@@ -17,7 +17,7 @@ from app.config import Configuracion, configuracion
 from app.errores import ErrorDeAPI, MENSAJE_INTERNO, registrar_manejadores, respuesta_de_error
 from app.registro import (anotar_peticion, configurar_registro, numero_de_peticion, peticion_actual,
                           registro)
-from app.rutas import admin, catalogos, empresa, notificaciones, reclutador, salud
+from app.rutas import admin, catalogos, empresa, notificaciones, reclutador, salud, vacantes
 from app.rutas import registro as rutas_registro
 from app.sesion import RevisorDeComprobantes
 
@@ -148,6 +148,7 @@ def crear_app(config: Configuracion | None = None, base: Base | None = None,
     app.include_router(catalogos.router)
     app.include_router(admin.router)
     app.include_router(notificaciones.router)
+    app.include_router(vacantes.router)
     if es_pruebas:
         from app.rutas import pruebas
         app.include_router(pruebas.router)

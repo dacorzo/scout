@@ -8,8 +8,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 |---|---|---|
 | 0. Ubicarse | hecha | f1c9d03 |
 | 1. Migración 0004 y catálogos | hecha | 3e8bf74 |
-| 2. Pendientes de antes, equipo, notificaciones | hecha | (este commit) |
-| 3. Vacantes del reclutador | pendiente | |
+| 2. Pendientes de antes, equipo, notificaciones | hecha | 265f125 |
+| 3. Vacantes del reclutador | hecha | (este commit) |
 | 4. Estudiante: registro, perfil y documentos | pendiente | |
 | 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | pendiente | |
 | 6. Postulaciones de punta a punta | pendiente | |
@@ -72,6 +72,12 @@ Campos sin lugar o que no encajan (para el informe y para David):
 - `quien_llama` hace `set_config('scout.usuario_id', …, true)` en cada petición con usuario registrado.
 - Pruebas: 177.
 
+## Etapa 3
+
+- `/v1/reclutador/vacantes`: crear borrador, Mis vacantes (con `resumen`), ver (5 pasos, `ya_aplicaron`,
+  `faltan_para_publicar`), `PATCH`, los 7 `PUT` de listas, publicar, pausar, reanudar, cerrar, duplicar y borrar.
+- Pruebas: 187.
+
 ## Decisiones sobre la marcha
 
 1. **Borrar una empresa fallaba ya en la versión 4** (y borrar la cuenta de un estudiante habría empezado a fallar con
@@ -88,6 +94,9 @@ Campos sin lugar o que no encajan (para el informe y para David):
 6. **Quitar a alguien del equipo** borra su fila de `reclutador`; su cuenta (`usuario`) se queda. Después recibe 409
    `registro_incompleto` y no puede volver a registrarse (ya tiene `usuario`): queda para un encargo futuro si hace falta.
 7. **La lista del equipo no trae correos**: lo más conservador.
+9. **Publicar también revisa que la fecha límite no haya pasado** (además de lo que pide la base). Reanudar pide la
+   empresa verificada, igual que publicar. Cambiar una publicada no puede dejarla sin descripción, modalidad, tipo o ciudad.
+10. **Duplicar** copia datos y listas (no postulaciones ni vistas); el título se queda igual y `creada_por` es quien duplica.
 8. **No hay `gh` en la computadora**: no se pudo leer el estado de GitHub Actions desde aquí; se revisa al final en el navegador.
 
 ## Pendientes
