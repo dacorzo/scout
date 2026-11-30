@@ -1,8 +1,8 @@
-# Scout — Diagrama entidad-relación (versión 4)
+# Scout — Diagrama entidad-relación (versión 5)
 
 25-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web), de las decisiones del 24-nov-2026 (abajo) y de lo que trajo el esquema que escribió David el 25-nov-2026 (ver «Lo que se tomó del esquema de David»). El esquema completo está en [`db/schema.sql`](../db/schema.sql): 49 tablas, 20 tipos fijos, 15 reglas automáticas y 6 vistas.
 
-Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql). Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
+Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql); la 5 (30-nov-2026) sale de la 4 con [`0004`](../db/migraciones/0004_lo_que_pide_el_backend_completo.sql), que sólo agrega: quién propuso un valor (`valor.propuesta_por`), quién hizo cada cambio de estado (`postulacion_historial.cambiado_por`, lo pone el backend), dos reglas para que borrar una empresa o una cuenta no falle, y cuatro índices. Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
 
 GitHub dibuja el diagrama solo al abrir este archivo. Para que se lea, cada tabla muestra sus llaves y las columnas que explican la relación; las demás están en `db/schema.sql`.
 
@@ -152,6 +152,7 @@ erDiagram
         int id PK
         varchar nombre UK
         bool aprobado
+        uuid propuesta_por FK
     }
     HABILIDAD {
         int id PK
@@ -471,7 +472,8 @@ Fórmula del match: 60 % habilidades necesarias + 15 % habilidades que suman + 1
 - Una sola postulación por estudiante y vacante.
 - Quien invita, agenda una entrevista o escribe una nota tiene que ser reclutador de la empresa de esa vacante.
 - Un borrador puede estar incompleto; una vacante publicada tiene descripción, modalidad, tipo y, si no es remota, ciudad.
-- Cada cambio de estado de una postulación se anota solo en `postulacion_historial`.
+- Cada cambio de estado de una postulación se anota solo en `postulacion_historial`, con quién lo hizo (versión 5: el backend lo pone en `scout.usuario_id`; las tareas automáticas lo dejan vacío) y, si el backend lo pone, un mensaje («La oferta venció.»).
+- Al borrar una postulación o una empresa, lo que cuelga de ellas se borra primero (versión 5), para que los «quién lo hizo» que se vacían no choquen con filas que también se están borrando.
 - La interfaz automática de Supabase no ve ninguna tabla: todas tienen la seguridad por filas encendida y sin permisos. El backend no se ve afectado.
 
 ## Decisiones tomadas (24-nov-2026)

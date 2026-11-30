@@ -6,8 +6,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 
 | Etapa | Estado | Commit |
 |---|---|---|
-| 0. Ubicarse | hecha | (este commit) |
-| 1. Migración 0004 y catálogos | pendiente | |
+| 0. Ubicarse | hecha | f1c9d03 |
+| 1. Migración 0004 y catálogos | hecha | (este commit) |
 | 2. Pendientes de antes, equipo, notificaciones | pendiente | |
 | 3. Vacantes del reclutador | pendiente | |
 | 4. Estudiante: registro, perfil y documentos | pendiente | |
@@ -31,9 +31,45 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
   exige que no vaya `Authorization`.
 - Se agregó `Almacen.copiar` (Storage `object/copy`) y `copiar_en_transaccion`, para G7.
 
+### Pantallas de `origin/frontend` (d82bed2) contra la base
+
+Campos sin lugar o que no encajan (para el informe y para David):
+- Registro de estudiante: las casillas de 18 años y términos no se mandan al backend (`signUp` sólo manda correo
+  y contraseña). Las tiene que mandar a `POST /v1/estudiante/registro`.
+- Oferta (`ConfirmMove.tsx`): compensación, inicio, duración y fecha límite son texto libre; la base pide número y
+  fechas. No pide `frecuencia_pago`, `horas_por_semana`, `modalidad` ni `mensaje` (son opcionales o tienen valor por omisión).
+- Rechazo (`RejectCandidate.tsx`): un solo texto; la base tiene `motivo_rechazo` (interno) y `mensaje_rechazo` (lo ve el estudiante).
+- `VacancyForm.tsx`: no pide `area_interes_id`; ciudad, universidades, carreras y habilidades son texto libre (la base usa catálogos);
+  preguntas sin interruptores «Privada»/«Obligatoria»; duración como texto.
+- Actividad del candidato «Pasó 6 min en la ficha» y «Desde Descubrir»: no hay columnas.
+- «Guardados» por vacante: `candidato_guardado` es por empresa.
+- Tarjeta de visitas en notificaciones del reclutador: no hay tipo de notificación para eso.
+- Estados del frontend (`mostro_interes`, `invitado_a_aplicar`, `sugerido`; vacante `active/draft/closed`) distintos de los de la base;
+  G1 ya dice que la API usa los de la base. El frontend permite rechazar desde Oferta; la base no (oferta → declinado lo hace el estudiante;
+  la empresa puede retirar la oferta, R15, y luego rechazar).
+- Niveles de match del frontend (Alta ≥85, Media 70–84) distintos de los de la base (Alta ≥70, Media 51–69). Se usan los de la base.
+- `DocReview` muestra «Carta de presentación» y «Proyecto»; la base tiene `carta_motivacion` y no tiene «proyecto».
+
+## Etapa 1
+
+- `db/migraciones/0004_lo_que_pide_el_backend_completo.sql`, su migración de Alembic, `db/schema.sql` versión 5 y `docs/erd.md`.
+- Sólo agrega: `valor.propuesta_por`; `anotar_historial_postulacion` con `cambiado_por` (de `scout.usuario_id`) y mensaje
+  opcional (de `scout.mensaje_historial`); dos reglas de borrado; 4 índices.
+- Firma: desde cero = migrada (715 líneas); bajar a 0003 = versión 4 (705); volver a subir = versión 5.
+  `prueba_reglas.sql`: los 14 errores de siempre, historial con quién y mensaje, y los tres borrados sin error.
+- Catálogos: 40 universidades, 15 áreas, 15 idiomas y 121 habilidades (91 técnicas y 30 blandas).
+- **Supabase:** 0004 aplicada (`alembic current` = `0004_lo_que_pide_el_backend_completo`); catálogos cargados
+  (antes 0 universidades, 0 áreas, 0 idiomas y 0 habilidades; después 40, 15, 15 y 121; ciudades, carreras y valores igual).
+
 ## Decisiones sobre la marcha
 
-(se van agregando)
+1. **Borrar una empresa fallaba ya en la versión 4** (y borrar la cuenta de un estudiante habría empezado a fallar con
+   `cambiado_por`): PostgreSQL corre a veces el `ON DELETE SET NULL` de «quién lo hizo» sobre filas cuya postulación
+   ya se borró. La etapa 9 necesita borrar la empresa y las cuentas, así que la 0004 agrega dos reglas
+   (`antes_de_borrar_postulacion`, `antes_de_borrar_empresa`) que borran primero lo que de todos modos iba a borrar la cascada.
+2. **Mensaje del historial:** «La oferta venció.» se guarda con `scout.mensaje_historial`, que lee la misma regla del historial.
+3. **Índices:** se pusieron en la 0004 desde ahora (ya aplicada en Supabase). Si la etapa 8 pide más, se agregan a la 0004 con
+   `IF NOT EXISTS` y se aplican a mano en Supabase, anotándolo.
 
 ## Pendientes
 
