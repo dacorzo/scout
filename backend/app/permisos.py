@@ -113,3 +113,32 @@ def estudiante_con_registro_terminado(
     if not consultas_estudiantes.registro_terminado(conexion, estudiante.usuario_id):
         raise ErrorDeAPI(409, "registro_incompleto", "Termina tu registro para ver vacantes.")
     return estudiante
+
+
+def entrevista_de_mi_empresa(conexion: Connection, reclutador: ReclutadorActual, entrevista_id: int) -> int:
+    """Devuelve la postulación de la entrevista; si no es de su empresa, 404."""
+    postulacion = consultas_pertenencia.entrevista_de_empresa(conexion, entrevista_id, reclutador.empresa_id)
+    if postulacion is None:
+        raise no_encontrado()
+    return postulacion
+
+
+def oferta_de_mi_empresa(conexion: Connection, reclutador: ReclutadorActual, oferta_id: int) -> int:
+    postulacion = consultas_pertenencia.oferta_de_empresa(conexion, oferta_id, reclutador.empresa_id)
+    if postulacion is None:
+        raise no_encontrado()
+    return postulacion
+
+
+def nota_de_mi_empresa(conexion: Connection, reclutador: ReclutadorActual, nota_id: int) -> int:
+    """Sólo las notas que puede ver (suyas o compartidas); las demás, 404."""
+    postulacion = consultas_pertenencia.nota_visible(conexion, nota_id, reclutador.empresa_id, reclutador.usuario_id)
+    if postulacion is None:
+        raise no_encontrado()
+    return postulacion
+
+
+def estudiante_para_mi_empresa(conexion: Connection, reclutador: ReclutadorActual, estudiante_id) -> None:
+    if not consultas_pertenencia.estudiante_para_empresa(conexion, estudiante_id, reclutador.empresa_id,
+                                                         reclutador.estado_verificacion == "verificada"):
+        raise no_encontrado()

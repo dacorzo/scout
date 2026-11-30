@@ -11,8 +11,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 | 2. Pendientes de antes, equipo, notificaciones | hecha | 265f125 |
 | 3. Vacantes del reclutador | hecha | b0028df |
 | 4. Estudiante: registro, perfil y documentos | hecha | 9c2af83 |
-| 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | hecha | (este commit) |
-| 6. Postulaciones de punta a punta | pendiente | |
+| 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | hecha | 51800d2 |
+| 6. Postulaciones de punta a punta | hecha | (este commit) |
 | 7. Tareas automáticas | pendiente | |
 | 8. Seguridad y rendimiento | pendiente | |
 | 9. Punta a punta contra Supabase | pendiente | |
@@ -94,6 +94,16 @@ Campos sin lugar o que no encajan (para el informe y para David):
   quién lo hizo ni `revisada_en`).
 - Pruebas: 208.
 
+## Etapa 6
+
+- Reclutador: `panel`, `vacantes/{id}/postulaciones`, `sugeridos`, `invitar`, `postulaciones/{id}` (+ `revisada`,
+  revisión de documentos, `entrevista`, `oferta`, `rechazar`, `notas`), `entrevistas/{id}`, `ofertas/{id}` (PATCH/DELETE),
+  `notas/{id}`, `candidatos` (buscar, `guardados`, perfil, `cv`, `guardado`).
+- Estudiante: `inicio`, `postulaciones` (lista y una), `aplicar` (GET y POST, con copia en Storage, G7), `declinar`,
+  `retirarse`, `entrevista/agendar`, `oferta/{aceptar|rechazar}`.
+- `app/proceso.py` (mover con mensaje propio, avisos, ligas) y `consultas/proceso.py`, `notas.py`, `candidatos.py`.
+- Pruebas: 242 (34 nuevas del camino completo, cupo, aplicar, copias, notas, pertenencia y notificaciones).
+
 ## Decisiones sobre la marcha
 
 1. **Borrar una empresa fallaba ya en la versión 4** (y borrar la cuenta de un estudiante habría empezado a fallar con
@@ -124,6 +134,20 @@ Campos sin lugar o que no encajan (para el informe y para David):
     a la vista es activa, no vencida y de empresa verificada.
 17. **409 `ya_existe` del interés:** el estado va en `campos` (`[{"campo": "estado", "mensaje": "invitado"}]`) y la etiqueta en el mensaje.
 18. **Deshacer el corazón** borra la postulación; sus notificaciones (p. ej. `super_like`) se borran con ella (cascada).
+19. **Buscar estudiantes, sugeridos y el CV predeterminado piden la empresa verificada** (403 `empresa_en_revision`):
+    una empresa sin verificar no puede recorrer perfiles. Una empresa sí ve el perfil de quien tiene una postulación en
+    sus vacantes, aunque después lo oculte.
+20. **El perfil que ve el reclutador** no trae `sueldo_minimo_deseado`, `perfil_visible`, `registro_terminado_en`, el %
+    de perfil ni el resumen privado, ni habilidades sin aprobar.
+21. **Aplicar**: también pide la vacante activa; mandar un documento que la vacante no pide es error (en `campos`).
+22. **Entrevista**: estando ya en `entrevista`, `POST /entrevista` agrega otra ronda sin cambiar el estado. Una entrevista
+    realizada o cancelada ya no se cambia. Cuando el estudiante agenda, se le manda `entrevista_agendada` con la hora
+    (la tabla dice «se agenda la hora → Estudiante»).
+23. **Retirar la oferta (R15)** sin ninguna entrevista vigente daría el error de la base; el backend lo revisa antes y da su mensaje.
+24. **Notas**: si una nota deja de compartirse, sus respuestas también (se ven igual). Una respuesta no cambia su
+    visibilidad sola (422). Editar o borrar la nota de otro del equipo: 403 `solo_el_autor` (tipo nuevo).
+25. **Declinar** es sólo para la invitación; la oferta se rechaza con `oferta/rechazar` (mensaje propio si lo intentan).
+26. **Los números con decimales** (sueldos) salen como número JSON en las respuestas sin modelo (p. ej. `20000.0`).
 8. **No hay `gh` en la computadora**: no se pudo leer el estado de GitHub Actions desde aquí; se revisa al final en el navegador.
 
 ## Pendientes
