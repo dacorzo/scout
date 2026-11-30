@@ -35,6 +35,7 @@ class Configuracion(BaseSettings):
     limite_consulta_ms: int = Field(default=5000, gt=0)
     limite_archivo_bytes: int = Field(default=5 * MB, gt=0)
     limite_peticion_bytes: int = Field(default=6 * MB, gt=0)
+    tareas_automaticas: bool = False      # true: el backend corre las tareas cada hora (app/tareas.py)
 
     @field_validator("supabase_url")
     @classmethod

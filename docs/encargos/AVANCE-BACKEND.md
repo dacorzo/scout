@@ -12,8 +12,8 @@ Si la sesión se corta: leer este archivo y seguir desde la primera etapa que no
 | 3. Vacantes del reclutador | hecha | b0028df |
 | 4. Estudiante: registro, perfil y documentos | hecha | 9c2af83 |
 | 5. Estudiante: Descubrir, ficha, empresas, guardadas e interés | hecha | 51800d2 |
-| 6. Postulaciones de punta a punta | hecha | (este commit) |
-| 7. Tareas automáticas | pendiente | |
+| 6. Postulaciones de punta a punta | hecha | 82e5e34 |
+| 7. Tareas automáticas | hecha | (este commit) |
 | 8. Seguridad y rendimiento | pendiente | |
 | 9. Punta a punta contra Supabase | pendiente | |
 | 10. Listo para publicar y cierre | pendiente | |
@@ -104,6 +104,15 @@ Campos sin lugar o que no encajan (para el informe y para David):
 - `app/proceso.py` (mover con mensaje propio, avisos, ligas) y `consultas/proceso.py`, `notas.py`, `candidatos.py`.
 - Pruebas: 242 (34 nuevas del camino completo, cupo, aplicar, copias, notas, pertenencia y notificaciones).
 
+## Etapa 7
+
+- `app/tareas.py`: vacantes vencidas → `cerrada`; ofertas vencidas → `vencida` y postulación `declinado` con «La oferta
+  venció.»; `entrevista_hoy` (8:00), `nuevos_interesados` y `cierra_pronto` (9:00), `vistas_al_perfil` (lunes 9:00) y
+  `recordatorio_borrador` (una sola vez). Todo con la fecha de la Ciudad de México.
+- Corre cada hora dentro del backend con `TAREAS_AUTOMATICAS=true` (hilo `TareasEnSegundoPlano`), o a mano con
+  `python -m scripts.tareas`.
+- Pruebas: 248 (las de tareas mueven la hora con el parámetro `ahora`).
+
 ## Decisiones sobre la marcha
 
 1. **Borrar una empresa fallaba ya en la versión 4** (y borrar la cuenta de un estudiante habría empezado a fallar con
@@ -148,6 +157,13 @@ Campos sin lugar o que no encajan (para el informe y para David):
     visibilidad sola (422). Editar o borrar la nota de otro del equipo: 403 `solo_el_autor` (tipo nuevo).
 25. **Declinar** es sólo para la invitación; la oferta se rechaza con `oferta/rechazar` (mensaje propio si lo intentan).
 26. **Los números con decimales** (sueldos) salen como número JSON en las respuestas sin modelo (p. ej. `20000.0`).
+27. **Candado de las tareas:** `pg_try_advisory_xact_lock` (la versión de `pg_try_advisory_lock` que se suelta sola al
+    terminar la transacción, aunque algo falle). Si otro backend ya las corre, ésta no hace nada.
+28. **Las tareas de hora corren desde esa hora**: si el backend arranca a las 10, las de las 8 y las 9 salen igual, una
+    sola vez ese día (se revisa que no haya ya una igual ese día, por usuario, tipo, vacante y entrevista).
+29. **`entrevista_hoy` va una por entrevista** (con su `entrevista_id`); `nuevos_interesados` y `cierra_pronto`, una por vacante.
+30. **Una oferta que vence no manda notificación** (la tabla no la pide); queda en el historial con su mensaje.
+31. **`cierra_pronto`** avisa de las vacantes activas cuya fecha límite es exactamente dentro de 3 días.
 8. **No hay `gh` en la computadora**: no se pudo leer el estado de GitHub Actions desde aquí; se revisa al final en el navegador.
 
 ## Pendientes

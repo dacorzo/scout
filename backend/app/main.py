@@ -121,7 +121,14 @@ def crear_app(config: Configuracion | None = None, base: Base | None = None,
 
     @asynccontextmanager
     async def ciclo_de_vida(app: FastAPI):
+        tareas = None
+        if config.tareas_automaticas and hasattr(app.state.base, "motor"):
+            from app.tareas import TareasEnSegundoPlano
+            tareas = TareasEnSegundoPlano(app.state.base.motor)
+            tareas.iniciar()
         yield
+        if tareas is not None:
+            tareas.detener()
         app.state.base.cerrar()
 
     es_pruebas = config.entorno == "pruebas"
