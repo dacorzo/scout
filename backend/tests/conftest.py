@@ -295,3 +295,33 @@ def cuenta_nueva(conexion, correo: str, confirmado: bool = True) -> uuid.UUID:
                           "VALUES (:id, :email, CASE WHEN :c THEN now() END)"),
                      {"id": uid, "email": correo, "c": confirmado})
     return uid
+
+
+def pdf_valido(paginas: int = 1) -> bytes:
+    """Un PDF de verdad, con esas páginas en blanco (para documentos del estudiante)."""
+    import io
+    from pypdf import PdfWriter
+    escritor = PdfWriter()
+    for _ in range(paginas):
+        escritor.add_blank_page(width=612, height=792)
+    salida = io.BytesIO()
+    escritor.write(salida)
+    return salida.getvalue()
+
+
+PNG_VALIDO = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 40
+
+
+def estudiante_nuevo(conexion, nombre="Estudiante Nuevo", terminado=True, visible=True, correo=None) -> uuid.UUID:
+    """Un estudiante con registro (y, si se pide, terminado), dentro de la transacción de la prueba."""
+    uid = cuenta_nueva(conexion, correo or f"{uuid.uuid4().hex[:8]}@alumnos.mx")
+    conexion.execute(text("INSERT INTO usuario (id, rol, es_mayor_de_edad, acepto_terminos_en) "
+                          "VALUES (:id, 'estudiante', true, now())"), {"id": uid})
+    conexion.execute(text("""INSERT INTO estudiante (usuario_id, nombre_completo, universidad_id, carrera_id, semestre,
+                                                     perfil_visible, registro_terminado_en)
+                             VALUES (:id, :n, (SELECT min(id) FROM universidad), (SELECT min(id) FROM carrera), 7,
+                                     :visible, CASE WHEN :t THEN now() END)"""),
+                      {"id": uid, "n": nombre, "t": terminado, "visible": visible})
+    if terminado:
+        conexion.execute(text("INSERT INTO estudiante_area_interes SELECT :id, min(id) FROM area_interes"), {"id": uid})
+    return uid

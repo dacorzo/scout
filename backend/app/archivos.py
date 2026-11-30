@@ -181,3 +181,17 @@ def borrar_despues_de_confirmar(t: Transaccion, almacen_: Almacen, espacio: Espa
     pero la base ya no lo usa).
     """
     t.al_confirmar.append(lambda: almacen_.borrar(espacio, ruta))
+
+
+def paginas_del_pdf(contenido: bytes) -> int:
+    """E7: el número de páginas, leído del archivo. Si no se puede leer el PDF: 422."""
+    import io
+    import logging
+
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+    logging.getLogger("pypdf").setLevel(logging.ERROR)      # pypdf anota detalles del archivo; no hacen falta
+    try:
+        return len(PdfReader(io.BytesIO(contenido)).pages)
+    except (PyPdfError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OSError):
+        raise _archivo_invalido("No pudimos leer el PDF. Revisa que no esté dañado ni protegido con contraseña.") from None
