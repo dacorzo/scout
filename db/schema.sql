@@ -1,5 +1,5 @@
 -- =====================================================================
--- Scout — esquema de la base de datos (versión 4, 25-nov-2026)
+-- Scout — esquema de la base de datos (versión 5, 30-nov-2026)
 -- PostgreSQL 17 en Supabase.
 --
 -- Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y
@@ -8,7 +8,8 @@
 -- 24-nov-2026 (ver docs/erd.md, «Decisiones tomadas») y de lo que trajo
 -- el esquema de David del 25-nov-2026 (documentos por vacante y su
 -- revisión, ofertas, liga para agendar, cupo de invitaciones, reglas de
--- qué estado sigue a cuál).
+-- qué estado sigue a cuál). La versión 5 (30-nov-2026, migración 0004)
+-- agrega quién propuso un valor, quién hizo cada cambio de estado e índices.
 --
 -- Cómo encaja con Supabase:
 --   · Las cuentas (correo y contraseña, Google, Microsoft) las
@@ -105,15 +106,6 @@ CREATE TABLE idioma (
     nombre  VARCHAR(60) NOT NULL UNIQUE
 );
 
--- «Valores de tu empresa» (Registro de empresa, paso 3): Aprendizaje continuo,
--- Transparencia, Impacto social, Innovación, Diversidad, Colaboración,
--- Excelencia, Autonomía. «Otro» agrega uno nuevo, pendiente de revisar.
-CREATE TABLE valor (
-    id        INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nombre    VARCHAR(60) NOT NULL UNIQUE,
-    aprobado  BOOLEAN NOT NULL DEFAULT TRUE
-);
-
 -- ---------------------------------------------------------------------
 -- Cuentas (las contraseñas y los accesos con Google, Apple y Microsoft
 -- viven en auth.users de Supabase)
@@ -134,6 +126,17 @@ CREATE TABLE habilidad (
     aprobada       BOOLEAN NOT NULL DEFAULT TRUE,   -- FALSE = propuesta por un estudiante, pendiente de revisar
     propuesta_por  UUID REFERENCES usuario(id) ON DELETE SET NULL,
     UNIQUE (nombre, tipo)
+);
+
+-- «Valores de tu empresa» (Registro de empresa, paso 3): Aprendizaje continuo,
+-- Transparencia, Impacto social, Innovación, Diversidad, Colaboración,
+-- Excelencia, Autonomía. «Otro» agrega uno nuevo, pendiente de revisar.
+-- (Va después de `usuario` porque guarda quién lo propuso.)
+CREATE TABLE valor (
+    id        INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nombre    VARCHAR(60) NOT NULL UNIQUE,
+    aprobado       BOOLEAN NOT NULL DEFAULT TRUE,
+    propuesta_por  UUID REFERENCES usuario(id) ON DELETE SET NULL   -- versión 5: quién lo propuso con «Otro»
 );
 
 -- ---------------------------------------------------------------------
@@ -642,6 +645,11 @@ CREATE INDEX notificacion_no_leida_idx    ON notificacion (usuario_id, creada_en
 CREATE INDEX vista_perfil_semana_idx      ON vista_perfil (estudiante_id, vista_en);
 CREATE INDEX postulacion_documento_revision_idx ON postulacion_documento (postulacion_id, estado_revision);
 CREATE INDEX oferta_estado_idx ON oferta (estado, responder_antes_de);
+-- versión 5
+CREATE INDEX notificacion_usuario_idx         ON notificacion (usuario_id, creada_en DESC, id DESC);
+CREATE INDEX vacante_vista_estudiante_idx     ON vacante_vista (estudiante_id, vacante_id, vista_en);
+CREATE INDEX empresa_vista_estudiante_idx     ON empresa_vista (estudiante_id, empresa_id, vista_en);
+CREATE INDEX estudiante_habilidad_habilidad_idx ON estudiante_habilidad (habilidad_id);
 
 -- ---------------------------------------------------------------------
 -- Reglas que no caben en un CHECK
@@ -882,15 +890,22 @@ CREATE TRIGGER agendada_por_de_la_empresa
     FOR EACH ROW EXECUTE FUNCTION revisar_agendada_por();
 
 -- Cada estado nuevo de una postulación queda en el historial, con el estado
--- del que venía y, si fue rechazo, el mensaje que ve el estudiante
+-- del que venía, quién lo cambió (scout.usuario_id, lo pone el backend) y el
+-- mensaje: si fue rechazo, el que ve el estudiante; si no, el que haya puesto
+-- el backend en scout.mensaje_historial (p. ej. «La oferta venció.»)
 CREATE FUNCTION anotar_historial_postulacion() RETURNS trigger AS $$
+DECLARE
+    v_quien   UUID := NULLIF(current_setting('scout.usuario_id', true), '')::uuid;
+    v_mensaje TEXT := NULLIF(current_setting('scout.mensaje_historial', true), '');
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        INSERT INTO postulacion_historial (postulacion_id, estado) VALUES (NEW.id, NEW.estado);
+        INSERT INTO postulacion_historial (postulacion_id, estado, cambiado_por)
+        VALUES (NEW.id, NEW.estado, v_quien);
     ELSIF NEW.estado IS DISTINCT FROM OLD.estado THEN
-        INSERT INTO postulacion_historial (postulacion_id, estado_anterior, estado, mensaje)
+        INSERT INTO postulacion_historial (postulacion_id, estado_anterior, estado, mensaje, cambiado_por)
         VALUES (NEW.id, OLD.estado, NEW.estado,
-                CASE WHEN NEW.estado = 'rechazado' THEN NEW.mensaje_rechazo END);
+                CASE WHEN NEW.estado = 'rechazado' THEN NEW.mensaje_rechazo ELSE left(v_mensaje, 500) END,
+                v_quien);
     END IF;
     RETURN NULL;
 END;
@@ -899,6 +914,40 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER historial_postulacion
     AFTER INSERT OR UPDATE OF estado ON postulacion
     FOR EACH ROW EXECUTE FUNCTION anotar_historial_postulacion();
+
+-- (versión 5) Borrar una empresa o una cuenta: lo que cuelga de una postulación y de una
+-- empresa se borra ANTES que ellas. Sin esto, PostgreSQL a veces corre primero
+-- el «ON DELETE SET NULL» de quién lo hizo (revisado_por, cambiado_por…) sobre
+-- una fila cuya postulación o empresa ya se borró, y el borrado entero falla.
+-- Sólo adelanta lo que el «ON DELETE CASCADE» ya iba a borrar.
+CREATE FUNCTION borrar_lo_de_la_postulacion() RETURNS trigger AS $$
+BEGIN
+    DELETE FROM postulacion_historial WHERE postulacion_id = OLD.id;
+    DELETE FROM postulacion_documento WHERE postulacion_id = OLD.id;
+    DELETE FROM respuesta_pregunta    WHERE postulacion_id = OLD.id;
+    DELETE FROM nota_candidato        WHERE postulacion_id = OLD.id;
+    DELETE FROM entrevista            WHERE postulacion_id = OLD.id;
+    DELETE FROM oferta                WHERE postulacion_id = OLD.id;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER antes_de_borrar_postulacion
+    BEFORE DELETE ON postulacion
+    FOR EACH ROW EXECUTE FUNCTION borrar_lo_de_la_postulacion();
+
+CREATE FUNCTION borrar_lo_de_la_empresa() RETURNS trigger AS $$
+BEGIN
+    DELETE FROM vacante            WHERE empresa_id = OLD.id;
+    DELETE FROM candidato_guardado WHERE empresa_id = OLD.id;
+    DELETE FROM vista_perfil       WHERE empresa_id = OLD.id;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER antes_de_borrar_empresa
+    BEFORE DELETE ON empresa
+    FOR EACH ROW EXECUTE FUNCTION borrar_lo_de_la_empresa();
 
 CREATE FUNCTION tocar_actualizada_en() RETURNS trigger AS $$
 BEGIN

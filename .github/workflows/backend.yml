@@ -1,0 +1,47 @@
+# Pruebas del backend: en cada subida a `backend` y en cada solicitud de unión
+# a `main`, sólo cuando cambian backend/ o db/. Usa PostgreSQL 17.
+name: Pruebas del backend
+
+on:
+  push:
+    branches: [backend]
+    paths: ["backend/**", "db/**", ".github/workflows/backend.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["backend/**", "db/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: pruebas
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Base de usar y tirar del propio workflow; no es ninguna llave real.
+      URL_BASE_DE_PRUEBAS: postgresql://postgres:pruebas@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-pruebas.txt
+      - run: pip install -r requirements-pruebas.txt
+      - run: python -m pytest -q
