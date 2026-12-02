@@ -60,6 +60,8 @@ El `layout.tsx` del grupo `(recruiter)` NO envuelve en `<main>` ni en sheet blan
 
 **Keyframes:** los `<style>` de cada componente son globales. Prefija los nombres de `@keyframes` con el del componente (`nd-`, `dr-`, `cp-`…) para que no se pisen.
 
+**Cuenta demo vs. cuenta nueva:** `lib/session.ts`. Login (`/`) abre la cuenta demo (TechWave, mock data); `/signup` abre una cuenta nueva y vacía con los datos del registro. Las pantallas leen `useSession()` (null mientras no se sabe → sheet en blanco) en vez de importar mock data directo, y usan `EmptyState` (`components/EmptyState.tsx`) cuando no hay datos.
+
 **Teléfono (≤ 760px):** las pantallas usan estilos inline, así que el layout móvil se hace con clases de `globals.css`: `m-stack` (una columna), `m-2col`, `m-pad` (gutters de 16px), `m-kanban` (columnas con scroll horizontal), `m-wrap`. Agrégalas a cualquier grid nuevo de varias columnas.
 
 ## Colores de marca

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ScoutMark } from "@/components/scout-mark";
+import { endSession } from "@/lib/session";
 
 const FONT = '"Syne", system-ui, sans-serif';
 const AFTER_LOGIN = "/recruiter/dashboard";
@@ -52,8 +53,10 @@ export default function AccessPage() {
   const [resetSent, setResetSent] = useState(false);
 
   // Mock auth until Supabase Auth is connected: valid form → straight to the Panel
+  // Logging in always opens the demo account (TechWave); /signup opens a new, empty one
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    endSession();
     router.push(AFTER_LOGIN);
   };
 
@@ -170,7 +173,10 @@ export default function AccessPage() {
                 key={p}
                 type="button"
                 className="lg-sso"
-                onClick={() => router.push(AFTER_LOGIN)}
+                onClick={() => {
+                  endSession();
+                  router.push(AFTER_LOGIN);
+                }}
                 style={{ height: 48, border: "1.5px solid rgba(245,245,240,0.4)", borderRadius: 12, background: "transparent", color: "#f5f5f0", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer", transition: "background .15s" }}
               >
                 {p}

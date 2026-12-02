@@ -32,7 +32,6 @@ const STAGE_LABEL: Partial<Record<Candidate["stage"], string>> = {
 };
 
 // ─── Mock data (se reemplaza al conectar Supabase) ───────────────────────────
-const MOCK_SEMESTER = "7º semestre";
 
 type Doc = { tab: string; file: string; pages: (c: Candidate) => ReactNode[] };
 
@@ -657,7 +656,7 @@ export default function DocReview({
               <div style={{ minWidth: 0 }}>
                 <p style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1.1 }}>{candidate.name}</p>
                 <p style={{ margin: "6px 0 0", fontSize: 16, fontWeight: 400, color: "#4d4d4d" }}>
-                  {candidate.university} · {candidate.career} · {MOCK_SEMESTER}
+                  {candidate.university} · {candidate.career} · {candidate.semester}
                 </p>
                 <span style={{ marginTop: 12, height: 28, padding: "0 12px", borderRadius: 6, background: "#abeb68", color: "#0d0d0d", fontSize: 14, fontWeight: 800, transform: "rotate(-2deg)", display: "inline-flex", alignItems: "center" }}>
                   {candidate.match}% match

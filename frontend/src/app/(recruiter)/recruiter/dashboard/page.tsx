@@ -1,10 +1,15 @@
 import Link from "next/link";
 import { MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_RECRUITER } from "@/lib/mock-data";
 import PipelineBoard from "./PipelineBoard";
-import WelcomeCard from "./WelcomeCard";
+import PanelSwitch from "./PanelSwitch";
 import { candidateHref, matchTier } from "@/lib/candidate-stages";
 
 export default function DashboardPage() {
+  return <PanelSwitch demo={<DemoPanel />} />;
+}
+
+/** The demo account's Panel (TechWave mock data). New accounts get NewPanel instead. */
+function DemoPanel() {
   const activeVacancies = MOCK_VACANCIES.filter((v) => v.status === "active");
   const firstName = MOCK_RECRUITER.name.split(" ")[0];
 
@@ -53,8 +58,6 @@ export default function DashboardPage() {
 
       {/* White sheet */}
       <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", padding: "36px 40px 40px", color: "#0d0d0d" }}>
-        <WelcomeCard />
-
         {/* Kanban full width */}
         <div style={{ marginBottom: 36 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>

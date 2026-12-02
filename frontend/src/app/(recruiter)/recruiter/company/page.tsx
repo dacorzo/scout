@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { MOCK_COMPANY, MOCK_VACANCIES } from "@/lib/mock-data";
+import { useSession } from "@/lib/session";
 import {
   COMPANY_SIZES,
   DEFAULT_COMPANY_PROFILE,
@@ -114,7 +115,7 @@ function Row({ label, children, error }: { label: string; children: ReactNode; e
     <div style={{ borderBottom: "1px solid #e8e8e3", padding: "6px 0" }}>
       <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr)", gap: 16, alignItems: "center", minHeight: 36 }}>
         <dt style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "#6b6b6b" }}>{label}</dt>
-        <dd style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#0d0d0d", textAlign: "right" }}>{children}</dd>
+        <dd style={{ margin: 0, fontSize: 15, fontWeight: 600, color: children === "" || children == null ? "#a3a39d" : "#0d0d0d", textAlign: "right" }}>{children === "" || children == null ? "—" : children}</dd>
       </div>
       {error && <p style={{ ...errorText, textAlign: "right" }}>{error}</p>}
     </div>
@@ -122,8 +123,19 @@ function Row({ label, children, error }: { label: string; children: ReactNode; e
 }
 
 export default function CompanyPage() {
-  const activeVacancies = MOCK_VACANCIES.filter((v) => v.status === "active");
-  const company = MOCK_COMPANY;
+  const session = useSession();
+  const isNew = session?.mode === "new";
+  // New account: its own name, vacancies and an honest verification status (never "verificada" yet)
+  const activeVacancies = (session?.mode === "new" ? session.vacancies : MOCK_VACANCIES).filter((v) => v.status === "active");
+  const company = { name: session?.mode === "new" ? session.account.company || "Tu empresa" : MOCK_COMPANY.name };
+  const badge =
+    session?.mode === "new"
+      ? session.account.verification === "email"
+        ? { text: "Verificación pendiente · confirma tu correo", color: "#b07a00" }
+        : { text: "En revisión · 1–2 días hábiles", color: "#b07a00" }
+      : { text: "✓ Empresa verificada", color: "#3f7a1c" };
+  const metrics = isNew ? METRICS.map((m) => ({ ...m, value: "0", delta: "Aún sin datos", highlight: false })) : METRICS;
+  const [loaded, setLoaded] = useState(false);
   const logoIni = company.name.split(/\s+/).slice(0, 2).map((w: string) => w[0]).join("").toUpperCase();
 
   const [profile, setProfile] = useState<CompanyProfile>(DEFAULT_COMPANY_PROFILE);
@@ -136,12 +148,14 @@ export default function CompanyPage() {
 
   // Restore saved profile after mount (avoids hydration mismatch)
   useEffect(() => {
+    if (!session) return;
     const saved = loadCompanyProfile();
     if (saved) {
       setProfile(saved);
       setDraft(saved);
     }
-  }, []);
+    setLoaded(true);
+  }, [session]);
 
   useEffect(() => {
     if (!notice) return;
@@ -201,6 +215,9 @@ export default function CompanyPage() {
 
   const imgButton: CSSProperties = { height: 34, padding: "0 14px", border: 0, borderRadius: 17, background: "rgba(13,13,13,0.6)", color: "#f5f5f0", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 };
 
+  // Until the right account's profile is loaded, a blank sheet (never a flash of TechWave)
+  if (!loaded) return <div className="page-sheet" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)" }} />;
+
   return (
     <div className="page-sheet" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", overflow: "clip", display: "flex", flexDirection: "column" }}>
       <style>{CSS}</style>
@@ -257,7 +274,7 @@ export default function CompanyPage() {
         <div style={{ paddingTop: 18, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
             <span style={{ fontSize: 38, fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 1.1, color: "#0d0d0d" }}>{company.name}</span>
-            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "#3f7a1c" }}>✓ Empresa verificada</span>
+            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: badge.color }}>{badge.text}</span>
             {editing && (
               <span className="cp-fade" title="Para cambiar el nombre o la verificación, escríbenos a soporte." style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#6b6b6b" }}>
                 <LockIcon size={12} /> El nombre y la verificación los gestiona Scout
@@ -288,7 +305,7 @@ export default function CompanyPage() {
           )}
           Solo tú ves esto
         </p>
-        {METRICS.map((m) => (
+        {metrics.map((m) => (
           <div key={m.label} style={{ padding: "2px 24px", borderLeft: "1px solid #ddd8c8" }}>
             <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "#4d4d4d" }}>{m.label}</p>
             <p style={{ margin: "4px 0 0", display: "flex", alignItems: "baseline", gap: 8 }}>
@@ -312,7 +329,11 @@ export default function CompanyPage() {
                 {err("about") && <p style={errorText}>{err("about")}</p>}
               </>
             ) : (
-              <p style={{ margin: 0, fontSize: 17, lineHeight: 1.6, color: "#262626", whiteSpace: "pre-wrap" }}>{p.about}</p>
+              p.about.trim() ? (
+                <p style={{ margin: 0, fontSize: 17, lineHeight: 1.6, color: "#262626", whiteSpace: "pre-wrap" }}>{p.about}</p>
+              ) : (
+                <p style={{ margin: 0, fontSize: 15, color: "#6b6b6b" }}>Cuéntales a los estudiantes qué hace tu empresa.</p>
+              )
             )}
           </section>
 
@@ -325,7 +346,16 @@ export default function CompanyPage() {
                 <p style={{ margin: "8px 0 0", fontSize: 12, color: "#6b6b6b" }}>Este texto se usa para prellenar “Así es la vida aquí” en tus vacantes nuevas.</p>
               </>
             ) : (
-              <p style={{ margin: 0, fontSize: 16, lineHeight: 1.6, color: "#262626", whiteSpace: "pre-wrap" }}>{p.culture}</p>
+              p.culture.trim() ? (
+                <p style={{ margin: 0, fontSize: 16, lineHeight: 1.6, color: "#262626", whiteSpace: "pre-wrap" }}>{p.culture}</p>
+              ) : (
+                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "#6b6b6b" }}>
+                  Todavía no lo cuentas. Es lo que más leen los estudiantes antes de mostrar interés.{" "}
+                  <button type="button" onClick={startEditing} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 15, fontWeight: 600, color: "#103713", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                    Escribirlo
+                  </button>
+                </p>
+              )
             )}
             <div style={{ marginTop: 18 }}>
               <TagEditor tags={p.cultureTags} editing={editing} onChange={(t) => set("cultureTags", t)} placeholder="Ej. Horario flexible" label="Agregar valor de la cultura" />
@@ -342,7 +372,13 @@ export default function CompanyPage() {
             <h2 style={{ ...sectionTitle, display: "flex", alignItems: "baseline", gap: 10 }}>
               Vacantes abiertas <span style={{ fontSize: 14, fontWeight: 400, letterSpacing: 0, textTransform: "none", color: "#6b6b6b" }}>{activeVacancies.length} activas</span>
             </h2>
-            <ul style={{ margin: 0, padding: 0, listStyle: "none", borderTop: "1px solid #e8e8e3" }}>
+            {activeVacancies.length === 0 && (
+              <p style={{ margin: 0, padding: "16px 0", borderTop: "1px solid #e8e8e3", borderBottom: "1px solid #e8e8e3", fontSize: 15, color: "#6b6b6b" }}>
+                Aún no publicas vacantes.{" "}
+                <Link href="/recruiter/vacancies/new" style={{ fontWeight: 600, color: "#103713" }}>Publicar la primera</Link>
+              </p>
+            )}
+            <ul style={{ margin: 0, padding: 0, listStyle: "none", borderTop: activeVacancies.length ? "1px solid #e8e8e3" : "none" }}>
               {activeVacancies.map((v) => (
                 <li key={v.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto", gap: 24, alignItems: "center", padding: "16px 0", borderBottom: "1px solid #e8e8e3" }}>
                   <span>
@@ -410,15 +446,15 @@ export default function CompanyPage() {
             </h2>
             <div className="m-stack" style={{ marginTop: 18, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div style={{ padding: 18, borderRadius: 12, background: "#abeb68", color: "#0d0d0d" }}>
-                <span style={{ display: "block", fontSize: 40, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1 }}>92%</span>
+                <span style={{ display: "block", fontSize: 40, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1 }}>{isNew ? "—" : "92%"}</span>
                 <span style={{ display: "block", marginTop: 8, fontSize: 14, fontWeight: 400 }}>Tasa de respuesta</span>
               </div>
               <div style={{ padding: 18, borderRadius: 12, background: "#1a4a1e" }}>
-                <span style={{ display: "block", fontSize: 40, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1 }}>2.3 días</span>
+                <span style={{ display: "block", fontSize: 40, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1 }}>{isNew ? "—" : "2.3 días"}</span>
                 <span style={{ display: "block", marginTop: 8, fontSize: 14, fontWeight: 400, color: "#d4ddd4" }}>Tiempo típico de respuesta</span>
               </div>
             </div>
-            <p style={{ margin: "14px 0 0", fontSize: 13, fontWeight: 400, lineHeight: 1.5, color: "#b8c7b9" }}>Basado en tus últimas 30 interacciones. Los estudiantes ven estas cifras en tu perfil.</p>
+            <p style={{ margin: "14px 0 0", fontSize: 13, fontWeight: 400, lineHeight: 1.5, color: "#b8c7b9" }}>{isNew ? "Aparecen cuando respondas a tus primeros candidatos. Los estudiantes ven estas cifras en tu perfil." : "Basado en tus últimas 30 interacciones. Los estudiantes ven estas cifras en tu perfil."}</p>
           </section>
         </aside>
       </div>

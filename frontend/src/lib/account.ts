@@ -1,4 +1,5 @@
 import { MOCK_RECRUITER } from "@/lib/mock-data";
+import { getSession, scopedKey } from "@/lib/session";
 
 /**
  * Recruiter account settings (Mi cuenta).
@@ -36,18 +37,29 @@ export const DEFAULT_ACCOUNT: Account = {
   ],
 };
 
+/** Defaults for the current session: the demo recruiter, or (new account) the signup data with an empty team. */
+export function accountDefaults(): Account {
+  const s = getSession();
+  if (s.mode !== "new") return DEFAULT_ACCOUNT;
+  const { name, role, email } = s.account;
+  return { name, role, email, notifs: DEFAULT_ACCOUNT.notifs, team: [{ email, name, role: "admin" }] };
+}
+
+/** Saved settings, else (new account) its defaults, else null (demo defaults). */
 export function loadAccount(): Account | null {
+  const base = accountDefaults();
   try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? { ...DEFAULT_ACCOUNT, ...(JSON.parse(raw) as Partial<Account>) } : null;
+    const raw = localStorage.getItem(scopedKey(KEY));
+    if (raw) return { ...base, ...(JSON.parse(raw) as Partial<Account>) };
   } catch {
-    return null;
+    // ignore unavailable / corrupt storage
   }
+  return getSession().mode === "new" ? base : null;
 }
 
 export function saveAccount(a: Account): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(a));
+    localStorage.setItem(scopedKey(KEY), JSON.stringify(a));
     return true;
   } catch {
     return false;

@@ -11,6 +11,8 @@ import { vacancyEditsKey, vacancyToForm, type FormState } from "@/lib/vacancy-fo
 import { matchTier } from "@/lib/candidate-stages";
 import { notFound, useRouter, useSearchParams } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
+import { getSession, useSession } from "@/lib/session";
+import EmptyState from "@/components/EmptyState";
 import Link from "next/link";
 import CandidateModal from "./CandidateModal";
 import DocReview from "./DocReview";
@@ -191,9 +193,25 @@ function SuggestedCard({ c, onOpen, onInvite, canInvite }: { c: typeof MOCK_CAND
 
 const INVITE_QUOTA = 10;
 
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+/** "2026-12-15" → "15 dic" (parsed by hand: new Date("YYYY-MM-DD") is UTC and can slip a day) */
+const shortDay = (iso: string) => {
+  const [, m, d] = iso.split("-").map(Number);
+  return m && d ? `${d} ${MONTHS[m - 1]}` : "";
+};
+/** Whole days from today until the deadline, or null without one */
+function daysLeft(iso: string): number | null {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  const today = new Date();
+  const ms = new Date(y, m - 1, d).getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  return Math.max(0, Math.round(ms / 86_400_000));
+}
+
 export default function VacancyDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const session = useSession();
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
   const [reviewCandidate, setReviewCandidate] = useState<Candidate | null>(null);
   const [profileCandidate, setProfileCandidate] = useState<Candidate | null>(null);
@@ -268,7 +286,8 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
   const linked = useSearchParams().get("candidate");
   useEffect(() => {
     if (!linked) return;
-    const c = MOCK_CANDIDATES.find((x) => x.id === linked);
+    // A new account has no candidates: a demo candidate id must not open on its vacancy
+    const c = getSession().mode === "new" ? undefined : MOCK_CANDIDATES.find((x) => x.id === linked);
     if (c) {
       let saved: Stages = {};
       try {
@@ -377,7 +396,10 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
     else if (PROFILE_STAGES.includes(c.stage)) setProfileCandidate(c);
     else setSelectedCandidate(c);
   };
-  const vacancy = MOCK_VACANCIES.find((v) => v.id === id);
+  // Session unknown yet (first render after a reload): blank sheet instead of guessing
+  if (!session) return <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)" }} />;
+  const isNew = session.mode === "new";
+  const vacancy = (isNew ? session.vacancies : MOCK_VACANCIES).find((v) => v.id === id);
   if (!vacancy) notFound();
   const form = edits ?? vacancyToForm(vacancy);
   const metaLine = [form.area, form.mod === "Remoto" ? "Remoto" : form.city, form.mod !== "Remoto" && form.mod, form.contract].filter(Boolean).join(" · ");
@@ -385,7 +407,9 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
   // Candidates with their current (possibly moved) stage, grouped by column
   const filtering = matchFilter !== "todas" || listFilter !== "todos";
   const passesList = (c: Candidate) => listFilter === "todos" || saved.includes(c.id);
-  const allCandidates: Candidate[] = MOCK_CANDIDATES.map((c) => ({ ...c, stage: stages[c.id] ?? c.stage }));
+  // New accounts have no candidates yet (the demo's belong to TechWave's vacancies)
+  const allCandidates: Candidate[] = isNew ? [] : MOCK_CANDIDATES.map((c) => ({ ...c, stage: stages[c.id] ?? c.stage }));
+  const noCandidates = allCandidates.length === 0;
   const candidates: Candidate[] = allCandidates.filter((c) => passesMatch(c, matchFilter) && passesList(c));
   // Counts shown next to each filter (candidates in this vacancy, excluding suggestions)
   const inVacancy = allCandidates.filter((c) => c.stage !== "sugerido");
@@ -398,13 +422,22 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
   const rejected  = candidates.filter((c) => c.stage === "rechazado");
   const draggingStage = drag.dragFrom !== null ? STAGES[drag.dragFrom].key : null;
 
-  const metrics = [
-    { label: "Postulaciones",    value: "39",  note: "" },
-    { label: "Visualizaciones",  value: "312", note: "+18 esta semana" },
-    { label: "Tasa de interés",  value: "13%", note: "vieron → deslizaron", highlight: true },
-    { label: "Días restantes",   value: "12",  note: "hasta el 6 dic" },
-    { label: "Match promedio",   value: "81%", note: "" },
-  ];
+  const days = daysLeft(form.deadline);
+  const metrics = isNew
+    ? [
+        { label: "Postulaciones",    value: "0", note: "" },
+        { label: "Visualizaciones",  value: "0", note: "recién publicada" },
+        { label: "Tasa de interés",  value: "—", note: "aún sin datos", highlight: false },
+        { label: "Días restantes",   value: days === null ? "—" : String(days), note: days === null ? "sin fecha límite" : `hasta el ${shortDay(form.deadline)}` },
+        { label: "Match promedio",   value: "—", note: "" },
+      ]
+    : [
+        { label: "Postulaciones",    value: "39",  note: "" },
+        { label: "Visualizaciones",  value: "312", note: "+18 esta semana" },
+        { label: "Tasa de interés",  value: "13%", note: "vieron → deslizaron", highlight: true },
+        { label: "Días restantes",   value: "12",  note: "hasta el 6 dic" },
+        { label: "Match promedio",   value: "81%", note: "" },
+      ];
 
   return (
     <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", padding: "32px 40px 64px", boxSizing: "border-box" as const }}>
@@ -455,6 +488,13 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
 
       <hr style={{ margin: "28px 0", border: 0, borderTop: "1px solid #e8e8e3" }} />
 
+      {noCandidates ? (
+        <EmptyState
+          title="Todavía no hay candidatos"
+          body="Scout ya está mostrando esta vacante a estudiantes con match. Cuando alguien muestre interés aparece aquí y te llega una notificación."
+        />
+      ) : (
+      <>
       {/* Filter row */}
       <div style={{ marginBottom: 20, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, flexWrap: "wrap" as const }}>
         <div role="tablist" aria-label="Filtrar por compatibilidad" style={{ display: "flex", alignItems: "center", gap: 20 }}>
@@ -600,6 +640,9 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
           )}
         </div>
       </section>
+
+      </>
+      )}
 
       {rejecting && <RejectCandidate student={rejecting.name} onConfirm={confirmReject} onCancel={() => setRejecting(null)} />}
       {blocked && <MoveBlockedToast key={blocked.at} title={blocked.title} detail={blocked.detail} onClose={() => setBlocked(null)} />}

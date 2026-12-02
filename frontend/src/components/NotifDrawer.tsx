@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { lockScroll } from "@/lib/scroll-lock";
 import { useRouter } from "next/navigation";
+import { useSession } from "@/lib/session";
 import { candidateHref } from "@/lib/candidate-stages";
 
 interface NotifDrawerProps {
@@ -174,6 +175,9 @@ function RowCard({ n, unread }: { n: RowNotif; unread: boolean }) {
 
 export default function NotifDrawer({ open, onClose, onUnreadCountChange }: NotifDrawerProps) {
   const router = useRouter();
+  // New accounts start with no notifications; the mock list belongs to the demo account
+  const session = useSession();
+  const all: Notif[] = session?.mode === "demo" ? NOTIFICATIONS : [];
   // Read state lives here; the component stays mounted while closed so it survives reopening.
   const [read, setRead] = useState<Record<string, boolean>>({});
   const [tab, setTab] = useState<"all" | "unread">("all");
@@ -183,7 +187,7 @@ export default function NotifDrawer({ open, onClose, onUnreadCountChange }: Noti
   onCloseRef.current = onClose;
 
   const isUnread = useCallback((n: Notif) => n.unread && !read[n.id], [read]);
-  const unreadCount = NOTIFICATIONS.filter(isUnread).length;
+  const unreadCount = all.filter(isUnread).length;
 
   useEffect(() => {
     onUnreadCountChange?.(unreadCount);
@@ -213,8 +217,8 @@ export default function NotifDrawer({ open, onClose, onUnreadCountChange }: Noti
 
   if (!open) return null;
 
-  const visible = tab === "unread" ? NOTIFICATIONS.filter(isUnread) : NOTIFICATIONS;
-  const markAll = () => setRead(Object.fromEntries(NOTIFICATIONS.map((n) => [n.id, true])));
+  const visible = tab === "unread" ? all.filter(isUnread) : all;
+  const markAll = () => setRead(Object.fromEntries(all.map((n) => [n.id, true])));
   const openNotif = (n: Notif) => {
     setRead((r) => ({ ...r, [n.id]: true }));
     router.push(n.href);
@@ -286,9 +290,20 @@ export default function NotifDrawer({ open, onClose, onUnreadCountChange }: Noti
         {/* List */}
         <div key={tab} className="nd-list" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "22px 28px 40px", display: "flex", flexDirection: "column", gap: 28 }}>
           {visible.length === 0 ? (
-            <p style={{ margin: "auto 0", textAlign: "center", fontSize: 15, lineHeight: 1.5, color: "rgba(245,245,240,0.6)" }}>
-              Estás al día. No tienes notificaciones sin leer.
-            </p>
+            all.length === 0 ? (
+              <div style={{ margin: "auto 0", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 14 }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/empty-lookout.jpg" alt="" width={120} height={120} style={{ borderRadius: "50%" }} />
+                <p style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em", color: "#f5f5f0" }}>Todo tranquilo por aquí</p>
+                <p style={{ margin: 0, maxWidth: 300, fontSize: 14, lineHeight: 1.5, color: "rgba(245,245,240,0.65)" }}>
+                  Te avisamos cuando un estudiante muestre interés, aplique o dé super like a tus vacantes.
+                </p>
+              </div>
+            ) : (
+              <p style={{ margin: "auto 0", textAlign: "center", fontSize: 15, lineHeight: 1.5, color: "rgba(245,245,240,0.6)" }}>
+                Estás al día. No tienes notificaciones sin leer.
+              </p>
+            )
           ) : (
             GROUPS.map((g) => {
               const items = visible.filter((n) => n.group === g);

@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MOCK_VACANCIES, type Vacancy } from "@/lib/mock-data";
+import { useSession } from "@/lib/session";
+import EmptyState from "@/components/EmptyState";
 import { DRAFT_PROGRESS, STEP_NAMES, loadDraft, type Step } from "@/lib/vacancy-form";
 
 type Filter = "todas" | "activas" | "borradores" | "cerradas";
@@ -60,7 +62,7 @@ function VacancyCard({ v, index, draftStep }: { v: Vacancy; index: number; draft
         <span style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.14em", textTransform: "uppercase" as const, opacity: 0.65 }}>
           {live ? `Publicada ${shortDate(v.createdAt)}` : STATUS_LABEL[v.status]}
         </span>
-        {live && <Sparkline trend={trend} stroke={t.line} />}
+        {live && v.applicants > 0 && <Sparkline trend={trend} stroke={t.line} />}
       </div>
 
       <h2 style={{ margin: "18px 0 0", fontSize: 22, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.15, color: t.fg }}>
@@ -117,10 +119,11 @@ function VacancyCard({ v, index, draftStep }: { v: Vacancy; index: number; draft
   );
 }
 
-const ALL: Vacancy[] = MOCK_VACANCIES;
-
 export default function VacanciesPage() {
   const router = useRouter();
+  const session = useSession();
+  // Demo account: TechWave's vacancies. New account: only what they've published.
+  const ALL: Vacancy[] = !session ? [] : session.mode === "demo" ? MOCK_VACANCIES : session.vacancies;
   const [filter, setFilter] = useState<Filter>("todas");
   // Step each draft was left on (saved progress wins over the mock default)
   const [draftSteps, setDraftSteps] = useState<Record<string, Step>>(DRAFT_PROGRESS);
@@ -131,7 +134,7 @@ export default function VacanciesPage() {
     if (isFilter(fromUrl)) setFilter(fromUrl);
     setDraftSteps((d) => {
       const next = { ...d };
-      for (const v of ALL) {
+      for (const v of MOCK_VACANCIES) {
         if (v.status !== "draft") continue;
         const saved = loadDraft(v.id);
         if (saved) next[v.id] = saved.form.step;
@@ -193,7 +196,15 @@ export default function VacanciesPage() {
       `}</style>
 
       {/* Card grid */}
-      {visible.length > 0 ? (
+      {!session ? null : ALL.length === 0 ? (
+        <div id="vacancy-grid" role="tabpanel" className="mv-grid">
+          <EmptyState
+            title="Aún no tienes vacantes"
+            body="Publica la primera y Scout empieza a mostrarla a estudiantes que ya encajan con lo que buscas."
+            cta={{ href: "/recruiter/vacancies/new", label: "Publicar vacante" }}
+          />
+        </div>
+      ) : visible.length > 0 ? (
         <div key={filter} id="vacancy-grid" role="tabpanel" className="mv-grid m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16, alignItems: "start" }}>
           {visible.map((v) => (
             <VacancyCard key={v.id} v={v} index={ALL.indexOf(v)} draftStep={v.status === "draft" ? draftSteps[v.id] : undefined} />

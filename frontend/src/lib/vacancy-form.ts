@@ -131,6 +131,31 @@ export const DEFAULT_FORM: FormState = {
   ],
 };
 
+/** A new account's first form: nothing from the TechWave example, only sensible defaults. */
+export const BLANK_FORM: FormState = {
+  ...DEFAULT_FORM,
+  title: "",
+  area: "",
+  colonia: "",
+  hours: "",
+  min: "",
+  max: "",
+  dur: "",
+  start: "",
+  deadline: "",
+  ideal: "",
+  unis: [],
+  sem: 1,
+  carreras: [],
+  must: [],
+  nice: [],
+  desc: "",
+  resp: "",
+  benef: "",
+  vida: "",
+  questions: [],
+};
+
 // ─── Per-vacancy details the list mock doesn't carry (mock) ──────────────────
 const VACANCY_DETAILS: Record<string, Partial<FormState>> = {
   v1: {

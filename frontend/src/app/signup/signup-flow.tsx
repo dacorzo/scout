@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type I
 import { useRouter } from "next/navigation";
 import { ScoutMark } from "@/components/scout-mark";
 import { EMAIL_RE, isFreeEmailDomain, websiteDomain } from "@/lib/email-domains";
+import { COMPANY_SIZES } from "@/lib/company-profile";
+import { startNewSession } from "@/lib/session";
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -14,7 +16,7 @@ const ABOUT_MAX = 500;
 const MAX_VALUES = 3;
 
 const INDUSTRIES = ["Tecnología", "Finanzas", "Consultoría", "Retail", "Manufactura", "Otro"];
-const SIZES = ["1–10", "11–50", "51–200", "201–500", "500+"];
+const SIZES = COMPANY_SIZES; // same list as Perfil de empresa, so the value carries over
 const CAREERS = ["Economía", "Actuaría", "Ciencia de Datos", "Ingeniería Industrial", "Administración", "Finanzas", "Contabilidad", "Mercadotecnia", "Derecho"];
 const VALUES = ["Aprendizaje continuo", "Transparencia", "Impacto social", "Innovación", "Diversidad", "Colaboración", "Excelencia", "Autonomía"];
 
@@ -216,13 +218,23 @@ export function SignupFlow() {
     upd("logo", URL.createObjectURL(file));
   };
 
+  // Every recruiter screen now shows this account (empty) instead of the demo data
   const finish = () => {
-    try {
-      // Read by the Panel's welcome card (first visit)
-      localStorage.setItem("scout.r.newAccount", JSON.stringify({ verification: matched ? "email" : "manual", reason: personalEmail ? "personal" : matched ? null : "domain" }));
-    } catch {
-      // storage unavailable — the panel just skips its first-visit state
-    }
+    startNewSession({
+      name: d.name.trim(),
+      role: d.role.trim(),
+      email: d.email.trim(),
+      company: d.company.trim(),
+      industry: d.industry,
+      size: d.size,
+      city: d.city.trim(),
+      web: webDomain,
+      careers: d.careers,
+      values: d.values,
+      about: d.about.trim(),
+      verification: matched ? "email" : "manual",
+      reason: personalEmail ? "personal" : matched ? null : "domain",
+    });
     router.push(AFTER_SIGNUP);
   };
 

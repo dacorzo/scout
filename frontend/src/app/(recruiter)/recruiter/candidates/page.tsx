@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MOCK_CANDIDATES, MOCK_VACANCIES, STAGE_LABELS, type Candidate, type PipelineStage } from "@/lib/mock-data";
 import { candidateHref, loadStages, matchTier, vacancyOf } from "@/lib/candidate-stages";
+import { useSession } from "@/lib/session";
+import EmptyState from "@/components/EmptyState";
 
 type Stage = Candidate["stage"];
 type Filter = "todos" | Stage;
@@ -48,6 +50,7 @@ export default function CandidatesPage() {
   const [filter, setFilter] = useState<Filter>("todos");
   const [query, setQuery] = useState("");
   const [stages, setStages] = useState<Record<string, Stage>>({});
+  const session = useSession();
 
   // After mount: stage moves saved on each vacancy's board, and the tab from the URL
   useEffect(() => {
@@ -66,7 +69,9 @@ export default function CandidatesPage() {
     router.replace(key === "todos" ? "/recruiter/candidates" : `/recruiter/candidates?etapa=${key}`, { scroll: false });
   };
 
-  const all = MOCK_CANDIDATES.map((c) => ({ ...c, stage: stages[c.id] ?? c.stage }));
+  // New accounts have no candidates until students show interest in their vacancies
+  const all = session?.mode === "demo" ? MOCK_CANDIDATES.map((c) => ({ ...c, stage: stages[c.id] ?? c.stage })) : [];
+  const hasVacancies = session?.mode === "new" && session.vacancies.length > 0;
   const inFilter = (c: Candidate, f: Filter) => (f === "todos" ? c.stage !== "sugerido" : c.stage === f);
   const q = query.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const matchesQuery = (c: Candidate) =>
@@ -117,7 +122,20 @@ export default function CandidatesPage() {
       </div>
 
       <div key={filter} id="candidate-list" role="tabpanel" aria-label={active.label} className="cl-list">
-        {visible.length > 0 ? (
+        {!session ? null : all.length === 0 ? (
+          hasVacancies ? (
+            <EmptyState
+              title="Todavía no hay candidatos"
+              body="Scout ya está mostrando tus vacantes a estudiantes con match. Cuando alguien muestre interés aparece aquí, ordenado por compatibilidad."
+            />
+          ) : (
+            <EmptyState
+              title="Aún no tienes candidatos"
+              body="Los candidatos llegan a través de tus vacantes. Publica la primera y Scout se la muestra a estudiantes que ya encajan."
+              cta={{ href: "/recruiter/vacancies/new", label: "Publicar vacante" }}
+            />
+          )
+        ) : visible.length > 0 ? (
           <ul style={{ margin: 0, padding: 0, listStyle: "none", borderTop: "1px solid #e8e8e3" }}>
             {visible.map((c) => {
               const tier = matchTier(c.match);
