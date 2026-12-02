@@ -13,9 +13,10 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MOCK_COMPANY, MOCK_VACANCIES } from "@/lib/mock-data";
+import { addSessionVacancy, getSession, useSession } from "@/lib/session";
 import { goBack, previousPath } from "@/lib/nav-history";
 import { loadCompanyProfile } from "@/lib/company-profile";
-import { clearDraft, loadDraft, saveDraft, vacancyEditsKey, type Contract, type FormState, type Mod, type QType, type Question, type Step } from "@/lib/vacancy-form";
+import { BLANK_FORM, clearDraft, loadDraft, saveDraft, vacancyEditsKey, type Contract, type FormState, type Mod, type QType, type Question, type Step } from "@/lib/vacancy-form";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const STEPS = ["Lo básico", "El candidato", "Skills", "La vacante", "Preguntas"];
@@ -378,7 +379,18 @@ function NumberedList({ items }: { items: string[] }) {
   );
 }
 
+/** Company shown in the student preview: TechWave in the demo, the signup data for a new account. */
+function useCompanyCard() {
+  const session = useSession();
+  if (session?.mode === "new") {
+    const a = session.account;
+    return { name: a.company || "Tu empresa", description: a.about, industry: a.industry, size: a.size, verified: false, status: a.verification === "email" ? "Verificación pendiente" : "En revisión" };
+  }
+  return { name: MOCK_COMPANY.name, description: MOCK_COMPANY.description, industry: MOCK_COMPANY.industry, size: MOCK_COMPANY.size, verified: true, status: "Empresa verificada" };
+}
+
 function PhonePreview({ f }: { f: FormState }) {
+  const co = useCompanyCard();
   const meta = [f.area, f.mod, f.contract, f.hours && `${f.hours} hrs/semana`].filter(Boolean).join(" · ");
   const location = f.mod === "Remoto" ? "Remoto" : [f.colonia, f.city].filter(Boolean).join(", ");
   const respItems = lines(f.resp);
@@ -405,9 +417,9 @@ function PhonePreview({ f }: { f: FormState }) {
           {/* Company row */}
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span aria-hidden style={{ width: 36, height: 36, borderRadius: 10, background: "#f5f5f0", color: "#103713", fontSize: 15, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
-              {MOCK_COMPANY.name[0]}
+              {co.name[0]}
             </span>
-            <span style={{ fontSize: 14, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>{MOCK_COMPANY.name}</span>
+            <span style={{ fontSize: 14, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>{co.name}</span>
             <span style={{ marginLeft: "auto", padding: "4px 10px", borderRadius: 999, background: "rgba(171,235,104,0.15)", color: "#abeb68", fontSize: 12, fontWeight: 600 }}>— match</span>
           </div>
 
@@ -416,11 +428,18 @@ function PhonePreview({ f }: { f: FormState }) {
             <FitTitle text={f.title} />
           </div>
 
-          <p style={{ margin: "16px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: "#abeb68" }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
-            Empresa verificada
-          </p>
-          <p style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 600 }}>Responde el 92% de las solicitudes</p>
+          {co.verified ? (
+            <p style={{ margin: "16px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: "#abeb68" }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+              {co.status}
+            </p>
+          ) : (
+            <p style={{ margin: "16px 0 0", display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, color: "#b8c7b9" }}>
+              <span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: "#f0a500" }} />
+              {co.status}
+            </p>
+          )}
+          {co.verified && <p style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 600 }}>Responde el 92% de las solicitudes</p>}
           {meta && <p style={{ margin: "8px 0 0", fontSize: 14, fontWeight: 400, color: "#b8c7b9", lineHeight: 1.4 }}>{meta}</p>}
           {location && (
             <p style={{ margin: "4px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: "#b8c7b9" }}>
@@ -517,9 +536,9 @@ function PhonePreview({ f }: { f: FormState }) {
 
           {/* Sobre la empresa (estático) */}
           <p style={phLabel}>Sobre la empresa</p>
-          <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{MOCK_COMPANY.name}</p>
-          <p style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.55, color: "#d4ddd4" }}>{MOCK_COMPANY.description}</p>
-          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#b8c7b9" }}>{MOCK_COMPANY.industry} · {MOCK_COMPANY.size}</p>
+          <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{co.name}</p>
+          {co.description && <p style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.55, color: "#d4ddd4" }}>{co.description}</p>}
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#b8c7b9" }}>{[co.industry, co.size].filter(Boolean).join(" · ")}</p>
 
           {f.vida.trim() && (
             <div style={{ marginTop: 24, background: "#1a4a1e", borderRadius: 12, padding: 20 }}>
@@ -579,6 +598,11 @@ export default function VacancyForm(props: VacancyFormProps) {
     }
   }, [vacancyId, isDraft]);
 
+  // A new account starts from a blank form, not the TechWave example
+  useEffect(() => {
+    if (mode === "create" && getSession().mode === "new") setF((p) => (p === initial ? { ...BLANK_FORM } : p));
+  }, [mode, initial]);
+
   // New vacancies: prefill "Así es la vida aquí" from the saved company profile
   useEffect(() => {
     if (mode !== "create") return;
@@ -626,6 +650,23 @@ export default function VacancyForm(props: VacancyFormProps) {
   };
   const [draftSaved, setDraftSaved] = useState(false);
   const [reuseOpen, setReuseOpen] = useState(false);
+  // "Reusar descripción": TechWave's past vacancies in the demo; a new account's own published ones
+  const session = useSession();
+  const pastVacancies =
+    session?.mode === "new"
+      ? session.vacancies
+          .filter((v) => v.id !== vacancyId)
+          .map((v) => {
+            let vida = "";
+            try {
+              vida = (JSON.parse(localStorage.getItem(vacancyEditsKey(v.id)) ?? "{}") as Partial<FormState>).vida ?? "";
+            } catch {
+              // unreadable — skip it
+            }
+            return { id: v.id, title: v.title, vida };
+          })
+          .filter((v) => v.vida.trim())
+      : PAST_VACANCIES;
   const reuseRef = useRef<HTMLDivElement>(null);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -646,6 +687,15 @@ export default function VacancyForm(props: VacancyFormProps) {
       // sessionStorage unavailable — success page falls back to defaults
     }
     if (isDraft && vacancyId) clearDraft(vacancyId);
+    // New account: the vacancy joins Mis vacantes and the Panel, and its detail page shows this form
+    if (mode === "create" && getSession().mode === "new") {
+      const id = addSessionVacancy({ title: f.title.trim(), area: f.area.trim(), closingDate: f.deadline || undefined });
+      try {
+        localStorage.setItem(vacancyEditsKey(id), JSON.stringify({ ...f, step: 1 }));
+      } catch {
+        // storage unavailable — the detail page falls back to the basics
+      }
+    }
     router.push("/recruiter/vacancies/success");
   };
   const goTo = (step: Step) => {
@@ -922,13 +972,14 @@ export default function VacancyForm(props: VacancyFormProps) {
         <Field label="Cultura de la empresa" htmlFor="pv-vida">
           <textarea id="pv-vida" className="pv-in" rows={4} value={f.vida} onChange={(e) => set("vida", e.target.value)} placeholder="Cómo es un día normal, cómo trabaja el equipo, qué celebran." />
         </Field>
+        {pastVacancies.length > 0 && (
         <div ref={reuseRef} style={{ position: "relative", alignSelf: "flex-start" }}>
           <button type="button" className="pv-link-btn" aria-haspopup="menu" aria-expanded={reuseOpen} onClick={() => setReuseOpen((o) => !o)} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: "#103713", cursor: "pointer" }}>
             Reusar descripción de otra vacante →
           </button>
           {reuseOpen && (
             <div role="menu" className="fade" style={{ position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 20, minWidth: 280, background: "#ffffff", border: "1px solid #e8e8e3", borderRadius: 10, boxShadow: "0 12px 32px rgba(0,0,0,0.12)", padding: 6 }}>
-              {PAST_VACANCIES.map((v) => (
+              {pastVacancies.map((v) => (
                 <button
                   key={v.id}
                   type="button"
@@ -945,6 +996,7 @@ export default function VacancyForm(props: VacancyFormProps) {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

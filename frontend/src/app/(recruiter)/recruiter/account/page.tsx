@@ -105,11 +105,14 @@ export default function AccountPage() {
   const [teamMsg, flashTeam] = useFlash();
 
   // Restore saved settings after mount (avoids a hydration mismatch)
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     const saved = loadAccount();
-    if (!saved) return;
-    setAccount(saved);
-    setProfile({ name: saved.name, role: saved.role });
+    if (saved) {
+      setAccount(saved);
+      setProfile({ name: saved.name, role: saved.role });
+    }
+    setLoaded(true);
   }, []);
 
   const persist = (next: Account) => {
@@ -168,6 +171,9 @@ export default function AccountPage() {
     persist({ ...account, team: account.team.filter((m) => m.email !== email) });
     flashTeam("Se quitó del equipo");
   };
+
+  // Until this account's settings are loaded, a blank sheet (never a flash of the demo recruiter)
+  if (!loaded) return <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)" }} />;
 
   return (
     <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", padding: "40px 40px 64px", boxSizing: "border-box" }}>
@@ -297,6 +303,11 @@ export default function AccountPage() {
               })}
             </ul>
 
+            {account.team.length === 1 && (
+              <p style={{ margin: "14px 0 0", fontSize: 14, lineHeight: 1.5, color: "#6b6b6b" }}>
+                Por ahora eres solo tú. Invita a quien te ayude a revisar candidatos; cada persona entra con su propio correo.
+              </p>
+            )}
             <form onSubmit={sendInvite} noValidate style={{ marginTop: 20 }}>
               <label htmlFor="ac-invite" style={label}>Invitar a alguien</label>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

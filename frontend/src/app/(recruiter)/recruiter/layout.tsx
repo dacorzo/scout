@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "r
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { MOCK_RECRUITER } from "@/lib/mock-data";
-import { initialsOf, loadAccount } from "@/lib/account";
+import { accountDefaults, initialsOf, loadAccount } from "@/lib/account";
+import { endSession } from "@/lib/session";
 import NotifDrawer from "@/components/NotifDrawer";
 import { recordNavigation } from "@/lib/nav-history";
 
@@ -135,12 +136,16 @@ function ProfileMenu() {
   // Name and role saved in Mi cuenta; "scout:account" fires when they change there
   useEffect(() => {
     const sync = () => {
-      const a = loadAccount();
-      if (a) setMe({ name: a.name, role: a.role, initials: initialsOf(a.name) });
+      const a = loadAccount() ?? accountDefaults();
+      setMe({ name: a.name, role: a.role, initials: initialsOf(a.name) });
     };
     sync();
     window.addEventListener("scout:account", sync);
-    return () => window.removeEventListener("scout:account", sync);
+    window.addEventListener("scout:session", sync);
+    return () => {
+      window.removeEventListener("scout:account", sync);
+      window.removeEventListener("scout:session", sync);
+    };
   }, []);
 
   // Close when the route changes (e.g. a nav link or a notification)
@@ -168,6 +173,7 @@ function ProfileMenu() {
   // Until Supabase Auth is connected, logging out just returns to the login screen
   const logOut = () => {
     setOpen(false);
+    endSession();
     router.push("/");
   };
 
