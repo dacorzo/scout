@@ -102,7 +102,7 @@ const overlayBtn = {
   justifyContent: "center",
 };
 
-export default function CandidateModal({ candidate, onClose, saved = false, onToggleSave, onPrimary }: { candidate: Candidate; onClose: () => void; saved?: boolean; onToggleSave?: () => void; onPrimary?: () => void }) {
+export default function CandidateModal({ candidate, onClose, saved = false, onToggleSave, onPrimary, onReject }: { candidate: Candidate; onClose: () => void; saved?: boolean; onToggleSave?: () => void; onPrimary?: () => void; onReject?: () => void }) {
   // Lock once per open (onClose is a new function on every parent render)
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -223,7 +223,7 @@ export default function CandidateModal({ candidate, onClose, saved = false, onTo
           {/* 7. Actions */}
           <div style={{ display: "grid", gridTemplateColumns: candidate.stage === "rechazado" ? "1fr" : "1fr 2fr", gap: 12 }}>
             {candidate.stage !== "rechazado" && (
-              <button type="button" style={{ height: 52, borderRadius: 26, background: "transparent", border: "1px solid rgba(245,245,240,0.4)", color: "#f5f5f0", fontFamily: "inherit", fontSize: 15, fontWeight: 400, cursor: "pointer" }}>
+              <button type="button" onClick={onReject} style={{ height: 52, borderRadius: 26, background: "transparent", border: "1px solid rgba(245,245,240,0.4)", color: "#f5f5f0", fontFamily: "inherit", fontSize: 15, fontWeight: 400, cursor: "pointer" }}>
                 Rechazar
               </button>
             )}

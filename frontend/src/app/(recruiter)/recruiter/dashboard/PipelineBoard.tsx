@@ -94,7 +94,7 @@ export default function PipelineBoard() {
   return (
     <>
       <style>{CSS}</style>
-      <div ref={drag.gridRef} style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0,1fr))", gap: 16, alignItems: "stretch" }}>
+      <div className="m-kanban" ref={drag.gridRef} style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0,1fr))", gap: 16, alignItems: "stretch" }}>
         {PIPELINE_STAGES.map((stage, colIdx) => {
           const cards = BOARD_CANDIDATES.filter((c) => stages[c.id] === stage);
           return (

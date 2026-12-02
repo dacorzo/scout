@@ -42,6 +42,13 @@ function Sparkline({ trend, stroke }: { trend: number[]; stroke: string }) {
   );
 }
 
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+/** "2026-11-08" → "8 nov". Parsed by hand: new Date("YYYY-MM-DD") is UTC and can slip a day in CDMX. */
+function shortDate(iso: string) {
+  const [, m, d] = iso.split("-").map(Number);
+  return m && d ? `${d} ${MONTHS[m - 1]}` : "";
+}
+
 function VacancyCard({ v, index, draftStep }: { v: Vacancy; index: number; draftStep?: Step }) {
   const live = v.status === "active";
   const t = live ? THEMES[index % 4] : DRAFT_THEME;
@@ -51,7 +58,7 @@ function VacancyCard({ v, index, draftStep }: { v: Vacancy; index: number; draft
     <article style={{ background: t.bg, color: t.fg, border: live ? "none" : "1px dashed #b5b5ad", borderRadius: 10, padding: 24, minHeight: live ? 290 : 240, boxSizing: "border-box" as const, display: "flex", flexDirection: "column" as const, cursor: v.status === "closed" ? "default" : "pointer" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         <span style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.14em", textTransform: "uppercase" as const, opacity: 0.65 }}>
-          {live ? `Publicada ${v.closingDate ?? ""}` : STATUS_LABEL[v.status]}
+          {live ? `Publicada ${shortDate(v.createdAt)}` : STATUS_LABEL[v.status]}
         </span>
         {live && <Sparkline trend={trend} stroke={t.line} />}
       </div>
@@ -143,7 +150,7 @@ export default function VacanciesPage() {
   const visible = active.status ? ALL.filter((v) => v.status === active.status) : ALL;
 
   return (
-    <div style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", padding: "40px 40px 48px", display: "flex", flexDirection: "column", gap: 28 }}>
+    <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", padding: "40px 40px 48px", display: "flex", flexDirection: "column", gap: 28 }}>
       {/* Header row */}
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 40, flexWrap: "wrap" }}>
@@ -187,7 +194,7 @@ export default function VacanciesPage() {
 
       {/* Card grid */}
       {visible.length > 0 ? (
-        <div key={filter} id="vacancy-grid" role="tabpanel" className="mv-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16, alignItems: "start" }}>
+        <div key={filter} id="vacancy-grid" role="tabpanel" className="mv-grid m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16, alignItems: "start" }}>
           {visible.map((v) => (
             <VacancyCard key={v.id} v={v} index={ALL.indexOf(v)} draftStep={v.status === "draft" ? draftSteps[v.id] : undefined} />
           ))}

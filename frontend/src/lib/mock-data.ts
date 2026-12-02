@@ -16,6 +16,7 @@ export interface Recruiter {
   email: string;
   role: string;
   avatarInitials: string;
+  photo?: string; // URL — falls back to initials
   companyId: string;
 }
 
@@ -39,6 +40,7 @@ export interface Vacancy {
   newApplicants: number;
   createdAt: string;
   salary?: string;
+  closingDate?: string; // vacante.fecha_limite
 }
 
 export type Candidate = {
@@ -46,6 +48,7 @@ export type Candidate = {
   name: string;
   university: string;
   career: string;
+  semester: string;     // estudiante.semestre, e.g. "8vo semestre"
   gpa: number;
   avatarInitials: string;
   avatarColor: string;
@@ -130,13 +133,13 @@ export const MOCK_VACANCIES: Vacancy[] = [
 ];
 
 export const MOCK_CANDIDATES: Candidate[] = [
-  { id: "cd1", name: "Ana Torres",     university: "ITAM",  career: "Ing. en Computación",   gpa: 9.2, avatarInitials: "AT", avatarColor: "#abeb68", match: 91, superLike: true,  stage: "mostro_interes" },
-  { id: "cd2", name: "Luis Mendoza",   university: "UNAM",  career: "Matemáticas Aplicadas",  gpa: 8.8, avatarInitials: "LM", avatarColor: "#103713", match: 72,                   stage: "mostro_interes" },
-  { id: "cd3", name: "Valeria Ortiz",  university: "Tec",   career: "Diseño Industrial",      gpa: 9.5, avatarInitials: "VO", avatarColor: "#0d0d0d", match: 84, superLike: true,  stage: "invitado_a_aplicar" },
-  { id: "cd4", name: "Diego Fuentes",  university: "ITAM",  career: "Ciencia de Datos",       gpa: 9.0, avatarInitials: "DF", avatarColor: "#6b6b6b", match: 89, superLike: true,  stage: "aplico" },
-  { id: "cd5", name: "Camila Rosas",   university: "Ibero", career: "Comunicación",           gpa: 8.5, avatarInitials: "CR", avatarColor: "#abeb68", match: 90, superLike: true,  stage: "sugerido" },
-  { id: "cd6", name: "Sebastián Vega", university: "UP",    career: "Ing. Industrial",        gpa: 8.9, avatarInitials: "SV", avatarColor: "#103713", match: 76,                   stage: "entrevista" },
-  { id: "cd7", name: "Fernanda Gil",   university: "UNAM",  career: "Administración",         gpa: 8.1, avatarInitials: "FG", avatarColor: "#6b6b6b", match: 61,                   stage: "rechazado" },
+  { id: "cd1", name: "Ana Torres",     university: "ITAM",  career: "Ing. en Computación",   semester: "8vo semestre", gpa: 9.2, avatarInitials: "AT", avatarColor: "#abeb68", match: 91, superLike: true,  stage: "mostro_interes" },
+  { id: "cd2", name: "Luis Mendoza",   university: "UNAM",  career: "Matemáticas Aplicadas",  semester: "6to semestre", gpa: 8.8, avatarInitials: "LM", avatarColor: "#103713", match: 72,                   stage: "mostro_interes" },
+  { id: "cd3", name: "Valeria Ortiz",  university: "Tec",   career: "Diseño Industrial",      semester: "7mo semestre", gpa: 9.5, avatarInitials: "VO", avatarColor: "#0d0d0d", match: 84, superLike: true,  stage: "invitado_a_aplicar" },
+  { id: "cd4", name: "Diego Fuentes",  university: "ITAM",  career: "Ciencia de Datos",       semester: "9no semestre", gpa: 9.0, avatarInitials: "DF", avatarColor: "#6b6b6b", match: 89, superLike: true,  stage: "aplico" },
+  { id: "cd5", name: "Camila Rosas",   university: "Ibero", career: "Comunicación",           semester: "5to semestre", gpa: 8.5, avatarInitials: "CR", avatarColor: "#abeb68", match: 90, superLike: true,  stage: "sugerido" },
+  { id: "cd6", name: "Sebastián Vega", university: "UP",    career: "Ing. Industrial",        semester: "8vo semestre", gpa: 8.9, avatarInitials: "SV", avatarColor: "#103713", match: 76,                   stage: "entrevista" },
+  { id: "cd7", name: "Fernanda Gil",   university: "UNAM",  career: "Administración",         semester: "6to semestre", gpa: 8.1, avatarInitials: "FG", avatarColor: "#6b6b6b", match: 61,                   stage: "rechazado" },
 ];
 
 export const MOCK_KANBAN_CARDS: KanbanCard[] = [
@@ -178,13 +181,3 @@ export function getRejected(): KanbanCard[] {
 export function getCandidateById(id: string): Candidate | undefined {
   return MOCK_CANDIDATES.find((c) => c.id === id);
 }
-
-export type Candidate = {
-  id: string;
-  name: string;
-  university: string;
-  semester: string;
-  match: number;
-  superLike?: boolean;
-  stage: "sugerido" | "mostro_interes" | "invitado_a_aplicar" | "aplico" | "entrevista" | "oferta" | "rechazado";
-};

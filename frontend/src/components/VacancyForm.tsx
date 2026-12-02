@@ -430,7 +430,7 @@ function PhonePreview({ f }: { f: FormState }) {
           )}
 
           {/* Stat tiles */}
-          <div style={{ marginTop: 20, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div className="m-stack" style={{ marginTop: 20, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             {tiles.map((t) => (
               <div key={t.label} style={{ padding: "18px 16px", borderRadius: 16, background: "#1a4a1e", minWidth: 0 }}>
                 <p style={{ margin: 0, fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: "#b8c7b9" }}>{t.label}</p>
@@ -448,7 +448,7 @@ function PhonePreview({ f }: { f: FormState }) {
           {/* Postulación */}
           <p style={phLabel}>Tu postulación</p>
           <p style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em" }}>Aún no te postulas</p>
-          <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+          <div className="m-2col" style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
             {["Postulada", "En revisión", "Entrevista", "Oferta"].map((s) => (
               <div key={s}>
                 <span style={{ display: "block", height: 4, borderRadius: 2, background: "rgba(245,245,240,0.15)" }} />
@@ -478,7 +478,7 @@ function PhonePreview({ f }: { f: FormState }) {
 
           {/* Habilidades */}
           <p style={phLabel}>Habilidades</p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <div>
               <p style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 600, color: "#abeb68" }}>Necesitas</p>
               <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -731,7 +731,7 @@ export default function VacancyForm(props: VacancyFormProps) {
         <Toggle label="Modalidad" options={["Presencial", "Remoto", "Híbrido"] as Mod[]} value={f.mod} onChange={(v) => set("mod", v)} />
       </Field>
       {f.mod !== "Remoto" && (
-        <div className="fade" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <div className="fade m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
           <Field label="Ciudad" htmlFor="pv-city">
             <input id="pv-city" className="pv-in" value={f.city} onChange={(e) => set("city", e.target.value)} placeholder="Ej. Ciudad de México" />
           </Field>
@@ -743,7 +743,7 @@ export default function VacancyForm(props: VacancyFormProps) {
       <Field label="Tipo de contrato">
         <Toggle label="Tipo de contrato" options={["Prácticas", "Tiempo completo", "Medio tiempo"] as Contract[]} value={f.contract} onChange={(v) => set("contract", v)} />
       </Field>
-      <div style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
         <Field label="Horas por semana" htmlFor="pv-hours">
           <div style={{ position: "relative" }}>
             <input id="pv-hours" className="pv-in pv-num" type="number" min={1} max={48} value={f.hours} onChange={(e) => set("hours", e.target.value)} style={{ paddingRight: 90 }} />
@@ -752,13 +752,13 @@ export default function VacancyForm(props: VacancyFormProps) {
         </Field>
         <Field label="Rango de sueldo · MXN/mes">
           {f.noSalary ? (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               {["Mínimo", "Máximo"].map((t) => (
                 <div key={t} aria-hidden style={{ height: 44, borderRadius: 6, background: "#ecece6", color: "#a3a39d", fontSize: 14, display: "flex", alignItems: "center", padding: "0 14px" }}>{t}</div>
               ))}
             </div>
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <input aria-label="Sueldo mínimo" className="pv-in pv-num" type="number" min={0} step={500} value={f.min} onChange={(e) => set("min", e.target.value)} placeholder="Mínimo" />
               <input aria-label="Sueldo máximo" className="pv-in pv-num" type="number" min={0} step={500} value={f.max} onChange={(e) => set("max", e.target.value)} placeholder="Máximo" />
             </div>
@@ -772,7 +772,7 @@ export default function VacancyForm(props: VacancyFormProps) {
           </label>
         </Field>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
         <Field label="Duración" htmlFor="pv-dur">
           <div style={{ position: "relative" }}>
             <select id="pv-dur" className="pv-in" value={f.dur} onChange={(e) => set("dur", e.target.value)}>
@@ -893,7 +893,7 @@ export default function VacancyForm(props: VacancyFormProps) {
   };
 
   const step3 = (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, alignItems: "start" }}>
+    <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, alignItems: "start" }}>
       {skillColumn("must")}
       {skillColumn("nice")}
     </div>
@@ -1067,6 +1067,7 @@ export default function VacancyForm(props: VacancyFormProps) {
 
   return (
     <main
+      className="page-sheet m-stack m-pad"
       style={{
         minHeight: "100vh",
         background: "#f5f5f0",

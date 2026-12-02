@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { lockScroll } from "@/lib/scroll-lock";
 import type { Candidate } from "@/lib/mock-data";
 
@@ -234,16 +236,16 @@ const fileMeta = (n: number) => `${n} ${n === 1 ? "pág" : "págs"} · PDF`;
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 const CSS = `
-@keyframes drIn  { from { transform: translateY(100%) } to { transform: translateY(0) } }
-@keyframes drOut { from { transform: translateY(0) } to { transform: translateY(100%) } }
-@keyframes scIn  { from { opacity: 0 } to { opacity: 1 } }
-@keyframes scOut { from { opacity: 1 } to { opacity: 0 } }
+@keyframes dr-drIn  { from { transform: translateY(100%) } to { transform: translateY(0) } }
+@keyframes dr-drOut { from { transform: translateY(0) } to { transform: translateY(100%) } }
+@keyframes dr-scIn  { from { opacity: 0 } to { opacity: 1 } }
+@keyframes dr-scOut { from { opacity: 1 } to { opacity: 0 } }
 @keyframes dvIn  { from { opacity: 0; transform: scale(.98) } to { opacity: 1; transform: none } }
 @keyframes swapIn { from { opacity: 0; transform: translateX(10px) } to { opacity: 1; transform: none } }
-.dr-scrim        { animation: scIn 0.3s ease both; }
-.dr-scrim.is-closing { animation: scOut 0.3s ease both; }
-.dr-drawer       { animation: drIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.dr-drawer.is-closing { animation: drOut 0.3s cubic-bezier(0.7, 0, 0.84, 0) both; }
+.dr-scrim        { animation: dr-scIn 0.3s ease both; }
+.dr-scrim.is-closing { animation: dr-scOut 0.3s ease both; }
+.dr-drawer       { animation: dr-drIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.dr-drawer.is-closing { animation: dr-drOut 0.3s cubic-bezier(0.7, 0, 0.84, 0) both; }
 .dr-swap         { animation: swapIn .3s cubic-bezier(.16,1,.3,1) both; }
 .dr-expanded     { animation: dvIn .25s cubic-bezier(.16,1,.3,1) both; }
 .dr-close:hover  { background: #0d0d0d !important; color: #f5f5f0 !important; border-color: #0d0d0d !important; }
@@ -308,17 +310,103 @@ function DocPages({ pages, maxWidth, pagesRef }: { pages: ReactNode[]; maxWidth?
   return (
     <div ref={boxRef} className="dr-pages" tabIndex={0} aria-label="Documento" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", outline: "none" }}>
       <div style={{ width: PAGE_W * k, height: totalH * k, margin: "0 auto", position: "relative" }}>
-        <div ref={pagesRef} style={{ width: PAGE_W, transform: `scale(${k})`, transformOrigin: "0 0", position: "absolute", left: 0, top: 0, display: "flex", flexDirection: "column", gap: PAGE_GAP }}>
-          {pages.map((page, i) => (
-            <div key={i} data-page style={{ width: PAGE_W, height: PAGE_H, boxSizing: "border-box", background: "#ffffff", color: "#0d0d0d", borderRadius: 4, boxShadow: "0 12px 32px rgba(0,0,0,0.45)", padding: "52px 56px", fontSize: 12, lineHeight: 1.5, overflow: "hidden", position: "relative", fontFamily: FONT }}>
-              {page}
-              <span style={{ position: "absolute", right: 28, bottom: 20, fontSize: 10, color: "#a3a39d" }}>
-                {i + 1} / {pages.length}
-              </span>
-            </div>
-          ))}
-        </div>
+        <PagesColumn pages={pages} pagesRef={pagesRef} style={{ transform: `scale(${k})`, transformOrigin: "0 0", position: "absolute", left: 0, top: 0 }} />
       </div>
+    </div>
+  );
+}
+
+/** The column of white pages at full size (DocPages scales it to fit). */
+function PagesColumn({ pages, pagesRef, style }: { pages: ReactNode[]; pagesRef?: React.Ref<HTMLDivElement>; style?: CSSProperties }) {
+  return (
+    <div ref={pagesRef} style={{ width: PAGE_W, display: "flex", flexDirection: "column", gap: PAGE_GAP, ...style }}>
+      {pages.map((page, i) => (
+        <div key={i} data-page style={{ width: PAGE_W, height: PAGE_H, boxSizing: "border-box", background: "#ffffff", color: "#0d0d0d", borderRadius: 4, boxShadow: "0 12px 32px rgba(0,0,0,0.45)", padding: "52px 56px", fontSize: 12, lineHeight: 1.5, overflow: "hidden", position: "relative", fontFamily: FONT }}>
+          {page}
+          <span style={{ position: "absolute", right: 28, bottom: 20, fontSize: 10, color: "#a3a39d" }}>
+            {i + 1} / {pages.length}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Download rendered pages (mock: an HTML copy until real PDFs live in Supabase Storage)
+function downloadPages(el: HTMLElement, name: string) {
+  const clone = el.cloneNode(true) as HTMLElement;
+  clone.style.transform = "none";
+  clone.style.position = "static";
+  clone.style.margin = "0 auto";
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${name}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&display=swap">
+<style>body{margin:0;padding:32px 0;background:#e8e8e3}@media print{body{background:#fff;padding:0}[data-page]{box-shadow:none!important;break-after:page}}</style>
+</head><body>${clone.outerHTML}</body></html>`;
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name.replace(/\.pdf$/, ".html");
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ─── CV outside DocReview (Candidate profile) ────────────────────────────────
+const CV_DOC = () => DOCS.find((d) => d.tab === "CV") ?? DOCS[0];
+export const cvFileName = (c: Candidate) => fileName(CV_DOC(), c);
+
+/** Renders the candidate's CV off-screen and downloads it, without opening a viewer. */
+export function downloadCv(c: Candidate) {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  flushSync(() => root.render(<PagesColumn pages={CV_DOC().pages(c)} />));
+  const el = host.firstElementChild as HTMLElement | null;
+  if (el) downloadPages(el, cvFileName(c));
+  root.unmount();
+}
+
+/** Full-screen CV viewer, same look as DocReview's expanded view. Esc closes only this. */
+export function CvViewer({ candidate, onClose }: { candidate: Candidate; onClose: () => void }) {
+  const pagesRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const pages = CV_DOC().pages(candidate);
+  useEffect(() => {
+    closeRef.current?.focus();
+    // Capture on document runs before the profile's window listener, so Esc doesn't close both
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <div
+      className="dr-expanded"
+      role="dialog"
+      aria-modal="true"
+      aria-label={cvFileName(candidate)}
+      onClick={(e) => e.stopPropagation()}
+      style={{ position: "fixed", inset: 0, zIndex: 95, background: "#0d0d0d", display: "flex", flexDirection: "column", padding: "20px 32px 0", gap: 16, fontFamily: FONT }}
+    >
+      <style>{CSS}</style>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+        <p style={{ margin: 0, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 14 }}>
+          <span style={{ fontWeight: 700, color: "#f5f5f0" }}>{cvFileName(candidate)}</span>
+          <span style={{ fontWeight: 400, color: "#8a8a84" }}> · {fileMeta(pages.length)}</span>
+        </p>
+        <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 18 }}>
+          <button type="button" onClick={() => pagesRef.current && downloadPages(pagesRef.current, cvFileName(candidate))} className="dr-download" style={{ border: 0, background: "transparent", padding: 0, fontFamily: FONT, fontSize: 14, fontWeight: 600, color: "#f5f5f0", cursor: "pointer", transition: "color 150ms" }}>
+            Descargar →
+          </button>
+          <button ref={closeRef} type="button" onClick={onClose} className="dr-viewer-btn" aria-label="Cerrar CV" title="Cerrar (Esc)" style={{ border: 0, background: "rgba(245,245,240,0.1)", width: 34, height: 34, borderRadius: 17, color: "#f5f5f0", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 18, lineHeight: 1, fontFamily: FONT }}>
+            ×
+          </button>
+        </span>
+      </div>
+      <DocPages pages={pages} maxWidth={900} pagesRef={pagesRef} />
     </div>
   );
 }
@@ -459,26 +547,8 @@ export default function DocReview({
     else onAdvance?.(message.trim());
   };
 
-  // Download the rendered document (mock: an HTML copy until real PDFs live in Supabase Storage)
   const download = () => {
-    const el = pagesRef.current;
-    if (!el) return;
-    const clone = el.cloneNode(true) as HTMLElement;
-    clone.style.transform = "none";
-    clone.style.position = "static";
-    clone.style.margin = "0 auto";
-    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${fileName(doc, candidate)}</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&display=swap">
-<style>body{margin:0;padding:32px 0;background:#e8e8e3}@media print{body{background:#fff;padding:0}[data-page]{box-shadow:none!important;break-after:page}}</style>
-</head><body>${clone.outerHTML}</body></html>`;
-    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName(doc, candidate).replace(/\.pdf$/, ".html");
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (pagesRef.current) downloadPages(pagesRef.current, fileName(doc, candidate));
   };
 
   const viewerHeader = (dark: boolean) => (

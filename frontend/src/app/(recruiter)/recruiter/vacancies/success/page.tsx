@@ -119,7 +119,7 @@ export default function VacancyPublishedPage() {
   return (
     <main
       ref={mainRef}
-      className="ps-main"
+      className="ps-main m-pad"
       style={{
         flex: 1,
         background: "#0b2a0e",
@@ -175,7 +175,7 @@ export default function VacancyPublishedPage() {
         Publicamos <b style={{ color: "#f5f5f0", fontWeight: 700 }}>{title}</b>. Los estudiantes con buen match empezarán a verla en Descubrir desde hoy.
       </p>
 
-      <div className="ps-r2" style={{ display: "grid", gridTemplateColumns: "repeat(3, 200px)", gap: 12, marginTop: 20 }}>
+      <div className="ps-r2 m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(3, 200px)", gap: 12, marginTop: 20 }}>
         {tiles.map((t) => (
           <div key={t.label} style={{ padding: "14px 16px", borderRadius: 14, textAlign: "left", background: t.bg, color: t.fg }}>
             <p style={{ margin: 0, fontSize: 28, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>{t.value}</p>

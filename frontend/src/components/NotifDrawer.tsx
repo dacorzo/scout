@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { lockScroll } from "@/lib/scroll-lock";
 import { useRouter } from "next/navigation";
+import { candidateHref } from "@/lib/candidate-stages";
 
 interface NotifDrawerProps {
   open: boolean;
@@ -22,25 +23,25 @@ type Notif = HeroNotif | StatNotif | RowNotif;
 const NOTIFICATIONS: Notif[] = [
   {
     id: "r1", group: "Hoy", type: "hero",
-    kind: "Entrevista hoy", title: "Camila Torres a las 16:00",
-    body: "Analista de Datos · Videollamada de 45 min",
+    kind: "Entrevista hoy", title: "Sebastián Vega a las 16:00",
+    body: "Product Designer · Videollamada de 45 min",
     meta: "Ver su perfil antes de la entrevista →",
     dow: "MAR", day: "24", month: "nov", unread: true,
-    href: "/recruiter/candidates/camila-torres",
+    href: candidateHref("cd6"), // entrevista → CandidateProfile
   },
   {
     id: "r2", group: "Hoy", type: "row",
-    kind: "Nueva aplicación", title: "Valentina Cruz aplicó a Analista de Datos",
+    kind: "Nueva aplicación", title: "Diego Fuentes aplicó a Product Designer",
     meta: "Revisa sus documentos · hace 1 h",
-    initial: "VC", isPerson: true, accent: "#abeb68", unread: true,
-    href: "/recruiter/vacancies",
+    initial: "DF", isPerson: true, accent: "#abeb68", unread: true,
+    href: candidateHref("cd4"), // aplicó → DocReview
   },
   {
     id: "r3", group: "Hoy", type: "row",
-    kind: "Super like", title: "Ximena Herrera mostró interés en Coordinador de Marketing",
-    meta: "Match 81% · hace 3 h",
-    initial: "XH", isPerson: true, accent: "#ffd666", unread: true,
-    href: "/recruiter/vacancies",
+    kind: "Super like", title: "Ana Torres mostró interés en Product Designer",
+    meta: "Match 91% · hace 3 h",
+    initial: "AT", isPerson: true, accent: "#ffd666", unread: true,
+    href: candidateHref("cd1"), // mostró interés → CandidateModal
   },
   {
     id: "r4", group: "Hoy", type: "stat",
@@ -50,17 +51,17 @@ const NOTIFICATIONS: Notif[] = [
   },
   {
     id: "r5", group: "Esta semana", type: "row",
-    kind: "Cierra pronto", title: "Desarrollador Backend cierra en 4 días",
+    kind: "Cierra pronto", title: "Data Analyst cierra en 4 días",
     meta: "3 aplicaciones sin revisar · ayer",
-    initial: "DB", isPerson: false, accent: "#ff8a75", unread: false,
-    href: "/recruiter/vacancies",
+    initial: "DA", isPerson: false, accent: "#ff8a75", unread: false,
+    href: "/recruiter/vacancies/v2",
   },
   {
     id: "r6", group: "Esta semana", type: "row",
     kind: "Oferta aceptada", title: "Sofía Méndez aceptó tu oferta",
-    meta: "Analista de Datos · hace 2 días",
+    meta: "Data Analyst · hace 2 días",
     initial: "SM", isPerson: true, accent: "#abeb68", unread: false,
-    href: "/recruiter/vacancies",
+    href: "/recruiter/vacancies/v2",
   },
   {
     id: "r7", group: "Esta semana", type: "row",
@@ -71,24 +72,24 @@ const NOTIFICATIONS: Notif[] = [
   },
   {
     id: "r8", group: "Anteriores", type: "row",
-    kind: "Interés", title: "Diseñador UX recibió 5 nuevos interesados",
-    meta: "18 nov", initial: "UX", isPerson: false, accent: "#9cc8ff", unread: false,
-    href: "/recruiter/vacancies",
+    kind: "Interés", title: "Product Designer recibió 5 nuevos interesados",
+    meta: "18 nov", initial: "PD", isPerson: false, accent: "#9cc8ff", unread: false,
+    href: "/recruiter/vacancies/v1",
   },
 ];
 
 const GROUPS: Group[] = ["Hoy", "Esta semana", "Anteriores"];
 
 const CSS = `
-@keyframes drIn  { from { transform: translateX(100%) } to { transform: translateX(0) } }
-@keyframes drOut { from { transform: translateX(0) } to { transform: translateX(100%) } }
-@keyframes scIn  { from { opacity: 0 } to { opacity: 1 } }
-@keyframes scOut { from { opacity: 1 } to { opacity: 0 } }
+@keyframes nd-drIn  { from { transform: translateX(100%) } to { transform: translateX(0) } }
+@keyframes nd-drOut { from { transform: translateX(0) } to { transform: translateX(100%) } }
+@keyframes nd-scIn  { from { opacity: 0 } to { opacity: 1 } }
+@keyframes nd-scOut { from { opacity: 1 } to { opacity: 0 } }
 @keyframes ntIn  { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
-.nd-scrim { animation: scIn 0.3s ease both; }
-.nd-scrim.is-closing { animation: scOut 0.3s ease both; }
-.nd-drawer { animation: drIn 0.45s cubic-bezier(.16,1,.3,1) both; }
-.nd-drawer.is-closing { animation: drOut 0.3s cubic-bezier(.5,0,.75,.3) both; }
+.nd-scrim { animation: nd-scIn 0.3s ease both; }
+.nd-scrim.is-closing { animation: nd-scOut 0.3s ease both; }
+.nd-drawer { animation: nd-drIn 0.45s cubic-bezier(.16,1,.3,1) both; }
+.nd-drawer.is-closing { animation: nd-drOut 0.3s cubic-bezier(.5,0,.75,.3) both; }
 .nd-list { scrollbar-width: none; }
 .nd-list::-webkit-scrollbar { display: none; }
 .nd-item { animation: ntIn 0.45s cubic-bezier(.16,1,.3,1) both; }

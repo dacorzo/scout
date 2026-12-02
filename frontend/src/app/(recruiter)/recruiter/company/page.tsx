@@ -112,7 +112,7 @@ function TagEditor({ tags, editing, onChange, placeholder, label }: { tags: stri
 function Row({ label, children, error }: { label: string; children: ReactNode; error?: string }) {
   return (
     <div style={{ borderBottom: "1px solid #e8e8e3", padding: "6px 0" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr)", gap: 16, alignItems: "center", minHeight: 36 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr)", gap: 16, alignItems: "center", minHeight: 36 }}>
         <dt style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "#6b6b6b" }}>{label}</dt>
         <dd style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#0d0d0d", textAlign: "right" }}>{children}</dd>
       </div>
@@ -202,7 +202,7 @@ export default function CompanyPage() {
   const imgButton: CSSProperties = { height: 34, padding: "0 14px", border: 0, borderRadius: 17, background: "rgba(13,13,13,0.6)", color: "#f5f5f0", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 };
 
   return (
-    <div style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", overflow: "clip", display: "flex", flexDirection: "column" }}>
+    <div className="page-sheet" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", overflow: "clip", display: "flex", flexDirection: "column" }}>
       <style>{CSS}</style>
       <input ref={logoInput} type="file" accept="image/*" hidden onChange={pickImage("logo")} />
       <input ref={coverInput} type="file" accept="image/*" hidden onChange={pickImage("cover")} />
@@ -238,7 +238,7 @@ export default function CompanyPage() {
       </div>
 
       {/* Logo + name row */}
-      <div style={{ padding: "0 40px", display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 24, alignItems: "end" }}>
+      <div className="m-stack m-pad" style={{ padding: "0 40px", display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: 24, alignItems: "end" }}>
         <div style={{ position: "relative", zIndex: 2, marginTop: -56 }}>
           <div style={{ width: 112, height: 112, boxSizing: "border-box", borderRadius: 25, border: "4px solid #f5f5f0", background: "#abeb68", color: "#103713", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 40, fontWeight: 800, letterSpacing: "-0.05em", boxShadow: "0 12px 28px rgba(0,0,0,0.15)", overflow: "hidden" }}>
             {p.logo ? (
@@ -279,7 +279,7 @@ export default function CompanyPage() {
       </div>
 
       {/* Metrics strip — solo tú ves esto (not editable) */}
-      <div style={{ marginTop: 28, background: "#f0ece0", padding: "20px 40px", display: "grid", gridTemplateColumns: "auto repeat(4, minmax(0,1fr))", alignItems: "center", opacity: editing ? 0.6 : 1, transition: "opacity 200ms" }}>
+      <div className="m-2col m-pad" style={{ marginTop: 28, background: "#f0ece0", padding: "20px 40px", display: "grid", gridTemplateColumns: "auto repeat(4, minmax(0,1fr))", alignItems: "center", opacity: editing ? 0.6 : 1, transition: "opacity 200ms" }}>
         <p style={{ margin: 0, paddingRight: 28, display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "#6b6b6b" }}>
           {editing ? (
             <LockIcon size={16} />
@@ -301,7 +301,7 @@ export default function CompanyPage() {
       </div>
 
       {/* Main content */}
-      <div style={{ flex: 1, padding: "40px 40px 64px", display: "grid", gridTemplateColumns: "minmax(0,60fr) minmax(0,40fr)", gap: 56, alignItems: "start" }}>
+      <div className="m-stack m-pad" style={{ flex: 1, padding: "40px 40px 64px", display: "grid", gridTemplateColumns: "minmax(0,60fr) minmax(0,40fr)", gap: 56, alignItems: "start" }}>
         {/* Left column */}
         <div style={{ display: "flex", flexDirection: "column", gap: 44 }}>
           <section>
@@ -408,7 +408,7 @@ export default function CompanyPage() {
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.02em", display: "flex", alignItems: "center", gap: 8 }}>
               Así te ven los estudiantes {editing && <LockIcon size={14} />}
             </h2>
-            <div style={{ marginTop: 18, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="m-stack" style={{ marginTop: 18, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div style={{ padding: 18, borderRadius: 12, background: "#abeb68", color: "#0d0d0d" }}>
                 <span style={{ display: "block", fontSize: 40, fontWeight: 800, letterSpacing: "-0.05em", lineHeight: 1 }}>92%</span>
                 <span style={{ display: "block", marginTop: 8, fontSize: 14, fontWeight: 400 }}>Tasa de respuesta</span>
