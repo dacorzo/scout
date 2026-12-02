@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_RECRUITER } from "@/lib/mock-data";
 import PipelineBoard from "./PipelineBoard";
+import WelcomeCard from "./WelcomeCard";
 import { candidateHref, matchTier } from "@/lib/candidate-stages";
 
 export default function DashboardPage() {
@@ -10,11 +11,11 @@ export default function DashboardPage() {
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       {/* Green stats zone */}
-      <div style={{ padding: "32px 40px 48px" }}>
+      <div className="m-pad" style={{ padding: "32px 40px 48px" }}>
         <h1 style={{ fontSize: 48, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1, color: "#f5f5f0", marginBottom: 28, margin: "0 0 28px" }}>
           Hola, {firstName}
         </h1>
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) repeat(3, minmax(0,1fr))", gap: 0 }}>
+        <div className="db-stats" style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) repeat(3, minmax(0,1fr))", gap: 0 }}>
           <div style={{ paddingRight: 40, display: "flex", flexDirection: "column", gap: 12 }}>
             <p style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.2em", textTransform: "uppercase", color: "#abeb68", margin: 0 }}>Candidatos activos</p>
             <div style={{ display: "flex", alignItems: "flex-end", gap: 24 }}>
@@ -51,7 +52,9 @@ export default function DashboardPage() {
       `}</style>
 
       {/* White sheet */}
-      <div className="panel-sheet" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", padding: "36px 40px 40px", color: "#0d0d0d" }}>
+      <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", padding: "36px 40px 40px", color: "#0d0d0d" }}>
+        <WelcomeCard />
+
         {/* Kanban full width */}
         <div style={{ marginBottom: 36 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
@@ -67,13 +70,13 @@ export default function DashboardPage() {
         </div>
 
         {/* Bottom two-column */}
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 40 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 40 }}>
           <div>
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16 }}>
               <h2 style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.035em", color: "#0d0d0d", margin: 0 }}>Cierran pronto</h2>
               <Link href="/recruiter/vacancies" style={{ fontSize: 12, fontWeight: 600, color: "#3f7a1c", textDecoration: "none" }}>Ver vacantes →</Link>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
               {activeVacancies.map((v) => (
                 <Link key={v.id} href={`/recruiter/vacancies/${v.id}`} className="vc-link" aria-label={`Ver ${v.title}`} style={{ display: "block", textDecoration: "none", color: "inherit", borderRadius: 16 }}>
                 <article className="vc-card" style={{ height: "100%", boxSizing: "border-box", background: "#103713", borderRadius: 16, padding: 20, display: "flex", flexDirection: "column", gap: 8, minHeight: 180 }}>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { lockScroll } from "@/lib/scroll-lock";
 import type { Candidate } from "@/lib/mock-data";
+import { CvViewer, cvFileName, downloadCv } from "./DocReview";
 
 interface CandidateProfileProps {
   candidate: Candidate;
@@ -11,6 +12,10 @@ interface CandidateProfileProps {
   onClose: () => void;
   saved?: boolean;
   onToggleSave?: () => void;
+  /** Called after the profile has closed — parent opens the reject dialog */
+  onReject?: () => void;
+  /** Called after the profile has closed — parent opens the move-to-Oferta confirmation */
+  onOffer?: () => void;
 }
 
 const FONT = '"Syne", system-ui, sans-serif';
@@ -70,14 +75,14 @@ const matchTier = (n: number) => (n >= 85 ? "Alta" : n >= 70 ? "Media" : "Baja")
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 const CSS = `
-@keyframes drIn  { from { transform: translateY(100%) } to { transform: translateY(0) } }
-@keyframes drOut { from { transform: translateY(0) } to { transform: translateY(100%) } }
-@keyframes scIn  { from { opacity: 0 } to { opacity: 1 } }
-@keyframes scOut { from { opacity: 1 } to { opacity: 0 } }
-.cp-scrim        { animation: scIn 0.3s ease both; }
-.cp-scrim.is-closing { animation: scOut 0.3s ease both; }
-.cp-drawer       { animation: drIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
-.cp-drawer.is-closing { animation: drOut 0.3s cubic-bezier(0.7, 0, 0.84, 0) both; }
+@keyframes cp-drIn  { from { transform: translateY(100%) } to { transform: translateY(0) } }
+@keyframes cp-drOut { from { transform: translateY(0) } to { transform: translateY(100%) } }
+@keyframes cp-scIn  { from { opacity: 0 } to { opacity: 1 } }
+@keyframes cp-scOut { from { opacity: 1 } to { opacity: 0 } }
+.cp-scrim        { animation: cp-scIn 0.3s ease both; }
+.cp-scrim.is-closing { animation: cp-scOut 0.3s ease both; }
+.cp-drawer       { animation: cp-drIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.cp-drawer.is-closing { animation: cp-drOut 0.3s cubic-bezier(0.7, 0, 0.84, 0) both; }
 .cp-reject       { transition: border-color 150ms, color 150ms; }
 .cp-reject:hover { border-color: #0d0d0d !important; color: #0d0d0d !important; }
 .cp-cv-thumb     { transition: transform 200ms ease; }
@@ -174,8 +179,9 @@ function Divider() {
 }
 
 // ─── Main ────────────────────────────────────────────────────────────────────
-export default function CandidateProfile({ candidate, vacancyTitle, companyName = "Nopal Analytics", onClose, saved = false, onToggleSave }: CandidateProfileProps) {
+export default function CandidateProfile({ candidate, vacancyTitle, companyName = "Nopal Analytics", onClose, saved = false, onToggleSave, onReject, onOffer }: CandidateProfileProps) {
   const [closing, setClosing] = useState(false);
+  const [cvOpen, setCvOpen] = useState(false);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -188,6 +194,17 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
     window.setTimeout(() => onCloseRef.current(), 300);
   }, []);
 
+  // Slide the profile away, then hand off to the parent's dialog
+  const closeThen = (action?: () => void) => {
+    if (!action || closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    window.setTimeout(() => {
+      onCloseRef.current();
+      action();
+    }, 300);
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && requestClose();
     window.addEventListener("keydown", onKey);
@@ -198,10 +215,10 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
     };
   }, [requestClose]);
 
+  const closeCv = useCallback(() => setCvOpen(false), []);
   const firstName = candidate.name.split(" ")[0];
   const stageName = STAGE_LABEL[candidate.stage] ?? "Entrevista";
-  const slug = slugify(candidate.name).replace(/\s+/g, "_");
-  const cvFile = `${slug}_CV.pdf`;
+  const cvFile = cvFileName(candidate);
   const linkedin = `linkedin.com/in/${slugify(candidate.name).replace(/\s+/g, "").toLowerCase()}`;
   const gpa = candidate.gpa.toFixed(1);
 
@@ -248,7 +265,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
           </div>
 
           {/* 3b. Identity */}
-          <div style={{ padding: "0 40px", display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 32, alignItems: "end" }}>
+          <div className="m-stack m-pad" style={{ padding: "0 40px", display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 32, alignItems: "end" }}>
             <div style={{ position: "relative", marginTop: -96 }}>
               <span style={{ position: "absolute", left: "50%", top: -14, zIndex: 2, transform: "translateX(-50%) rotate(-3deg)", whiteSpace: "nowrap", height: 28, padding: "0 12px", borderRadius: 6, background: "#abeb68", color: "#0d0d0d", fontSize: 13, fontWeight: 700, display: "inline-flex", alignItems: "center" }}>
                 {candidate.match}% match · {matchTier(candidate.match)}
@@ -281,7 +298,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
 
           {/* 3c. Meta strip */}
           <div style={{ padding: "20px 40px 0", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, fontSize: 14, fontWeight: 400, color: "#6b6b6b" }}>
-            {[MOCK.semester, MOCK.city, `${MOCK.hours} hrs/semana disponibles`, MOCK.languages, `Promedio ${gpa}`].map((item, i) => (
+            {[candidate.semester, MOCK.city, `${MOCK.hours} hrs/semana disponibles`, MOCK.languages, `Promedio ${gpa}`].map((item, i) => (
               <span key={item} style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
                 {i > 0 && <Divider />}
                 {item}
@@ -290,7 +307,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
           </div>
 
           {/* 3d. Stat tiles */}
-          <div style={{ padding: "28px 40px 0", display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 14 }}>
+          <div className="m-2col m-pad" style={{ padding: "28px 40px 0", display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 14 }}>
             <Stat value={String(candidate.match)} suffix="%" caption={`Compatibilidad con ${vacancyTitle}`} bg="#abeb68" fg="#0d0d0d" />
             <Stat value={String(MOCK.skillsMatched)} suffix={`/${MOCK.skillsTotal}`} caption="Skills indispensables que cumple" bg="#103713" fg="#f5f5f0" />
             <Stat value={String(MOCK.hours)} suffix=" h" caption="Disponibles por semana" bg="#0d0d0d" fg="#f5f5f0" />
@@ -298,7 +315,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
           </div>
 
           {/* 4. Resumen */}
-          <div style={{ padding: "36px 40px 0", display: "grid", gridTemplateColumns: "minmax(0, 62fr) minmax(0, 38fr)", gap: 56, alignItems: "start" }}>
+          <div className="m-stack m-pad" style={{ padding: "36px 40px 0", display: "grid", gridTemplateColumns: "minmax(0, 62fr) minmax(0, 38fr)", gap: 56, alignItems: "start" }}>
             {/* Left column */}
             <div style={{ display: "flex", flexDirection: "column", gap: 40 }}>
               <section>
@@ -315,7 +332,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
 
               <section>
                 <h3 style={label}>Proyectos académicos</h3>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 14 }}>
+                <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 14 }}>
                   {MOCK.projects.map((p, i) => (
                     <article key={p.title} style={{ background: "#ffffff", border: "1px solid #e8e8e3", borderRadius: 18, overflow: "hidden", display: "flex", flexDirection: "column" }}>
                       <ProjectGraphic variant={i} />
@@ -323,12 +340,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
                         <p style={{ margin: 0, fontSize: 11, fontWeight: 400, letterSpacing: ".14em", textTransform: "uppercase", color: "#6b6b6b" }}>{p.year}</p>
                         <p style={{ margin: "6px 0 0", fontSize: 18, fontWeight: 800, letterSpacing: "-0.02em" }}>{p.title}</p>
                         <p style={{ margin: "6px 0 0", fontSize: 15, lineHeight: 1.5, color: "#4d4d4d", flex: 1 }}>{p.desc}</p>
-                        <div style={{ marginTop: 16, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                          <span style={{ fontSize: 13, fontWeight: 400, color: "#6b6b6b" }}>{p.stack}</span>
-                          <button type="button" style={{ border: 0, background: "transparent", padding: 0, fontFamily: FONT, fontSize: 14, fontWeight: 600, color: "#0d0d0d", cursor: "pointer", whiteSpace: "nowrap" }}>
-                            Ver →
-                          </button>
-                        </div>
+                        <p style={{ margin: "16px 0 0", fontSize: 13, fontWeight: 400, color: "#6b6b6b" }}>{p.stack}</p>
                       </div>
                     </article>
                   ))}
@@ -361,6 +373,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
                   <button
                     type="button"
                     className="cp-cv-thumb"
+                    onClick={() => setCvOpen(true)}
                     aria-label={`Ver ${cvFile}`}
                     style={{ display: "block", width: "100%", height: 230, overflow: "hidden", borderRadius: 10, background: "#ffffff", color: "#0d0d0d", padding: "18px 20px", border: 0, textAlign: "left", fontFamily: FONT, transform: "rotate(-1.5deg)", boxShadow: "0 10px 24px rgba(0,0,0,0.25)", cursor: "pointer", boxSizing: "border-box" }}
                   >
@@ -387,10 +400,10 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
                   </p>
 
                   <div style={{ marginTop: 18, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                    <button type="button" style={{ height: 46, borderRadius: 14, border: 0, background: "#abeb68", color: "#0d0d0d", fontFamily: FONT, fontSize: 15, fontWeight: 700, cursor: "pointer" }}>
+                    <button type="button" onClick={() => setCvOpen(true)} style={{ height: 46, borderRadius: 14, border: 0, background: "#abeb68", color: "#0d0d0d", fontFamily: FONT, fontSize: 15, fontWeight: 700, cursor: "pointer" }}>
                       Ver CV
                     </button>
-                    <button type="button" style={{ height: 46, borderRadius: 14, border: "1.5px solid rgba(245,245,240,0.4)", background: "transparent", color: "#f5f5f0", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer" }}>
+                    <button type="button" onClick={() => downloadCv(candidate)} style={{ height: 46, borderRadius: 14, border: "1.5px solid rgba(245,245,240,0.4)", background: "transparent", color: "#f5f5f0", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer" }}>
                       Descargar PDF
                     </button>
                   </div>
@@ -417,7 +430,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
                 <h3 style={label}>Universidad</h3>
                 <p style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{candidate.university}</p>
                 <p style={{ margin: "4px 0 0", fontSize: 15, color: "#4d4d4d" }}>
-                  {candidate.career} · {MOCK.semester} · {MOCK.graduation}
+                  {candidate.career} · {candidate.semester} · {MOCK.graduation}
                 </p>
                 <p style={{ margin: "6px 0 0", fontSize: 14, fontWeight: 400, color: "#6b6b6b" }}>Promedio general: {gpa}</p>
               </section>
@@ -433,7 +446,7 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
         </div>
 
         {/* Bottom ribbon — sibling of the scroll area, so it never covers content */}
-        <footer style={{ flex: "none", position: "sticky", bottom: 0, zIndex: 10, background: "#ffffff", borderTop: "1px solid #e8e8e3", padding: "20px 40px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+        <footer className="m-pad m-wrap" style={{ flex: "none", position: "sticky", bottom: 0, zIndex: 10, background: "#ffffff", borderTop: "1px solid #e8e8e3", padding: "20px 40px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
             <span aria-hidden style={{ width: 40, height: 40, flex: "none", borderRadius: 12, background: "#103713", color: "#abeb68", fontSize: 14, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
               {candidate.avatarInitials}
@@ -442,15 +455,23 @@ export default function CandidateProfile({ candidate, vacancyTitle, companyName 
             <span style={{ fontSize: 14, fontWeight: 400, color: "#6b6b6b", whiteSpace: "nowrap" }}>{stageName}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button type="button" className="cp-reject" style={{ height: 48, padding: "0 22px", border: "1px solid #e8e8e3", borderRadius: 15, background: "#ffffff", color: "#6b6b6b", fontFamily: FONT, fontSize: 15, cursor: "pointer" }}>
+            <button type="button" className="cp-reject" onClick={() => closeThen(onReject)} style={{ height: 48, padding: "0 22px", border: "1px solid #e8e8e3", borderRadius: 15, background: "#ffffff", color: "#6b6b6b", fontFamily: FONT, fontSize: 15, cursor: "pointer" }}>
               Rechazar
             </button>
-            <button type="button" style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 15, background: "#0d0d0d", color: "#f5f5f0", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
-              {candidate.stage === "oferta" ? "Confirmar oferta →" : "Hacer oferta →"}
-            </button>
+            {candidate.stage === "oferta" ? (
+              // Same as CandidateModal: once the offer is out, wait for the student's answer
+              <button type="button" disabled style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 15, background: "#e8e8e3", color: "#6b6b6b", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "not-allowed", whiteSpace: "nowrap" }}>
+                Oferta enviada
+              </button>
+            ) : (
+              <button type="button" onClick={() => closeThen(onOffer)} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 15, background: "#0d0d0d", color: "#f5f5f0", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
+                Hacer oferta →
+              </button>
+            )}
           </div>
         </footer>
       </div>
+      {cvOpen && <CvViewer candidate={candidate} onClose={closeCv} />}
     </div>
   );
 }

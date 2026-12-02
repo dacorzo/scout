@@ -39,16 +39,25 @@ a { color: inherit; }
 ::-webkit-scrollbar-thumb { background: rgba(13,13,13,0.15); border-radius: 99px; }
 
 /* ─── Page transitions ──────────────────────────────────────────────────────
+   The white sheet (.page-sheet) never fades: between screens at the same height
+   it stays put, and to/from the Panel it only slides. What fades is the content:
+   whatever is inside the sheet, plus anything beside it (the Panel's green stats).
+   Pages without a .page-sheet fall back to fading the whole page.
+
    Fill mode is "backwards" (never "both"): once an animation ends, no transform
-   is left on the page root — a lingering transform would trap position:fixed
-   drawers, modals and toasts inside the page. */
+   is left behind — a lingering transform would trap position:fixed drawers,
+   modals and toasts inside the page. */
 @keyframes pgIn {
   from { opacity: 0; transform: translateY(28px) }
   to   { opacity: 1; transform: none }
 }
-@keyframes sheetUp {
-  from { opacity: 0; transform: translateY(40px) }
+@keyframes contentIn {
+  from { opacity: 0; transform: translateY(12px) }
   to   { opacity: 1; transform: none }
+}
+@keyframes fadeIn {
+  from { opacity: 0 }
+  to   { opacity: 1 }
 }
 /* Panel → other screen: the sheet rises from where the Panel's sheet sat */
 @keyframes sheetFromPanel {
@@ -60,21 +69,25 @@ a { color: inherit; }
   from { transform: translateY(calc(var(--panel-sheet-offset) * -1)) }
   to   { transform: none }
 }
-@keyframes statsIn {
-  from { opacity: 0 }
-  to   { opacity: 1 }
-}
 
-:root { --panel-sheet-offset: 274px; } /* Panel sheet top minus other screens' sheet top */
+:root { --panel-sheet-offset: 274px; } /* Panel sheet top minus other screens' sheet top. Fallback: the recruiter layout measures the real distance on each navigation */
 
 [data-page-root] { flex: 1; display: flex; flex-direction: column; }
-[data-page-root][data-enter="default"]    { animation: pgIn .5s cubic-bezier(.16,1,.3,1) backwards; }
-[data-page-root][data-enter="from-panel"] { animation: sheetFromPanel .55s cubic-bezier(.16,1,.3,1) backwards; }
-[data-page-root][data-enter="to-panel"]   { animation: statsIn .45s ease backwards; }
-[data-page-root][data-enter="to-panel"] .panel-sheet { animation: sheetToPanel .55s cubic-bezier(.16,1,.3,1) backwards; }
-[data-page-root][data-enter="default"] .panel-sheet  { animation: sheetUp .6s cubic-bezier(.16,1,.3,1) .05s backwards; }
 
-[data-page-root].leaving {
+/* Entering — the sheet itself */
+[data-page-root][data-enter="from-panel"] .page-sheet { animation: sheetFromPanel .55s cubic-bezier(.16,1,.3,1) backwards; }
+[data-page-root][data-enter="to-panel"]   .page-sheet { animation: sheetToPanel .55s cubic-bezier(.16,1,.3,1) backwards; }
+/* Entering — the content inside and beside the sheet. :where() keeps these at zero
+   specificity so modals rendered inside the sheet keep their own animations. */
+:where([data-page-root] .page-sheet) > * { animation: contentIn .45s cubic-bezier(.16,1,.3,1) .12s backwards; }
+:where([data-page-root] :has(> .page-sheet)) > :where(:not(.page-sheet)) { animation: fadeIn .45s ease backwards; }
+/* Entering — pages without a sheet */
+[data-page-root][data-enter="default"]:not(:has(.page-sheet)) { animation: pgIn .5s cubic-bezier(.16,1,.3,1) backwards; }
+
+/* Leaving — fade the content, keep the sheet solid */
+[data-page-root].leaving .page-sheet > *,
+[data-page-root].leaving :has(> .page-sheet) > :not(.page-sheet),
+[data-page-root].leaving:not(:has(.page-sheet)) {
   animation: none !important;
   opacity: 0;
   transform: translateY(14px);
@@ -82,8 +95,54 @@ a { color: inherit; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-page-root], [data-page-root] .panel-sheet { animation: none !important; }
-  [data-page-root].leaving { transition: none; }
+  [data-page-root], [data-page-root] .page-sheet { animation: none !important; }
+  :where([data-page-root] .page-sheet) > *, :where([data-page-root] :has(> .page-sheet)) > :where(:not(.page-sheet)) { animation: none; }
+  [data-page-root].leaving, [data-page-root].leaving .page-sheet > *, [data-page-root].leaving :has(> .page-sheet) > :not(.page-sheet) { transition: none; }
+}
+
+/* ─── Phone layout (≤ 760px) ───────────────────────────────────────────────
+   Screens are styled inline, so these classes override the desktop grids:
+   m-stack → one column · m-2col → two columns · m-pad → 16px side gutters
+   m-kanban → fixed-width columns that scroll sideways · m-wrap → let rows wrap */
+@media (max-width: 760px) {
+  .m-stack { grid-template-columns: minmax(0, 1fr) !important; }
+  .m-2col { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; row-gap: 20px !important; }
+  .m-2col > * { border-left: 0 !important; padding-left: 0 !important; }
+  .m-pad { padding-left: 16px !important; padding-right: 16px !important; }
+  .m-wrap { flex-wrap: wrap !important; }
+  .m-kanban { grid-template-columns: repeat(var(--kanban-cols, 5), 240px) !important; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; }
+  .m-kanban > * { scroll-snap-align: start; }
+
+  /* Header: logo + actions on top, nav pills scroll underneath */
+  .rc-header { grid-template-columns: minmax(0, 1fr) auto !important; padding: 16px 16px 12px !important; row-gap: 14px !important; }
+  .rc-nav { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .rc-nav::-webkit-scrollbar { display: none; }
+  .rc-sub { display: none !important; }
+
+  /* Panel stats: big number on its own row, then the three small ones */
+  .db-stats { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; row-gap: 24px !important; }
+  .db-stats > :first-child { grid-column: 1 / -1; padding-right: 0 !important; }
+  .db-stats > :not(:first-child) { padding: 0 12px !important; }
+  .db-stats > :nth-child(2) { border-left: 0 !important; padding-left: 0 !important; }
+
+}
+
+/* ─── Header nav pills ─────────────────────────────────────────────────────── */
+.nav-pill { transition: background .15s, color .15s; }
+.nav-pill:not([aria-current]):hover { background: rgba(245,245,240,0.08) !important; color: #f5f5f0 !important; }
+.nav-pill:focus-visible { outline: 2px solid #abeb68; outline-offset: 2px; }
+
+/* ─── Profile menu (recruiter header) ──────────────────────────────────────── */
+@keyframes profileMenuIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.97) }
+  to   { opacity: 1; transform: none }
+}
+.profile-menu { animation: profileMenuIn .2s cubic-bezier(.16,1,.3,1) backwards; transform-origin: top right; }
+.profile-avatar:focus-visible { outline: 2px solid #abeb68; outline-offset: 2px; }
+.profile-item:hover, .profile-item:focus-visible { background: #f5f5f0; outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-menu { animation: none; }
 }
 
 /* ─── Custom checkbox (login / signup) ─────────────────────────────────────── */

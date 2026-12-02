@@ -9,7 +9,7 @@ import { PIPELINE_DRAG_CSS, dropZoneStyle, usePipelineDrag } from "@/components/
 import { checkMove, dropState, type MoveKind } from "@/lib/pipeline-rules";
 import { vacancyEditsKey, vacancyToForm, type FormState } from "@/lib/vacancy-form";
 import { matchTier } from "@/lib/candidate-stages";
-import { notFound, useRouter } from "next/navigation";
+import { notFound, useRouter, useSearchParams } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
 import Link from "next/link";
 import CandidateModal from "./CandidateModal";
@@ -79,11 +79,6 @@ function BookmarkGlyph({ color }: { color: string }) {
   );
 }
 
-const MATCH_DOT: Record<string, string> = {
-  alta:   "#3f7a1c",
-  media:  "#f0a500",
-  baja:   "#a3a39d",
-};
 const MATCH_TIER = (n: number) =>
   n >= 85 ? { label: "Alta", dot: "#3f7a1c" }
   : n >= 70 ? { label: "Media", dot: "#f0a500" }
@@ -265,20 +260,37 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
     const initialList: ListFilter = isListFilter(l) ? l : "todos";
     setMatchFilter(initialMatch);
     setListFilter(initialList);
+  }, [storageKey, id]);
 
-    const linked = params.get("candidate");
-    const c = linked ? MOCK_CANDIDATES.find((x) => x.id === linked) : undefined;
-    if (!c) return;
-    const withStage: Candidate = { ...c, stage: saved[c.id] ?? c.stage };
-    if (DOC_REVIEW_STAGES.includes(withStage.stage)) setReviewCandidate(withStage);
-    else if (PROFILE_STAGES.includes(withStage.stage)) setProfileCandidate(withStage);
-    else setSelectedCandidate(withStage);
-    // Drop the param (keeping any filters) so a refresh doesn't reopen it
-    const q = new URLSearchParams();
-    if (initialMatch !== "todas") q.set("match", initialMatch);
-    if (initialList !== "todos") q.set("lista", initialList);
+  // Open the candidate linked from elsewhere (Panel, notifications): ?candidate=cd1.
+  // Keyed on the param, not on mount, so a notification still opens it when we're
+  // already on this vacancy. The stage picks the screen: DocReview, Profile or Modal.
+  const linked = useSearchParams().get("candidate");
+  useEffect(() => {
+    if (!linked) return;
+    const c = MOCK_CANDIDATES.find((x) => x.id === linked);
+    if (c) {
+      let saved: Stages = {};
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) saved = JSON.parse(raw) as Stages;
+      } catch {
+        // ignore unavailable / corrupt storage
+      }
+      const withStage: Candidate = { ...c, stage: saved[c.id] ?? c.stage };
+      setSelectedCandidate(null);
+      setReviewCandidate(null);
+      setProfileCandidate(null);
+      if (DOC_REVIEW_STAGES.includes(withStage.stage)) setReviewCandidate(withStage);
+      else if (PROFILE_STAGES.includes(withStage.stage)) setProfileCandidate(withStage);
+      else setSelectedCandidate(withStage);
+    }
+    // Drop the param (keeping any filters) so a refresh or "back" doesn't reopen it.
+    // Unknown ids fall through to here too: no modal, just a clean URL.
+    const q = new URLSearchParams(window.location.search);
+    q.delete("candidate");
     router.replace(`/recruiter/vacancies/${id}${q.toString() ? `?${q}` : ""}`, { scroll: false });
-  }, [storageKey, id, router]);
+  }, [linked, storageKey, id, router]);
 
   // Mirror the filters into the URL (?match=media&lista=guardados) so "back" restores them.
   // Skips the first run: the mount effect above reads the URL before we start writing it.
@@ -395,7 +407,7 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
   ];
 
   return (
-    <div style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", padding: "32px 40px 64px", boxSizing: "border-box" as const }}>
+    <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", padding: "32px 40px 64px", boxSizing: "border-box" as const }}>
 
       {/* Back button */}
       <Link
@@ -429,7 +441,7 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
       </div>
 
       {/* Metrics strip */}
-      <dl style={{ margin: "28px 0 0", display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>
+      <dl className="m-2col" style={{ margin: "28px 0 0", display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>
         {metrics.map((m, i) => (
           <div key={m.label} style={{ padding: "4px 24px", borderLeft: i === 0 ? "none" : "1px solid #e8e8e3", display: "flex", flexDirection: "column-reverse", gap: 8 }}>
             <dd style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" as const }}>
@@ -510,7 +522,7 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
               </div>
             </div>
           </div>
-          <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 12 }}>
+          <div className="m-stack" style={{ marginTop: 16, display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 12 }}>
             {suggested.map((c) => <SuggestedCard key={c.id} c={c} onOpen={() => openCandidate(c)} onInvite={() => startInvite(c)} canInvite={canInvite} />)}
           </div>
         </section>
@@ -518,7 +530,7 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
 
       {/* Kanban — 5 columns */}
       <style>{PIPELINE_DRAG_CSS}</style>
-      <div ref={drag.gridRef} style={{ display: "grid", gridTemplateColumns: `repeat(${STAGES.length}, minmax(0, 1fr))`, gap: 16, alignItems: "stretch" }}>
+      <div className="m-kanban" ref={drag.gridRef} style={{ display: "grid", gridTemplateColumns: `repeat(${STAGES.length}, minmax(0, 1fr))`, gap: 16, alignItems: "stretch" }}>
         {STAGES.map((stage, colIdx) => {
           const cards = byStage[stage.key] ?? [];
           return (
@@ -627,6 +639,11 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
                 }
               : undefined
           }
+          onReject={() => {
+            const c = selectedCandidate;
+            setSelectedCandidate(null);
+            setRejecting({ id: c.id, name: c.name });
+          }}
         />
       )}
       {reviewCandidate && (
@@ -674,6 +691,17 @@ export default function VacancyDetailPage({ params }: { params: Promise<{ id: st
           onClose={() => setProfileCandidate(null)}
           saved={isSaved(profileCandidate.id)}
           onToggleSave={() => toggleSave(profileCandidate.id)}
+          onReject={() => setRejecting({ id: profileCandidate.id, name: profileCandidate.name })}
+          onOffer={() => {
+            const c = profileCandidate;
+            const from = c.stage as PipelineStage;
+            const check = checkMove(from, "oferta", c.name);
+            if (!check.ok) {
+              if (check.reason !== "same") setBlocked({ title: check.title, detail: check.detail, at: Date.now() });
+              return;
+            }
+            setPendingMove({ id: c.id, name: c.name, from, to: "oferta", kind: check.kind });
+          }}
         />
       )}
     </div>

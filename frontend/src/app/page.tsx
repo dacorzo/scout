@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { ScoutMark } from "@/components/scout-mark";
 
 const FONT = '"Syne", system-ui, sans-serif';
 const AFTER_LOGIN = "/recruiter/dashboard";
@@ -14,20 +15,6 @@ function Field({ label, id, type = "text", placeholder = "", autoComplete, minLe
       </label>
       <input id={id} name={id} type={type} placeholder={placeholder} autoComplete={autoComplete} minLength={minLength} required className="lg-in" />
     </div>
-  );
-}
-
-function ScoutMark() {
-  return (
-    <svg width="30" height="26" viewBox="370 445 1190 1035" aria-hidden="true">
-      <g fill="#abeb68">
-        <path d="M596 596V523Q596 449 670 449H744Q818 449 818 523V596Z" />
-        <path d="M1113 596V523Q1113 449 1187 449H1260Q1334 449 1334 523V596Z" />
-        <rect x="891" y="670" width="148" height="370" />
-        <path d="M818 670V1404Q818 1476 744 1476H449Q375 1476 375 1404V1270Q375 1155 440 1048Q490 965 497 873L515 735Q525 670 590 670Z" />
-        <path d="M1113 670V1404Q1113 1476 1187 1476H1482Q1556 1476 1556 1404V1270Q1556 1155 1491 1048Q1441 965 1434 873L1416 735Q1406 670 1341 670Z" />
-      </g>
-    </svg>
   );
 }
 
@@ -61,15 +48,12 @@ const primaryBtn = (enabled: boolean) => ({
 
 export default function AccessPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "signup">("login");
-  const [terms, setTerms] = useState(false);
   const [heroMissing, setHeroMissing] = useState(false);
   const [resetSent, setResetSent] = useState(false);
 
   // Mock auth until Supabase Auth is connected: valid form → straight to the Panel
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (mode === "signup" && !terms) return;
     router.push(AFTER_LOGIN);
   };
 
@@ -141,16 +125,15 @@ export default function AccessPage() {
                 type="button"
                 role="tab"
                 className="lg-tab"
-                aria-selected={mode === id}
-                onClick={() => setMode(id)}
-                style={{ height: 44, padding: 0, border: "none", borderBottom: `2px solid ${mode === id ? "#abeb68" : "transparent"}`, marginBottom: -1, boxSizing: "border-box", background: "transparent", color: mode === id ? "#f5f5f0" : "rgba(245,245,240,0.5)", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer", transition: "color .15s, border-color .15s" }}
+                aria-selected={id === "login"}
+                onClick={() => id === "signup" && router.push("/signup")}
+                style={{ height: 44, padding: 0, border: "none", borderBottom: `2px solid ${id === "login" ? "#abeb68" : "transparent"}`, marginBottom: -1, boxSizing: "border-box", background: "transparent", color: id === "login" ? "#f5f5f0" : "rgba(245,245,240,0.5)", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer", transition: "color .15s, border-color .15s" }}
               >
                 {id === "login" ? "Iniciar sesión" : "Crear cuenta"}
               </button>
             ))}
           </div>
 
-          {mode === "login" ? (
             <form key="login" className="lg-rise" onSubmit={submit} style={{ margin: 0, display: "flex", flexDirection: "column", gap: 16 }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: "-0.04em", color: "#f5f5f0" }}>Bienvenido de vuelta</h2>
@@ -175,38 +158,6 @@ export default function AccessPage() {
                 Iniciar sesión
               </button>
             </form>
-          ) : (
-            <form key="signup" className="lg-rise" onSubmit={submit} style={{ margin: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: "-0.04em", color: "#f5f5f0" }}>Crea la cuenta de tu empresa</h2>
-                <p style={{ margin: "6px 0 0", fontSize: 14, fontWeight: 400, color: "rgba(245,245,240,0.65)" }}>Verificamos cada empresa antes de publicar.</p>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
-                <Field label="Tu nombre" id="s-name" autoComplete="name" />
-                <Field label="Puesto" id="s-role" placeholder="Ej. Talent Lead" autoComplete="organization-title" />
-              </div>
-              <Field label="Empresa" id="s-co" autoComplete="organization" />
-              <Field label="Correo corporativo" id="s-email" type="email" placeholder="nombre@empresa.com" autoComplete="email" />
-              <Field label="Contraseña" id="s-pw" type="password" placeholder="Mínimo 8 caracteres" autoComplete="new-password" minLength={8} />
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 13, lineHeight: "19px", color: "rgba(245,245,240,0.8)", cursor: "pointer" }}>
-                <input type="checkbox" className="scout-chk" checked={terms} onChange={() => setTerms((t) => !t)} />
-                <span>
-                  Acepto los{" "}
-                  <a href="#" className="lg-link">
-                    Términos para empresas
-                  </a>{" "}
-                  y el{" "}
-                  <a href="#" className="lg-link">
-                    Aviso de privacidad
-                  </a>
-                  .
-                </span>
-              </label>
-              <button type="submit" className="lg-primary" disabled={!terms} style={primaryBtn(terms)}>
-                Crear cuenta
-              </button>
-            </form>
-          )}
 
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ flex: 1, height: 1, background: "rgba(245,245,240,0.15)" }} />
