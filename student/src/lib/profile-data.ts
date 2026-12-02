@@ -1,0 +1,179 @@
+/**
+ * The student's own profile (Perfil). Mock until Supabase is connected (tabla `estudiante`
+ * + experiencia, habilidades, documentos). Counts like applications and saved vacancies
+ * come from the student store, not from here.
+ */
+
+export type SkillLevel = 1 | 2 | 3; // Básico / Intermedio / Avanzado
+export const LEVELS = ["Básico", "Intermedio", "Avanzado"] as const;
+
+export type Profile = {
+  name: string;
+  initials: string;
+  university: string;
+  major: string;
+  semester: string;
+  bio: string; // one line, under the name
+  bioLong: string; // "Sobre mí"
+  intereses: string[];
+  preferences: { tipoPuesto: string; modalidad: string; ciudad: string; disponible: string };
+  experience: { id: string; current: boolean; period: string; company: string; role: string; desc: string }[];
+  skills: { tecnicas: { name: string; level: SkillLevel }[]; blandas: { name: string; level: SkillLevel }[] };
+  documents: ProfileDoc[];
+};
+
+/**
+ * A file (CV, carta…) or a link (portafolio, LinkedIn). Files picked on the phone have a `uri`;
+ * the demo's files are bundled PDFs (`asset`). Links have a `url`.
+ */
+export type ProfileDoc = { id: string; name: string; tag: string; type: "cv" | "doc" | "link"; isDefault?: boolean; uri?: string; asset?: number; url?: string };
+
+export const EMPTY_PROFILE: Profile = {
+  name: "",
+  initials: "",
+  university: "",
+  major: "",
+  semester: "",
+  bio: "",
+  bioLong: "",
+  intereses: [],
+  preferences: { tipoPuesto: "", modalidad: "", ciudad: "", disponible: "" },
+  experience: [],
+  skills: { tecnicas: [], blandas: [] },
+  documents: [],
+};
+
+export const initialsOf = (name: string) => {
+  const w = name.trim().split(/\s+/).filter(Boolean);
+  return ((w[0]?.[0] ?? "") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase();
+};
+
+export const DEMO_PROFILE: Profile = {
+  name: "Ana García",
+  initials: "AG",
+  university: "ITAM",
+  major: "Ciencia de Datos",
+  semester: "7.° semestre",
+  bio: "Me gustan los datos que cuentan historias. Busco prácticas en finanzas sostenibles.",
+  bioLong:
+    "Estudio Ciencia de Datos en el ITAM y me encanta encontrar historias en los datos. He trabajado limpiando y analizando bases para investigación y construyendo dashboards para clientes de retail.\n\nMe interesa especialmente cómo las finanzas pueden acelerar la transición energética. Busco unas prácticas donde pueda aprender de un equipo exigente y aportar desde el primer día.",
+  intereses: ["Finanzas", "Sostenibilidad", "Datos y analítica"],
+  preferences: { tipoPuesto: "Prácticas", modalidad: "Híbrido", ciudad: "Ciudad de México", disponible: "20–30 h/sem" },
+  experience: [
+    { id: "e1", current: true, period: "2024—hoy", company: "ITAM Centro de Investigación", role: "Asistente de investigación · desde Ago 2024", desc: "Limpio y analizo datos para un estudio sobre empleo juvenil." },
+    { id: "e2", current: false, period: "2025", company: "Nopal Analytics", role: "Analista de datos · Ene–Jun 2025", desc: "Construí dashboards de ventas para clientes de retail." },
+  ],
+  skills: {
+    tecnicas: [
+      { name: "Python", level: 3 },
+      { name: "Excel", level: 3 },
+      { name: "SQL", level: 2 },
+      { name: "Tableau", level: 1 },
+    ],
+    blandas: [
+      { name: "Comunicación", level: 3 },
+      { name: "Trabajo en equipo", level: 3 },
+      { name: "Liderazgo", level: 2 },
+    ],
+  },
+  documents: [
+    { id: "d1", name: "CV_Ana_Garcia.pdf", tag: "CV · predeterminado", type: "cv", isDefault: true, asset: require("@/assets/docs/cv-ana-garcia.pdf") },
+    { id: "d2", name: "Carta_recomendacion.pdf", tag: "Carta de recomendación", type: "doc", asset: require("@/assets/docs/carta-recomendacion.pdf") },
+    { id: "d3", name: "linkedin.com/in/anagarcia", tag: "Portafolio", type: "link", url: "https://linkedin.com/in/anagarcia" },
+  ],
+};
+
+/* ── Profile completion ─────────────────────────────────────────── */
+
+/**
+ * What makes a profile complete, and how much each part is worth (adds up to 100).
+ * Ana's demo profile has everything except the photo and the cover → 74%.
+ * `hint` reads after "Agrega …".
+ */
+const CHECKS: { hint: string; weight: number; done: (p: Profile, photo: string | null, cover: string | null) => boolean }[] = [
+  { hint: "tu foto", weight: 16, done: (_, photo) => !!photo },
+  { hint: "tu portada", weight: 10, done: (_, __, cover) => !!cover },
+  { hint: "tu «Sobre mí»", weight: 10, done: (p) => p.bioLong.trim().length >= 100 },
+  { hint: "al menos 3 habilidades", weight: 10, done: (p) => p.skills.tecnicas.length + p.skills.blandas.length >= 3 },
+  { hint: "tu universidad y carrera", weight: 8, done: (p) => !!p.university.trim() && !!p.major.trim() },
+  { hint: "una bio", weight: 8, done: (p) => !!p.bio.trim() },
+  { hint: "tu experiencia", weight: 8, done: (p) => p.experience.length > 0 },
+  { hint: "tu CV", weight: 8, done: (p) => p.documents.some((d) => d.type === "cv") },
+  { hint: "tu nombre", weight: 6, done: (p) => !!p.name.trim() },
+  { hint: "tus intereses", weight: 6, done: (p) => p.intereses.length > 0 },
+  { hint: "tu modalidad y ciudad", weight: 6, done: (p) => !!p.preferences.modalidad && !!p.preferences.ciudad.trim() },
+  { hint: "tu semestre", weight: 4, done: (p) => !!p.semester },
+];
+
+export function profileCompletion(p: Profile, photo: string | null, cover: string | null) {
+  const missing = CHECKS.filter((c) => !c.done(p, photo, cover)); // already sorted by weight
+  const pct = 100 - missing.reduce((n, c) => n + c.weight, 0);
+  // "Agrega tu foto y tu portada para llegar al 100%." — or the two biggest gaps and where they get you
+  const next = missing.slice(0, 2);
+  const hint = !missing.length
+    ? "Tu perfil está completo."
+    : `Agrega ${next.map((c) => c.hint).join(" y ")} para ${missing.length <= 2 ? "llegar al 100%" : `subir a ${pct + next.reduce((n, c) => n + c.weight, 0)}%`}.`;
+  return { pct, hint, missing: missing.map((c) => c.hint) };
+}
+
+/* ── From registration ──────────────────────────────────────────── */
+
+export const JOB_TYPE_LABELS: Record<string, string> = {
+  practicas_profesionales: "Prácticas",
+  medio_tiempo: "Medio tiempo",
+  tiempo_completo: "Tiempo completo",
+  proyecto: "Proyecto",
+};
+const MODE_LABELS: Record<string, string> = { hibrido: "Híbrido", remoto: "Remoto", presencial: "Presencial" };
+
+type Draft = {
+  name: string;
+  city: string;
+  university: string;
+  major: string;
+  semester: string;
+  areas: string[];
+  jobTypes: string[];
+  workModes: string[];
+  hours: string;
+  cities: string[];
+  tech: string[];
+  soft: string[];
+  cvs: { name: string; uri: string }[];
+  defaultCv: string;
+  letters: { name: string; uri: string }[];
+  portfolio: string;
+  activities: { title: string; organization: string; description: string }[];
+};
+
+/** The 4 registration steps → the profile Perfil shows (skills start at Intermedio). */
+export function profileFromDraft(d: Draft): Profile {
+  const cvs = [...d.cvs].sort((a, b) => Number(b.name === d.defaultCv) - Number(a.name === d.defaultCv));
+  const portfolio = d.portfolio.trim();
+  return {
+    name: d.name.trim(),
+    initials: initialsOf(d.name),
+    university: d.university,
+    major: d.major,
+    semester: d.semester ? `${d.semester.replace("º", "°")} semestre` : "",
+    bio: "",
+    bioLong: "",
+    intereses: d.areas,
+    preferences: {
+      tipoPuesto: d.jobTypes.map((t) => JOB_TYPE_LABELS[t] ?? t).join(" · "),
+      modalidad: d.workModes.map((m) => MODE_LABELS[m] ?? m).join(" · "),
+      ciudad: (d.cities.length ? d.cities : d.city ? [d.city] : []).join(", "),
+      disponible: d.hours ? `${d.hours} h/sem` : "",
+    },
+    experience: d.activities.map((a, i) => ({ id: `e${i}`, current: false, period: "", company: a.organization, role: a.title, desc: a.description })),
+    skills: {
+      tecnicas: d.tech.map((name) => ({ name, level: 2 as SkillLevel })),
+      blandas: d.soft.map((name) => ({ name, level: 2 as SkillLevel })),
+    },
+    documents: [
+      ...cvs.map((f, i): ProfileDoc => ({ id: `cv${i}`, name: f.name, tag: i === 0 ? "CV · predeterminado" : "CV", type: "cv", isDefault: i === 0, uri: f.uri })),
+      ...d.letters.map((f, i): ProfileDoc => ({ id: `l${i}`, name: f.name, tag: "Carta de recomendación", type: "doc", uri: f.uri })),
+      ...(portfolio ? [{ id: "link", name: portfolio.replace(/^https?:\/\//, ""), tag: "Portafolio", type: "link" as const, url: /^https?:/.test(portfolio) ? portfolio : `https://${portfolio}` }] : []),
+    ],
+  };
+}
