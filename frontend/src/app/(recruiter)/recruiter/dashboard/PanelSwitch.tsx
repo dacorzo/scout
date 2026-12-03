@@ -13,6 +13,8 @@ const VERIFICATION: Record<string, { dot: string; text: string }> = {
   email: { dot: "#f0a500", text: "Confirma tu correo para verificar tu empresa" },
   personal: { dot: "#f0a500", text: "Empresa en revisión · te registraste con un correo personal (1–2 días hábiles)" },
   domain: { dot: "#f0a500", text: "Empresa en revisión · tu correo no coincide con tu sitio web (1–2 días hábiles)" },
+  verified: { dot: "#3f7a1c", text: "Empresa verificada" },
+  rejected: { dot: "#c0392b", text: "No pudimos verificar tu empresa · escríbenos para revisarlo" },
 };
 
 /** Demo account → the TechWave Panel; new account → NewPanel; unknown yet → blank sheet. */
@@ -25,7 +27,7 @@ export default function PanelSwitch({ demo }: { demo: ReactNode }) {
 
 function NewPanel({ account, vacancies }: { account: NewAccount; vacancies: Vacancy[] }) {
   const firstName = account.name.split(" ")[0] || "de nuevo";
-  const v = VERIFICATION[account.verification === "email" ? "email" : account.reason ?? "domain"];
+  const v = VERIFICATION[account.verification === "verified" || account.verification === "rejected" || account.verification === "email" ? account.verification : account.reason ?? "domain"];
   const empty = vacancies.length === 0;
 
   return (

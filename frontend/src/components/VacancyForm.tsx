@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MOCK_COMPANY, MOCK_VACANCIES } from "@/lib/mock-data";
 import { addSessionVacancy, getSession, useSession } from "@/lib/session";
+import { isLive, publishVacancy } from "@/lib/live";
 import { goBack, previousPath } from "@/lib/nav-history";
 import { loadCompanyProfile } from "@/lib/company-profile";
 import { BLANK_FORM, clearDraft, loadDraft, saveDraft, vacancyEditsKey, type Contract, type FormState, type Mod, type QType, type Question, type Step } from "@/lib/vacancy-form";
@@ -384,7 +385,8 @@ function useCompanyCard() {
   const session = useSession();
   if (session?.mode === "new") {
     const a = session.account;
-    return { name: a.company || "Tu empresa", description: a.about, industry: a.industry, size: a.size, verified: false, status: a.verification === "email" ? "Verificación pendiente" : "En revisión" };
+    const verified = a.verification === "verified";
+    return { name: a.company || "Tu empresa", description: a.about, industry: a.industry, size: a.size, verified, status: verified ? "Empresa verificada" : a.verification === "email" ? "Verificación pendiente" : "En revisión" };
   }
   return { name: MOCK_COMPANY.name, description: MOCK_COMPANY.description, industry: MOCK_COMPANY.industry, size: MOCK_COMPANY.size, verified: true, status: "Empresa verificada" };
 }
@@ -677,7 +679,21 @@ export default function VacancyForm(props: VacancyFormProps) {
     setF((p) => ({ ...p, ...fn(p) }));
     setDraftSaved(false);
   };
-  const publish = () => {
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const publish = async () => {
+    // Real account: the vacancy goes to the backend (all 5 steps) and is published there
+    if (mode === "create" && isLive()) {
+      setPublishing(true);
+      setPublishError(null);
+      const res = await publishVacancy(f);
+      if (!res.ok) {
+        setPublishing(false);
+        setPublishError(res.message);
+        return;
+      }
+      if (isDraft && vacancyId) clearDraft(vacancyId);
+    }
     try {
       sessionStorage.setItem(
         "scout.published",
@@ -688,7 +704,7 @@ export default function VacancyForm(props: VacancyFormProps) {
     }
     if (isDraft && vacancyId) clearDraft(vacancyId);
     // New account: the vacancy joins Mis vacantes and the Panel, and its detail page shows this form
-    if (mode === "create" && getSession().mode === "new") {
+    if (mode === "create" && getSession().mode === "new" && !isLive()) {
       const id = addSessionVacancy({ title: f.title.trim(), area: f.area.trim(), closingDate: f.deadline || undefined });
       try {
         localStorage.setItem(vacancyEditsKey(id), JSON.stringify({ ...f, step: 1 }));
@@ -1232,6 +1248,11 @@ export default function VacancyForm(props: VacancyFormProps) {
               {draftSaved ? "Borrador guardado ✓" : "Guardar borrador"}
             </button>
           )}
+          {publishError && (
+            <p role="alert" style={{ margin: "0 0 12px", padding: "10px 12px", borderRadius: 10, background: "#fff4e5", fontSize: 13, lineHeight: 1.45, color: "#8a5a00", textAlign: "right" }}>
+              {publishError}
+            </p>
+          )}
           <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
             {isEdit && f.step < 5 && (
               <button type="button" className="pv-link-btn" onClick={advance} style={{ border: 0, background: "transparent", padding: "0 6px", fontFamily: "inherit", fontSize: 14, color: "#0d0d0d", cursor: "pointer" }}>
@@ -1247,8 +1268,8 @@ export default function VacancyForm(props: VacancyFormProps) {
                 Siguiente →
               </button>
             ) : (
-              <button type="button" onClick={publish} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 24, background: "#0d0d0d", color: "#abeb68", fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
-                Publicar vacante
+              <button type="button" onClick={publish} disabled={publishing} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 24, background: "#0d0d0d", color: "#abeb68", fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: publishing ? "default" : "pointer" }}>
+                {publishing ? "Publicando…" : "Publicar vacante"}
               </button>
             )}
           </div>

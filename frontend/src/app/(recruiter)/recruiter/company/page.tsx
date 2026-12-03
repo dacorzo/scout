@@ -130,7 +130,9 @@ export default function CompanyPage() {
   const company = { name: session?.mode === "new" ? session.account.company || "Tu empresa" : MOCK_COMPANY.name };
   const badge =
     session?.mode === "new"
-      ? session.account.verification === "email"
+      ? session.account.verification === "verified"
+        ? { text: "✓ Empresa verificada", color: "#3f7a1c" }
+        : session.account.verification === "email"
         ? { text: "Verificación pendiente · confirma tu correo", color: "#b07a00" }
         : { text: "En revisión · 1–2 días hábiles", color: "#b07a00" }
       : { text: "✓ Empresa verificada", color: "#3f7a1c" };

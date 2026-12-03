@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ScoutMark } from "@/components/scout-mark";
+import { errorMessage, supabase } from "@/lib/api";
+import { loadLiveSession } from "@/lib/live";
 import { endSession } from "@/lib/session";
 
 const FONT = '"Syne", system-ui, sans-serif';
@@ -51,11 +53,61 @@ export default function AccessPage() {
   const router = useRouter();
   const [heroMissing, setHeroMissing] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // Mock auth until Supabase Auth is connected: valid form → straight to the Panel
-  // Logging in always opens the demo account (TechWave); /signup opens a new, empty one
-  const submit = (e: FormEvent) => {
+  // A confirmation link that landed here instead of /signup: finish it there
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("code")) return;
+    supabase()
+      .auth.getSession()
+      .then(({ data }) => data.session && router.replace("/signup"));
+  }, [router]);
+
+  // Real sign-in with Supabase, then the backend says where to go:
+  // registration not finished → /signup (it resumes at "Tu empresa"); otherwise → the Panel
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const email = String(form.get("l-email") ?? "").trim();
+    const password = String(form.get("l-pw") ?? "");
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: authError } = await supabase().auth.signInWithPassword({ email, password });
+      if (authError) {
+        const msg = authError.message.toLowerCase();
+        setError(
+          msg.includes("not confirmed")
+            ? "Confirma tu correo antes de entrar: abre el enlace que te enviamos."
+            : msg.includes("invalid")
+              ? "Correo o contraseña incorrectos."
+              : "No pudimos iniciar sesión. Inténtalo de nuevo.",
+        );
+        return;
+      }
+      const result = await loadLiveSession();
+      router.push(result === "incomplete" ? "/signup" : AFTER_LOGIN);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Google / Microsoft through Supabase; they only work once enabled in the Supabase dashboard
+  const sso = async (provider: "google" | "azure") => {
+    setError(null);
+    const { error: authError } = await supabase().auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}/signup`, scopes: provider === "azure" ? "email" : undefined },
+    });
+    if (authError) setError(`${provider === "google" ? "Google" : "Microsoft"} todavía no está disponible. Entra con tu correo.`);
+  };
+
+  // The TechWave example account, for showing Scout without signing in
+  const openDemo = async () => {
+    await supabase().auth.signOut().catch(() => null);
     endSession();
     router.push(AFTER_LOGIN);
   };
@@ -157,8 +209,13 @@ export default function AccessPage() {
                   Si tu correo está registrado, te enviaremos un enlace para restablecer tu contraseña.
                 </p>
               )}
-              <button type="submit" className="lg-primary" style={primaryBtn(true)}>
-                Iniciar sesión
+              {error && (
+                <p role="alert" style={{ margin: "-4px 0 0", padding: "10px 12px", borderRadius: 10, background: "rgba(255,155,133,0.12)", fontSize: 13, lineHeight: 1.45, color: "#ffb4a3" }}>
+                  {error}
+                </p>
+              )}
+              <button type="submit" className="lg-primary" disabled={busy} style={primaryBtn(!busy)}>
+                {busy ? "Entrando…" : "Iniciar sesión"}
               </button>
             </form>
 
@@ -173,16 +230,21 @@ export default function AccessPage() {
                 key={p}
                 type="button"
                 className="lg-sso"
-                onClick={() => {
-                  endSession();
-                  router.push(AFTER_LOGIN);
-                }}
+                onClick={() => sso(p === "Google" ? "google" : "azure")}
                 style={{ height: 48, border: "1.5px solid rgba(245,245,240,0.4)", borderRadius: 12, background: "transparent", color: "#f5f5f0", fontFamily: FONT, fontSize: 15, fontWeight: 600, cursor: "pointer", transition: "background .15s" }}
               >
                 {p}
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="lg-link"
+            onClick={openDemo}
+            style={{ alignSelf: "center", border: 0, background: "transparent", padding: 0, fontFamily: FONT, fontSize: 13, fontWeight: 400, cursor: "pointer" }}
+          >
+            Ver la cuenta de ejemplo
+          </button>
         </div>
       </section>
     </div>

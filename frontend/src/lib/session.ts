@@ -10,7 +10,8 @@ import type { Vacancy } from "@/lib/mock-data";
  * so a new account never sees TechWave's vacancies, candidates or metrics.
  */
 
-export type Verification = "email" | "manual";
+/** email: waits for the email link · manual: in review · verified / rejected: decided (live accounts) */
+export type Verification = "email" | "manual" | "verified" | "rejected";
 
 export type NewAccount = {
   name: string;
@@ -28,6 +29,8 @@ export type NewAccount = {
   /** Why it goes to manual review (null when the domain matched) */
   reason: "personal" | "domain" | null;
   createdAt: string;
+  /** Signed in with Supabase: the data comes from the backend, not from this browser */
+  live?: boolean;
 };
 
 export type Session =
@@ -79,6 +82,25 @@ export function getSession(): Session {
 export function startNewSession(account: Omit<NewAccount, "createdAt">) {
   for (const k of ["scout.r.company-profile.new", "scout.r.account.new", VACANCIES_KEY]) write(k, null);
   write(SESSION_KEY, JSON.stringify({ ...account, createdAt: new Date().toISOString().slice(0, 10) }));
+}
+
+/**
+ * A real (Supabase) account, loaded from the backend. Keeps this browser's leftovers from a
+ * previous account apart: switching accounts clears them.
+ */
+export function setLiveSession(account: NewAccount, vacancies: Vacancy[]) {
+  const prev = getSession();
+  if (prev.mode !== "new" || !prev.account.live || prev.account.email !== account.email) {
+    for (const k of ["scout.r.company-profile.new", "scout.r.account.new"]) write(k, null);
+  }
+  write(SESSION_KEY, JSON.stringify(account));
+  write(VACANCIES_KEY, JSON.stringify(vacancies));
+}
+
+/** Replace the live account's vacancies (after loading them from the backend). */
+export function setSessionVacancies(vacancies: Vacancy[]) {
+  if (getSession().mode !== "new") return;
+  write(VACANCIES_KEY, JSON.stringify(vacancies));
 }
 
 /** Called on login / logout: back to the demo account. */
