@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { MOCK_RECRUITER } from "@/lib/mock-data";
 import { accountDefaults, initialsOf, loadAccount } from "@/lib/account";
-import { endSession } from "@/lib/session";
+import { isLive, refreshLiveSession, signOut } from "@/lib/live";
 import NotifDrawer from "@/components/NotifDrawer";
 import { recordNavigation } from "@/lib/nav-history";
 
@@ -49,6 +49,15 @@ export default function RecruiterLayout({ children }: { children: React.ReactNod
     recordNavigation(pathname);
     lastPath.current = pathname;
   }, [pathname]);
+
+  // Real accounts: fresh company and vacancy numbers on every screen change.
+  // If the Supabase session ended, back to the login screen instead of showing the demo.
+  useEffect(() => {
+    if (!isLive()) return;
+    refreshLiveSession().then(() => {
+      if (!isLive()) router.replace("/");
+    });
+  }, [pathname, router]);
 
   // Header links: fade the current page out, then navigate
   const navigate = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
@@ -170,10 +179,10 @@ function ProfileMenu() {
     };
   }, [open]);
 
-  // Until Supabase Auth is connected, logging out just returns to the login screen
-  const logOut = () => {
+  // Ends the Supabase session (if any) and this browser's account, then back to the login screen
+  const logOut = async () => {
     setOpen(false);
-    endSession();
+    await signOut();
     router.push("/");
   };
 

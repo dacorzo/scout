@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { ScoutMark } from "@/components/scout-mark";
 import { EMAIL_RE, isFreeEmailDomain, websiteDomain } from "@/lib/email-domains";
 import { COMPANY_SIZES } from "@/lib/company-profile";
-import { startNewSession } from "@/lib/session";
+import { api, ApiError, errorMessage, supabase } from "@/lib/api";
+import { cityOptions, fetchYo, findCareerIds, findCityId, loadLiveSession, type Verificacion } from "@/lib/live";
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -17,7 +18,10 @@ const MAX_VALUES = 3;
 
 const INDUSTRIES = ["Tecnología", "Finanzas", "Consultoría", "Retail", "Manufactura", "Otro"];
 const SIZES = COMPANY_SIZES; // same list as Perfil de empresa, so the value carries over
-const CAREERS = ["Economía", "Actuaría", "Ciencia de Datos", "Ingeniería Industrial", "Administración", "Finanzas", "Contabilidad", "Mercadotecnia", "Derecho"];
+const CAREERS = ["Economía", "Actuaría", "Ciencia de Datos", "Ingeniería Industrial", "Administración", "Finanzas", "Contaduría", "Mercadotecnia", "Derecho"];
+
+type MiDominio = { correo: string | null; correo_confirmado: boolean; correo_personal: boolean; empresa_de_mi_dominio: { id: number; nombre: string } | null };
+type Registrado = { empresa: { id: number; nombre: string; estado_verificacion: Verificacion } };
 const VALUES = ["Aprendizaje continuo", "Transparencia", "Impacto social", "Innovación", "Diversidad", "Colaboración", "Excelencia", "Autonomía"];
 
 const STEP_TITLES: Record<Exclude<Step, 4>, { title: string; sub: string }> = {
@@ -146,6 +150,18 @@ export function SignupFlow() {
   const [otherValue, setOtherValue] = useState(false);
   const [careerDraft, setCareerDraft] = useState("");
   const [valueDraft, setValueDraft] = useState("");
+  // Real account (Supabase) and registration (backend)
+  const [resuming, setResuming] = useState(true); // checking for an existing session before showing step 1
+  const [hasAccount, setHasAccount] = useState(false); // Supabase account exists and is signed in
+  const [waitingEmail, setWaitingEmail] = useState(false); // signed up, the confirmation link is on its way
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [domain, setDomain] = useState<MiDominio | null>(null);
+  const [registered, setRegistered] = useState<Registrado | null>(null);
+  const [joined, setJoined] = useState(false); // joined an existing company instead of creating one
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [cities, setCities] = useState<string[]>([]);
 
   const upd = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => {
     setD((prev) => ({ ...prev, [k]: v }));
@@ -161,7 +177,58 @@ export function SignupFlow() {
   // Each step starts at the top of the form panel
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
-  }, [step]);
+    setError(null);
+  }, [step, waitingEmail]);
+
+  // Coming back signed in (from the confirmation email, Google/Microsoft, or a login with the
+  // registration unfinished): skip what's done. getSession() also completes the email link's ?code=.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const { data } = await supabase().auth.getSession();
+        const user = data.session?.user;
+        if (!user) return;
+        if (await fetchYo()) {
+          await loadLiveSession();
+          router.replace(AFTER_SIGNUP);
+          return;
+        }
+        if (!alive) return;
+        const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+        const str = (v: unknown) => (typeof v === "string" ? v : "");
+        setD((prev) => ({
+          ...prev,
+          name: str(meta.nombre_completo) || str(meta.full_name) || str(meta.name) || prev.name,
+          role: str(meta.puesto) || prev.role,
+          email: user.email ?? prev.email,
+          terms: meta.acepto_terminos === true,
+        }));
+        setHasAccount(true);
+        if (meta.acepto_terminos === true && str(meta.nombre_completo)) {
+          setDomain(await api<MiDominio>("/reclutador/registro/mi-dominio").catch(() => null));
+          setStep(2);
+        }
+        if (typeof window !== "undefined" && window.location.search) window.history.replaceState(null, "", "/signup");
+      } catch (e) {
+        if (alive) setError(errorMessage(e));
+      } finally {
+        if (alive) setResuming(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [router]);
+
+  // City suggestions from the backend's catalog while typing
+  useEffect(() => {
+    if (step !== 2 || d.city.trim().length < 2) return;
+    const t = setTimeout(() => {
+      cityOptions(d.city).then(setCities).catch(() => null);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [d.city, step]);
 
   const emailOk = EMAIL_RE.test(d.email.trim());
   const pwOk = d.pw.length >= 8;
@@ -175,9 +242,11 @@ export function SignupFlow() {
   const emailError = touched.email && d.email.length > 3 && !emailOk ? "Revisa tu correo, parece incompleto." : null;
   const pwError = touched.pw && d.pw.length > 0 && !pwOk ? "Usa al menos 8 caracteres." : null;
 
+  const joinable = domain?.empresa_de_mi_dominio ?? null;
   const ready =
-    step === 1 ? !!(d.name.trim() && d.role.trim() && emailOk && pwOk && d.terms) :
-    step === 2 ? !!(d.company.trim() && d.industry && d.size && d.city.trim() && d.web.trim()) :
+    busy ? false :
+    step === 1 ? !!(d.name.trim() && d.role.trim() && (hasAccount || (emailOk && pwOk)) && d.terms) :
+    step === 2 ? (joinable ? true : !!(d.company.trim() && d.industry && d.size && d.city.trim() && d.web.trim())) :
     step === 3 ? !!(d.careers.length > 0 && d.values.length > 0 && d.about.trim()) : true;
 
   const ctaStyle: CSSProperties = {
@@ -189,12 +258,142 @@ export function SignupFlow() {
     transition: "background .2s, color .2s",
   };
 
-  const next = (e: FormEvent) => {
+  const cuenta = () => ({ nombre_completo: d.name.trim(), puesto: d.role.trim() || null, es_mayor_de_edad: true, acepto_terminos: true });
+  const emailRedirect = () => `${window.location.origin}/signup`;
+
+  // Step 1: create the Supabase account. With "Confirm email" on, there's no session until the link is opened.
+  const createAccount = async () => {
+    if (hasAccount) {
+      await supabase().auth.updateUser({ data: { nombre_completo: d.name.trim(), puesto: d.role.trim(), es_mayor_de_edad: true, acepto_terminos: true } }).catch(() => null);
+      setDomain(await api<MiDominio>("/reclutador/registro/mi-dominio").catch(() => null));
+      setStep(2);
+      return;
+    }
+    const { data, error: authError } = await supabase().auth.signUp({
+      email: d.email.trim(),
+      password: d.pw,
+      options: {
+        emailRedirectTo: emailRedirect(),
+        data: { nombre_completo: d.name.trim(), puesto: d.role.trim(), es_mayor_de_edad: true, acepto_terminos: true },
+      },
+    });
+    if (authError) {
+      const m = authError.message.toLowerCase();
+      throw new Error(
+        m.includes("registered") || m.includes("exists")
+          ? "Ya existe una cuenta con este correo. Inicia sesión."
+          : m.includes("rate limit")
+            ? "Enviamos demasiados correos seguidos. Espera unos minutos e inténtalo de nuevo."
+            : m.includes("password")
+              ? "Elige una contraseña más segura (mínimo 8 caracteres, combina letras y números)."
+              : "No pudimos crear tu cuenta. Inténtalo de nuevo.",
+      );
+    }
+    // Supabase answers an existing email with a user that has no identities
+    if (data.user && data.user.identities?.length === 0) throw new Error("Ya existe una cuenta con este correo. Inicia sesión.");
+    if (data.session) {
+      setHasAccount(true);
+      setDomain(await api<MiDominio>("/reclutador/registro/mi-dominio").catch(() => null));
+      setStep(2);
+    } else {
+      setWaitingEmail(true);
+    }
+  };
+
+  // Step 2: the company is created (or joined) right here; it decides whether it's verified
+  const registerCompany = async () => {
+    let res: Registrado;
+    try {
+      if (joinable) {
+        res = await api<Registrado>("/reclutador/registro", { method: "POST", body: { cuenta: cuenta() } });
+      } else {
+        const ciudad_id = await findCityId(d.city).catch(() => null);
+        res = await api<Registrado>("/reclutador/registro", {
+          method: "POST",
+          body: {
+            cuenta: cuenta(),
+            empresa: { nombre: d.company.trim(), sitio_web: d.web.trim(), industria: d.industry, tamano: d.size, ciudad_id },
+          },
+        });
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.tipo === "ya_registrado") {
+        await loadLiveSession();
+        router.replace(AFTER_SIGNUP);
+        return;
+      }
+      throw e;
+    }
+    setRegistered(res);
+    if (joinable) {
+      setJoined(true);
+      setStep(4);
+      return;
+    }
+    if (logoFile) {
+      const form = new FormData();
+      form.append("archivo", logoFile);
+      await api("/reclutador/empresa/imagen/logo", { method: "PUT", form }).catch(() =>
+        setNotice("No pudimos subir tu logo; puedes subirlo después en Perfil de empresa."),
+      );
+    }
+    setStep(3);
+  };
+
+  // Step 3: values, careers and "cómo es trabajar con ustedes"
+  const saveCulture = async () => {
+    const catalog = await api<{ id: number; nombre: string }[]>("/catalogos/valores");
+    const byName = new Map(catalog.map((v) => [v.nombre.toLowerCase(), v.id]));
+    const known = d.values.map((v) => byName.get(v.toLowerCase())).filter((x): x is number => !!x);
+    const custom = d.values.find((v) => !byName.has(v.toLowerCase()));
+    const carreras = await findCareerIds(d.careers);
+    await api("/reclutador/empresa/cultura", { method: "PUT", body: { valores: known, valor_nuevo: custom ?? null, carreras } });
+    await api("/reclutador/empresa", { method: "PATCH", body: { como_es_trabajar: d.about.trim() } });
+    setStep(4);
+  };
+
+  const next = async (e: FormEvent) => {
     e.preventDefault();
     if (!ready || step === 4) return;
-    setStep((s) => (s + 1) as Step);
+    setBusy(true);
+    setError(null);
+    try {
+      if (step === 1) await createAccount();
+      else if (step === 2) await registerCompany();
+      else await saveCulture();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   };
-  const back = () => (step === 1 ? router.push(LOGIN) : setStep((s) => (s - 1) as Step));
+  // Once the company exists there's no going back to change it here (it's editable in Perfil de empresa)
+  const back = () => (waitingEmail ? setWaitingEmail(false) : step === 1 ? router.push(LOGIN) : setStep((s) => (s - 1) as Step));
+
+  const resend = async () => {
+    setBusy(true);
+    setError(null);
+    const { error: e } = await supabase().auth.resend({ type: "signup", email: d.email.trim(), options: { emailRedirectTo: emailRedirect() } });
+    setBusy(false);
+    if (e) setError(e.message.toLowerCase().includes("rate") ? "Espera un minuto antes de pedir otro correo." : "No pudimos reenviar el correo.");
+    else setNotice("Te enviamos otro enlace.");
+  };
+  const checkConfirmed = async () => {
+    setBusy(true);
+    setError(null);
+    // The link may have been opened in another tab: try to enter with the same email and password
+    const { data } = await supabase().auth.getSession();
+    const ok = data.session ?? (await supabase().auth.signInWithPassword({ email: d.email.trim(), password: d.pw })).data.session;
+    if (ok) {
+      setHasAccount(true);
+      setWaitingEmail(false);
+      setDomain(await api<MiDominio>("/reclutador/registro/mi-dominio").catch(() => null));
+      setStep(2);
+    } else {
+      setError("Todavía no vemos tu correo confirmado. Abre el enlace que te enviamos y vuelve a intentarlo.");
+    }
+    setBusy(false);
+  };
 
   const toggle = (k: "careers" | "values", v: string) =>
     upd(k, d[k].includes(v) ? d[k].filter((x) => x !== v) : [...d[k], v]);
@@ -215,34 +414,28 @@ export function SignupFlow() {
 
   const onLogo = (file: File | undefined) => {
     if (!file) return;
+    setLogoFile(file);
     upd("logo", URL.createObjectURL(file));
   };
 
-  // Every recruiter screen now shows this account (empty) instead of the demo data
-  const finish = () => {
-    startNewSession({
-      name: d.name.trim(),
-      role: d.role.trim(),
-      email: d.email.trim(),
-      company: d.company.trim(),
-      industry: d.industry,
-      size: d.size,
-      city: d.city.trim(),
-      web: webDomain,
-      careers: d.careers,
-      values: d.values,
-      about: d.about.trim(),
-      verification: matched ? "email" : "manual",
-      reason: personalEmail ? "personal" : matched ? null : "domain",
-    });
-    router.push(AFTER_SIGNUP);
+  // Every recruiter screen now shows this account, loaded from the backend
+  const finish = async () => {
+    setBusy(true);
+    try {
+      await loadLiveSession();
+      router.push(AFTER_SIGNUP);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
   };
+  const verified = registered?.empresa.estado_verificacion === "verificada";
 
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden", background: "#103713", color: "#f5f5f0", position: "relative" }}>
       <style>{CSS}</style>
 
-      {step < 4 && (
+      {step < 4 && !registered && !resuming && (
         <button
           type="button"
           className="su-back"
@@ -288,8 +481,26 @@ export function SignupFlow() {
             <span style={{ fontSize: 13, fontWeight: 400, letterSpacing: ".16em", textTransform: "uppercase", color: "rgba(245,245,240,0.75)" }}>Para empresas</span>
           </div>
 
-          <div key={step} className="su-step">
-            {step < 4 ? (
+          <div key={waitingEmail ? "email" : step} className="su-step">
+            {resuming ? (
+              <p role="status" style={{ margin: 0, textAlign: "center", fontSize: 14, color: "rgba(245,245,240,0.6)" }}>Cargando…</p>
+            ) : waitingEmail ? (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 16 }}>
+                <span aria-hidden style={{ width: 72, height: 72, borderRadius: "50%", background: "#1a4a1e", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 32, fontWeight: 800, color: "#abeb68" }}>✉</span>
+                <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1.05 }}>Confirma tu correo</h1>
+                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "rgba(245,245,240,0.8)" }}>
+                  Enviamos un enlace a <strong style={{ fontWeight: 600, color: "#f5f5f0", overflowWrap: "anywhere" }}>{d.email.trim()}</strong>. Ábrelo en este navegador y seguimos con los datos de tu empresa.
+                </p>
+                {error && <p role="alert" style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: "#ff9b85" }}>{error}</p>}
+                {notice && <p role="status" style={{ margin: 0, fontSize: 13, color: "#abeb68" }}>{notice}</p>}
+                <button type="button" className="su-cta" onClick={checkConfirmed} disabled={busy} style={{ ...ctaStyle, background: "#abeb68", color: "#0d0d0d", cursor: busy ? "default" : "pointer" }}>
+                  {busy ? "Revisando…" : "Ya lo confirmé"}
+                </button>
+                <button type="button" className="su-pw" onClick={resend} disabled={busy} style={{ border: 0, background: "transparent", padding: 0, color: "#abeb68", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  Reenviar el correo
+                </button>
+              </div>
+            ) : step < 4 ? (
               <form onSubmit={next} noValidate style={{ margin: 0, display: "flex", flexDirection: "column", gap: 18 }}>
                 <div>
                   <p style={{ margin: "0 0 6px", fontSize: 12, fontWeight: 400, letterSpacing: ".16em", textTransform: "uppercase", color: "rgba(245,245,240,0.55)" }}>Paso {step} de 4</p>
@@ -301,6 +512,7 @@ export function SignupFlow() {
                   <>
                     <Field label="Tu nombre" id="su-name" autoComplete="name" value={d.name} onChange={(e) => upd("name", e.target.value)} />
                     <Field label="Puesto" id="su-role" placeholder="Ej. Líder de Talento" autoComplete="organization-title" value={d.role} onChange={(e) => upd("role", e.target.value)} />
+                    {!hasAccount && <>
                     <Field
                       label="Correo corporativo" id="su-email" type="email" inputMode="email" autoComplete="email" placeholder="nombre@empresa.com"
                       value={d.email} onChange={(e) => upd("email", e.target.value)} error={emailError}
@@ -322,15 +534,29 @@ export function SignupFlow() {
                         {showPw ? "Ocultar" : "Mostrar"}
                       </button>
                     </Field>
+                    </>}
                     <label style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 13, lineHeight: "19px", color: "rgba(245,245,240,0.8)", cursor: "pointer" }}>
                       <input type="checkbox" className="scout-chk" checked={d.terms} onChange={() => upd("terms", !d.terms)} />
-                      <span>Acepto los Términos para empresas y el Aviso de privacidad.</span>
+                      <span>Tengo 18 años o más y acepto los Términos para empresas y el Aviso de privacidad.</span>
                     </label>
                   </>
                 )}
 
-                {step === 2 && (
+                {step === 2 && joinable && (
+                  <div style={{ padding: 16, borderRadius: 12, background: "#1a4a1e", fontSize: 14, lineHeight: 1.5, color: "rgba(245,245,240,0.85)" }}>
+                    Ya hay una empresa con tu dominio en Scout: <strong style={{ color: "#f5f5f0" }}>{joinable.nombre}</strong>. Únete a su equipo para ver sus vacantes y candidatos.
+                  </div>
+                )}
+
+                {step === 2 && !joinable && (
                   <>
+                    {domain && !domain.empresa_de_mi_dominio && (domain.correo_personal || !domain.correo_confirmado) && (
+                      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: "rgba(245,245,240,0.65)" }}>
+                        {domain.correo_personal
+                          ? "Te registraste con un correo personal: tu empresa quedará en revisión (1–2 días hábiles)."
+                          : "Tu correo aún no está confirmado: tu empresa quedará en revisión."}
+                      </p>
+                    )}
                     <div>
                       <span style={labelStyle}>Logo</span>
                       <input id="su-logo" type="file" accept="image/*" className="su-file" onChange={(e) => onLogo(e.target.files?.[0])} />
@@ -349,7 +575,8 @@ export function SignupFlow() {
                       <Select label="Industria" id="su-industry" value={d.industry} options={INDUSTRIES} onChange={(v) => upd("industry", v)} />
                       <Select label="Tamaño" id="su-size" value={d.size} options={SIZES} onChange={(v) => upd("size", v)} />
                     </div>
-                    <Field label="Ciudad" id="su-city" placeholder="Ej. Ciudad de México" autoComplete="address-level2" value={d.city} onChange={(e) => upd("city", e.target.value)} />
+                    <Field label="Ciudad" id="su-city" placeholder="Ej. Ciudad de México" autoComplete="off" list="su-cities" value={d.city} onChange={(e) => upd("city", e.target.value)} />
+                    <datalist id="su-cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
                     <Field
                       label="Sitio web" id="su-web" inputMode="url" autoComplete="url" placeholder="empresa.com"
                       value={d.web} onChange={(e) => upd("web", e.target.value)}
@@ -414,30 +641,30 @@ export function SignupFlow() {
                   </>
                 )}
 
+                {error && <p role="alert" style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: "#ff9b85" }}>{error}</p>}
                 <button type="submit" className="su-cta" disabled={!ready} style={ctaStyle}>
-                  {step === 3 ? "Crear cuenta" : "Continuar"}
+                  {busy ? "Guardando…" : step === 2 && joinable ? `Unirme a ${joinable.nombre}` : step === 3 ? "Terminar" : "Continuar"}
                 </button>
               </form>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 16 }}>
-                <span aria-hidden style={{ width: 72, height: 72, borderRadius: "50%", background: "#1a4a1e", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 32, fontWeight: 800, color: matched ? "#abeb68" : "rgba(245,245,240,0.7)" }}>
-                  {matched ? "✉" : "…"}
+                <span aria-hidden style={{ width: 72, height: 72, borderRadius: "50%", background: "#1a4a1e", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 32, fontWeight: 800, color: verified ? "#abeb68" : "rgba(245,245,240,0.7)" }}>
+                  {verified ? "✓" : "…"}
                 </span>
                 <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1.05 }}>
-                  {matched ? "Confirma tu correo" : "Cuenta creada, en revisión"}
+                  {joined ? `Ya eres parte de ${registered?.empresa.nombre ?? "tu empresa"}` : verified ? "Tu empresa está verificada" : "Cuenta creada, en revisión"}
                 </h1>
-                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "rgba(245,245,240,0.8)" }}>
-                  Enviamos un correo a <strong style={{ fontWeight: 600, color: "#f5f5f0", overflowWrap: "anywhere" }}>{d.email.trim()}</strong> para confirmar tu cuenta.
-                </p>
                 <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: "rgba(245,245,240,0.65)" }}>
-                  {matched
-                    ? "En cuanto abras el enlace, tu empresa quedará verificada porque tu correo coincide con tu sitio web. Mientras tanto puedes preparar tu primera vacante."
+                  {verified
+                    ? "Tu correo coincide con el sitio web de tu empresa, así que ya puedes publicar vacantes."
                     : personalEmail
                     ? "Como te registraste con un correo personal, revisaremos tu empresa a mano en 1–2 días hábiles. Mientras tanto puedes preparar tu primera vacante."
                     : "Como el dominio de tu correo no coincide con tu sitio web, revisaremos tu empresa a mano en 1–2 días hábiles. Mientras tanto puedes preparar tu primera vacante."}
                 </p>
-                <button type="button" className="su-cta" onClick={finish} style={{ ...ctaStyle, background: "#abeb68", color: "#0d0d0d", cursor: "pointer" }}>
-                  Ir a mi panel
+                {notice && <p role="status" style={{ margin: 0, fontSize: 13, color: "rgba(245,245,240,0.65)" }}>{notice}</p>}
+                {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: "#ff9b85" }}>{error}</p>}
+                <button type="button" className="su-cta" onClick={finish} disabled={busy} style={{ ...ctaStyle, background: "#abeb68", color: "#0d0d0d", cursor: busy ? "default" : "pointer" }}>
+                  {busy ? "Abriendo…" : "Ir a mi panel"}
                 </button>
               </div>
             )}
