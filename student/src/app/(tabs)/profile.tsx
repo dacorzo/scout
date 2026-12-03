@@ -14,6 +14,7 @@ import { EditProfileSheet } from "@/components/EditProfileSheet";
 import { colors, fonts } from "@/constants/theme";
 import { rise } from "@/lib/motion";
 import { LEVELS, profileCompletion, type SkillLevel } from "@/lib/profile-data";
+import { logOut } from "@/lib/auth";
 import { savedIds, store, superLikesLeft, useStudent } from "@/lib/student-store";
 
 const COVER_H = 340; // cover photo / gradient behind the hero
@@ -237,7 +238,7 @@ export default function ProfileScreen() {
             onPress={() =>
               fromMenu(() => {
                 router.replace("/");
-                store.signOut(); // after leaving, so the tabs don't flash an empty account
+                void logOut(); // after leaving, so the tabs don't flash an empty account
               })
             }
           />

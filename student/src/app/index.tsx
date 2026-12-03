@@ -1,12 +1,13 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScoutMark } from "@/components/ScoutMark";
 import { colors, fonts } from "@/constants/theme";
+import { enterLive } from "@/lib/auth";
 
 // Campfire illustration (1615×1184). Its edges are this green, so the screen uses it too:
 // the scene blends into the background with no visible edge.
@@ -31,6 +32,16 @@ const em = (v: number, size: number) => v * size;
 
 /** Welcome — Student (Main artboard). Inter, as in the artboard. */
 export default function Welcome() {
+  // Signed in from a previous visit: straight back in (Supabase keeps the session on the phone)
+  useEffect(() => {
+    enterLive()
+      .then((where) => {
+        if (where === "home") router.replace("/home");
+        else if (where === "register") router.replace("/register");
+      })
+      .catch(() => null);
+  }, []);
+
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [textBottom, setTextBottom] = useState(0); // where the logo + heading + subtitle block ends

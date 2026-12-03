@@ -9,6 +9,7 @@ import { WebView } from "react-native-webview";
 
 import { Close } from "@/components/icons";
 import { colors, fonts } from "@/constants/theme";
+import { api } from "@/lib/api";
 import type { ProfileDoc } from "@/lib/profile-data";
 
 /** Where a document's file lives on this device: picked files have a uri, demo files are bundled assets */
@@ -19,7 +20,10 @@ async function fileUri(doc: ProfileDoc): Promise<string | null> {
     await a.downloadAsync();
     return a.localUri ?? a.uri;
   }
-  return null; // TODO: signed URL from Supabase Storage
+  // Live accounts: a 10-minute link from the backend, asked for right before opening
+  const m = /^doc(\d+)$/.exec(doc.id);
+  if (m) return (await api<{ url: string }>(`/estudiante/documentos/${m[1]}/liga`)).url;
+  return null;
 }
 
 /**

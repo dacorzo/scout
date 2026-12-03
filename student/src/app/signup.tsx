@@ -7,13 +7,15 @@ import { Eye, EyeOff } from "@/components/icons";
 import { Text } from "@/components/Text";
 import { Checkbox, Divider, EMAIL_RE, Field, FieldError, PrimaryButton, Progress, SocialButtons } from "@/components/ui";
 import { colors, fonts, type } from "@/constants/theme";
+import { authMessage, supabase } from "@/lib/auth";
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
 const MIN_PW = 8;
 
 /**
  * Registro · 0 (Cuenta) — step 1 of 5. The two checkboxes gate the CTA; email and
- * password are checked when it's pressed. Mock: no account is created yet.
+ * password are checked when it's pressed. Creates the Supabase account; with "Confirm email" on,
+ * it waits here until the student opens the link, then signs in and goes on to the registration.
  */
 export default function Signup() {
   const shell = useRef<AuthShellHandle>(null);
@@ -23,17 +25,81 @@ export default function Signup() {
   const [adult, setAdult] = useState(false);
   const [terms, setTerms] = useState(false);
   const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false); // account created, the confirmation email is on its way
+  const [social, setSocial] = useState(false);
 
   const emailOk = EMAIL_RE.test(email.trim());
   const pwOk = pw.length >= MIN_PW;
   const ready = adult && terms;
 
   const next = () => shell.current?.leave(() => router.push("/register"));
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Algo salió mal. Inténtalo de nuevo.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const submit = () => {
     setTried(true);
     if (!ready || !emailOk || !pwOk) return;
-    next();
+    run(async () => {
+      const { data, error: e } = await supabase.auth.signUp({ email: email.trim(), password: pw });
+      if (e) throw new Error(authMessage(e.message));
+      // Supabase answers an existing email with a user that has no identities
+      if (data.user && data.user.identities?.length === 0) throw new Error("Ya existe una cuenta con este correo. Inicia sesión.");
+      if (data.session) next();
+      else setWaiting(true);
+    });
   };
+  // The link was opened (on the phone or the computer): sign in with what they typed
+  const confirmed = () =>
+    run(async () => {
+      const { error: e } = await supabase.auth.signInWithPassword({ email: email.trim(), password: pw });
+      if (e) throw new Error(e.message.toLowerCase().includes("not confirmed") ? "Todavía no vemos tu correo confirmado. Abre el enlace y vuelve a intentarlo." : authMessage(e.message));
+      next();
+    });
+  const resend = () =>
+    run(async () => {
+      const { error: e } = await supabase.auth.resend({ type: "signup", email: email.trim() });
+      if (e) throw new Error(authMessage(e.message));
+      setNotice("Te enviamos otro enlace.");
+    });
+
+  if (waiting) {
+    return (
+      <AuthShell
+        ref={shell}
+        onBack={() => setWaiting(false)}
+        bannerHeight={340}
+        cardTop={300}
+        hero={{ source: require("@/assets/images/hero-signup.jpg"), left: -360, top: 0, width: 1029, height: 340 }}
+      >
+        <Progress current={1} />
+        <Text style={[type.display, { fontSize: 32, lineHeight: 34, letterSpacing: -0.96, color: colors.offWhite, marginTop: 22, marginBottom: 14 }]} accessibilityRole="header">
+          Confirma tu correo
+        </Text>
+        <Text style={{ fontSize: 15, lineHeight: 22, color: colors.offWhite }}>
+          Te mandamos un enlace a <Text style={{ fontFamily: fonts.semibold, color: colors.lime, fontSize: 15 }}>{email.trim()}</Text>. Ábrelo y regresa aquí para seguir con tu perfil.
+        </Text>
+        {error && <FieldError>{error}</FieldError>}
+        {notice && <Text variant="small" style={{ color: colors.lime, marginTop: 8 }}>{notice}</Text>}
+        <PrimaryButton title={busy ? "Revisando…" : "Ya lo confirmé"} disabled={busy} style={{ marginTop: 20 }} onPress={confirmed} />
+        <Text onPress={resend} accessibilityRole="button" style={{ textAlign: "center", marginTop: 16, color: colors.lime, fontFamily: fonts.semibold, fontSize: 15 }}>
+          Reenviar el correo
+        </Text>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell
@@ -98,14 +164,20 @@ export default function Signup() {
         </Checkbox>
       </View>
 
-      <PrimaryButton title="Crear cuenta" disabled={!ready} style={{ marginTop: 18 }} onPress={submit} />
+      {error && <FieldError>{error}</FieldError>}
+      <PrimaryButton title={busy ? "Creando…" : "Crear cuenta"} disabled={!ready || busy} style={{ marginTop: 18 }} onPress={submit} />
       <Text variant="small" style={{ textAlign: "center", color: colors.textMuted, marginTop: 8, fontSize: 12, fontFamily: fonts.light }}>
         Te mandaremos un correo para confirmar tu cuenta.
       </Text>
 
       <Divider label="o continúa con" />
-      <SocialButtons height={46} google="Continuar con Google" apple="Continuar con Apple" onPress={ready ? next : () => setTried(true)} />
+      <SocialButtons height={46} google="Continuar con Google" apple="Continuar con Apple" onPress={() => (ready ? setSocial(true) : setTried(true))} />
       {tried && !ready && <FieldError>Marca las dos casillas para continuar.</FieldError>}
+      {social && (
+        <Text variant="small" style={{ color: colors.textMuted, marginTop: 8 }}>
+          Google y Apple llegan pronto. Por ahora crea tu cuenta con tu correo.
+        </Text>
+      )}
 
       <View style={{ flex: 1, minHeight: 20 }} />
       <Text style={{ textAlign: "center", fontSize: 15, color: colors.offWhite, marginTop: 12 }}>

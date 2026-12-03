@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 import type { InterviewStatus } from "@/lib/interviews";
+import type { Job } from "@/lib/jobs";
+import { live, type Activity } from "@/lib/live";
 import type { OfferResponse } from "@/lib/offers";
 import { DEMO_PROFILE, EMPTY_PROFILE, type Profile } from "@/lib/profile-data";
 
@@ -13,7 +15,8 @@ import { DEMO_PROFILE, EMPTY_PROFILE, type Profile } from "@/lib/profile-data";
 export type Draft = { text: string; priority: boolean; at: number };
 type Application = { stage: number; priority: boolean; text: string; at: number };
 
-export type Account = "demo" | "new"; // "Iniciar sesión" opens Ana's demo; "Crear cuenta" a fresh one
+/** demo: Ana's example account · new: a local account (no backend) · live: signed in with Supabase */
+export type Account = "demo" | "new" | "live";
 
 type State = {
   account: Account;
@@ -30,6 +33,8 @@ type State = {
   completionCardClosed: boolean; // the student closed "Nivel de perfil" on Inicio
   interviews: Record<string, InterviewStatus>; // by job id; missing = "pending"
   offers: Record<string, OfferResponse>; // by job id; missing = no answer yet
+  feed: Job[] | null; // live accounts: Descubrir's vacancies from the backend (null = not loaded yet)
+  error: string | null; // live accounts: the last action the backend refused, shown once
 };
 
 export type StudentState = State;
@@ -65,12 +70,14 @@ const demoState = (): State => {
     completionCardClosed: false,
     interviews: {},
     offers: {},
+    feed: null,
+    error: null,
   };
 };
 
 /** A brand-new account: only the profile from registration */
-const newState = (profile: Profile = EMPTY_PROFILE, photo: string | null = null): State => ({
-  account: "new",
+const newState = (profile: Profile = EMPTY_PROFILE, photo: string | null = null, account: Account = "new"): State => ({
+  account,
   saved: {},
   apps: {},
   declined: [],
@@ -84,6 +91,8 @@ const newState = (profile: Profile = EMPTY_PROFILE, photo: string | null = null)
   completionCardClosed: false,
   interviews: {},
   offers: {},
+  feed: null,
+  error: null,
 });
 
 // Opening the app straight on a tab (dev / web preview) lands in the demo account
@@ -121,11 +130,35 @@ export const store = {
   startDemo: () => set(() => demoState()),
   /** End of registration: a new, empty account with the student's profile */
   startNew: (profile: Profile, photo: string | null) => set(() => newState(profile, photo)),
+  /** Signed in with Supabase: the profile comes from the backend */
+  startLive: (profile: Profile, photo: string | null) => set(() => newState(profile, photo, "live")),
+  /** Saved vacancies and applications from the backend (live accounts, on sign in) */
+  setActivity: (a: Activity) =>
+    set((s) => ({
+      ...s,
+      saved: a.saved,
+      apps: a.apps,
+      closed: a.closed,
+      offers: Object.fromEntries(a.accepted.map((id) => [id, "accepted" as OfferResponse])),
+      superLikes: { week: week(), used: a.superLikesUsed },
+    })),
+  /** Descubrir's vacancies from the backend */
+  setFeed: (feed: Job[] | null) => set((s) => ({ ...s, feed })),
+  clearError: () => set((s) => ({ ...s, error: null })),
   /** "Cerrar sesión": forget everything */
   signOut: () => set(() => newState()),
-  save: (id: string) => set((s) => ({ ...s, saved: { ...s.saved, [id]: s.saved[id] ?? { priority: false, at: Date.now() } } })),
+  save: (id: string) => {
+    if (state.account === "live" && !state.saved[id]) live.save(id);
+    set((s) => ({ ...s, saved: { ...s.saved, [id]: s.saved[id] ?? { priority: false, at: Date.now() } } }));
+  },
+  /** X on Descubrir (and its "Deshacer") */
+  discard: (id: string) => state.account === "live" && live.discard(id),
+  undoDiscard: (id: string) => state.account === "live" && live.undoDiscard(id),
+  /** Opened a vacancy's detail (counts as a view for the company) */
+  viewed: (id: string) => state.account === "live" && live.view(id),
   remove: (id: string) =>
     set((s) => {
+      if (s.account === "live") live.unsave(id);
       const saved = { ...s.saved };
       delete saved[id];
       return { ...s, saved };
@@ -146,6 +179,17 @@ export const store = {
         superLikes: { week: week(), used },
       };
     });
+    // Live: the backend creates the postulación; if it refuses (e.g. 5 prioridades), undo it here
+    if (state.account === "live") {
+      live.interest(id, text, priority).catch((e: Error) =>
+        set((s) => {
+          const apps = { ...s.apps };
+          delete apps[id];
+          const usedNow = Math.max(0, (s.superLikes.week === week() ? s.superLikes.used : 0) - (priority ? 1 : 0));
+          return { ...s, apps, superLikes: { week: week(), used: usedNow }, error: e.message || "No pudimos enviar tu interés." };
+        }),
+      );
+    }
     return superLikesLeft();
   },
   /** Invited student completed the company's form → "Postulada" (stage 2) */

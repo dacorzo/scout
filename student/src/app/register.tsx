@@ -1,11 +1,14 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Animated, { Easing, FadeInDown, FadeOut, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EMPTY_DRAFT, type RegisterDraft } from "@/components/register/draft";
+import { supabase } from "@/lib/api";
+import { startLiveFrom } from "@/lib/auth";
+import { registerStudent } from "@/lib/live";
 import { profileFromDraft } from "@/lib/profile-data";
 import { store } from "@/lib/student-store";
 import { Step1Basics } from "@/components/register/Step1Basics";
@@ -13,7 +16,7 @@ import { Step2Prefs } from "@/components/register/Step2Prefs";
 import { Step3Skills } from "@/components/register/Step3Skills";
 import { Step4Docs } from "@/components/register/Step4Docs";
 import { BackButton, Progress } from "@/components/ui";
-import { colors } from "@/constants/theme";
+import { colors, fonts } from "@/constants/theme";
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -23,7 +26,8 @@ const EXIT = FadeOut.duration(300).easing(Easing.in(Easing.quad));
 /**
  * Registro 1–4 on one screen. The illustration and back button stay put; only the
  * form body animates between steps. Signup was step 1 of 5, so these are 2–5.
- * On finish the draft becomes the new account's profile (mock: in memory; Supabase later).
+ * On finish: signed in → everything goes to the backend and the account becomes live;
+ * no session (dev shortcut) → a local account with the draft as its profile.
  */
 export default function Register() {
   const { width } = useWindowDimensions();
@@ -35,7 +39,28 @@ export default function Register() {
 
   const screen = useSharedValue(1);
   const screenStyle = useAnimatedStyle(() => ({ opacity: screen.value }));
-  const finish = () => {
+  const [saving, setSaving] = useState(false);
+  const leave = () => {
+    if (reduce) return router.replace("/home");
+    screen.set(withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }));
+    setTimeout(() => router.replace("/home"), 320);
+  };
+  const finish = async () => {
+    if (saving) return;
+    const { data } = await supabase.auth.getSession();
+    if (data.session) {
+      setSaving(true);
+      try {
+        const yo = await registerStudent(draft);
+        await startLiveFrom(yo);
+        leave();
+      } catch (e) {
+        Alert.alert("No pudimos terminar tu registro", e instanceof Error ? e.message : "Inténtalo de nuevo.");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     store.startNew(profileFromDraft(draft), draft.photoUri ?? null);
     if (reduce) return router.replace("/home");
     screen.set(withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }));
@@ -81,6 +106,12 @@ export default function Register() {
           </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
+      {saving && (
+        <View style={styles.saving} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={colors.lime} />
+          <Text style={styles.savingText}>Creando tu perfil…</Text>
+        </View>
+      )}
     </Animated.View>
   );
 }
@@ -88,5 +119,7 @@ export default function Register() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.forest },
   back: { position: "absolute", left: 12 },
+  saving: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(16,55,19,0.92)", alignItems: "center", justifyContent: "center", gap: 14 },
+  savingText: { fontFamily: fonts.semibold, fontSize: 16, color: colors.offWhite },
   progress: { paddingHorizontal: 24, paddingTop: 18, paddingBottom: 18, borderBottomWidth: 1, borderBottomColor: colors.hairline },
 });
