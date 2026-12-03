@@ -30,6 +30,8 @@ export type Empresa = {
   sitio_web: string | null;
   como_es_trabajar: string | null;
   estado_verificacion: Verificacion;
+  logo_url: string | null;
+  portada_url: string | null;
   creada_en: string;
   valores: { id: number; nombre: string }[];
   carreras: { id: number; nombre: string }[];
@@ -103,6 +105,8 @@ function accountFrom(yo: Yo, empresa: Empresa, email: string): NewAccount {
     reason: estado === "verificada" ? null : isFreeEmailDomain(domain) ? "personal" : "domain",
     createdAt: empresa.creada_en.slice(0, 10),
     live: true,
+    logo: empresa.logo_url ?? "",
+    cover: empresa.portada_url ?? "",
   };
 }
 
