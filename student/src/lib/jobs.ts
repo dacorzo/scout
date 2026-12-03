@@ -19,7 +19,7 @@ export type Job = {
   payShort?: string; // tile label when it's a range, e.g. "$12–14k"
   match: number;
   industry: string;
-  response: number; // % of applications the company answers
+  response?: number; // % of applications the company answers (not known yet for live vacancies)
   duration: string;
   start: string;
   desc: string; // short, shown on the card
@@ -159,7 +159,10 @@ export const MORE_JOBS: Job[] = [
 ];
 
 const BY_ID = new Map([...JOBS, ...MORE_JOBS].map((j) => [j.id, j]));
-export const findJob = (id: string) => BY_ID.get(id);
+/** Vacancies loaded from the backend (live accounts), by id */
+const LIVE = new Map<string, Job>();
+export const registerJobs = (jobs: Job[]) => jobs.forEach((j) => LIVE.set(j.id, j));
+export const findJob = (id: string) => LIVE.get(id) ?? BY_ID.get(id);
 
 
 /** "Roma Norte, Ciudad de México · Presencial · Prácticas · 20 hrs/semana" */

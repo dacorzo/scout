@@ -279,7 +279,7 @@ function Header({ job, saved, priority, onTogglePriority, onOpenCompany }: { job
         <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={colors.lime} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><Path d="M5 12l5 5 9-10" /></Svg>
         <Text style={styles.verified}>Empresa verificada</Text>
       </View>
-      <Text style={styles.response}>Responde el {job.response}% de las solicitudes</Text>
+      {job.response != null && <Text style={styles.response}>Responde el {job.response}% de las solicitudes</Text>}
       <Text style={styles.meta}>{job.industry}</Text>
       <Text style={styles.meta}>{jobMeta(job)}</Text>
 

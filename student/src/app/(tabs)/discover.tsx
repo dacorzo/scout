@@ -14,6 +14,7 @@ import { ScoutMark } from "@/components/ScoutMark";
 import { colors, fonts } from "@/constants/theme";
 import { JOBS, NO_FILTERS, filterCount, filterJobs, type Filters, type Job } from "@/lib/jobs";
 import { EASE_OUT, tabIn } from "@/lib/motion";
+import { fetchFeed } from "@/lib/live";
 import { isPriority, savedIds, store, useStudent } from "@/lib/student-store";
 
 type ViewMode = "stack" | "grid";
@@ -56,7 +57,28 @@ export default function Discover() {
   // The deck skips vacancies already saved, applied to or declined. Taken as a snapshot (when the
   // screen opens or the deck restarts) so saving a card doesn't pull it out from under the index.
   const [skip, setSkip] = useState(() => new Set([...savedIds(student), ...student.declined, ...student.closed]));
-  const jobs = filterJobs(JOBS, filters).filter((j) => !skip.has(j.id) && !student.declined.includes(j.id));
+  // Live accounts: the backend's feed (already personal: no saved, applied or declined ones)
+  const isLive = student.account === "live";
+  const source = isLive ? (student.feed ?? []) : JOBS;
+  const load = () => {
+    if (!isLive) return;
+    fetchFeed()
+      .then((feed) => {
+        store.setFeed(feed);
+        setIndex(0);
+        setHistory([]);
+        setUndoUntil(0);
+      })
+      .catch(() => null);
+  };
+  const needsFeed = isLive && student.feed === null;
+  useEffect(() => {
+    if (!needsFeed) return;
+    fetchFeed()
+      .then(store.setFeed)
+      .catch(() => null);
+  }, [needsFeed]);
+  const jobs = filterJobs(source, filters).filter((j) => !skip.has(j.id) && !student.declined.includes(j.id));
   const badge = filterCount(filters);
   const last = history[history.length - 1];
 
@@ -70,6 +92,7 @@ export default function Discover() {
     const job = jobs[index];
     setHistory((h) => [...h, { id: job.id, action: ACTION[exiting] }]);
     if (exiting === "right") store.save(job.id); // "sent" was already recorded by "Me interesa"
+    if (exiting === "left") store.discard(job.id);
     setIndex((i) => i + 1);
     setExiting(null);
     setActed(true);
@@ -78,11 +101,13 @@ export default function Discover() {
   const undo = () => {
     if (!last || last.action === "sent") return;
     if (last.action === "save") store.remove(last.id);
+    if (last.action === "discard") store.undoDiscard(last.id);
     setHistory((h) => h.slice(0, -1));
     setIndex((i) => Math.max(0, i - 1));
     setUndoUntil(0);
   };
   const restart = () => {
+    if (isLive) load();
     setSkip(new Set([...savedIds(student), ...student.declined, ...student.closed]));
     setIndex(0);
     setHistory([]);
@@ -111,6 +136,10 @@ export default function Discover() {
   // A vacancy got "Me interesa" (or was declined): if it's the card on top of the deck, it leaves.
   const leaveDeck = (job: Job, dir: SwipeDir) => {
     if (!grid && jobs[index]?.id === job.id && !exiting) setExiting(dir);
+  };
+  const openJob = (job: Job) => {
+    store.viewed(job.id);
+    setSheetJob(job);
   };
   const closeAll = () => {
     setSheetJob(null);
@@ -164,7 +193,7 @@ export default function Discover() {
       <Animated.View entering={tabIn(550, 80)} style={{ flex: 1 }}>
         <Animated.View style={[{ flex: 1, paddingTop: 0 }, contentStyle]}>
           {grid ? (
-            <JobGrid jobs={jobs} onOpen={setSheetJob} />
+            <JobGrid jobs={jobs} onOpen={openJob} />
           ) : (
             <Deck
               jobs={jobs}
@@ -173,7 +202,7 @@ export default function Discover() {
               onSwipe={swipe}
               onSuperLike={() => jobs[index] && setStarJob(jobs[index])}
               onExited={exited}
-              onOpen={setSheetJob}
+              onOpen={openJob}
               onRestart={restart}
               acted={acted}
               undoUntil={undoUntil}
@@ -184,7 +213,7 @@ export default function Discover() {
         </Animated.View>
       </Animated.View>
 
-      <FiltersSheet key={filtersKey} open={filtersOpen} onClose={() => setFiltersOpen(false)} jobs={JOBS} applied={filters} onApply={applyFilters} />
+      <FiltersSheet key={filtersKey} open={filtersOpen} onClose={() => setFiltersOpen(false)} jobs={source} applied={filters} onApply={applyFilters} />
       <JobDetailSheet
         job={sheetJob}
         saved={!!detail?.saved}

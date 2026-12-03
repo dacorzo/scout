@@ -7,11 +7,12 @@ import { Eye, EyeOff } from "@/components/icons";
 import { Text } from "@/components/Text";
 import { Divider, EMAIL_RE, Field, FieldError, PrimaryButton, SocialButtons, TextButton } from "@/components/ui";
 import { colors, fonts, type } from "@/constants/theme";
+import { authMessage, enterLive, supabase } from "@/lib/auth";
 import { store } from "@/lib/student-store";
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
-/** Log in — Student. Mock auth: a valid email + password goes to the student home. */
+/** Log in — Student. Real sign-in with Supabase; the backend says whether registration is done. */
 export default function Login() {
   const shell = useRef<AuthShellHandle>(null);
   const [email, setEmail] = useState("");
@@ -19,19 +20,34 @@ export default function Login() {
   const [showPw, setShowPw] = useState(false);
   const [tried, setTried] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [social, setSocial] = useState(false);
 
   const emailError = tried && !EMAIL_RE.test(email.trim()) ? "Revisa tu correo, parece incompleto." : null;
   const pwError = tried && !pw ? "Escribe tu contraseña." : null;
 
-  // Mock auth: any email opens the demo account (Ana), fresh
-  const enter = () => {
+  // The example account (Ana), for showing Scout without signing in
+  const openDemo = async () => {
+    await supabase.auth.signOut().catch(() => null);
     store.startDemo();
     shell.current?.leave(() => router.replace("/home"));
   };
-  const submit = () => {
+  const submit = async () => {
     setTried(true);
-    if (!EMAIL_RE.test(email.trim()) || !pw) return;
-    enter();
+    if (!EMAIL_RE.test(email.trim()) || !pw || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password: pw });
+      if (authError) return setError(authMessage(authError.message));
+      const where = await enterLive();
+      shell.current?.leave(() => router.replace(where === "home" ? "/home" : "/register"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No pudimos iniciar sesión.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -96,10 +112,19 @@ export default function Login() {
         </Text>
       )}
 
-      <PrimaryButton title="Iniciar sesión" style={{ marginTop: 16 }} onPress={submit} />
+      {error && <FieldError>{error}</FieldError>}
+      <PrimaryButton title={busy ? "Entrando…" : "Iniciar sesión"} disabled={busy} style={{ marginTop: 16 }} onPress={submit} />
 
       <Divider label="o continúa con" />
-      <SocialButtons google="Continuar con Google" apple="Continuar con Apple" onPress={enter} />
+      <SocialButtons google="Continuar con Google" apple="Continuar con Apple" onPress={() => setSocial(true)} />
+      {social && (
+        <Text variant="small" style={{ color: colors.textMuted, marginTop: 8 }}>
+          Google y Apple llegan pronto. Por ahora entra con tu correo.
+        </Text>
+      )}
+      <View style={{ alignItems: "center", marginTop: 14 }}>
+        <TextButton title="Ver la cuenta de ejemplo" onPress={openDemo} />
+      </View>
 
       <View style={{ flex: 1, minHeight: 24 }} />
       <Text style={{ textAlign: "center", fontSize: 15, color: colors.offWhite }}>

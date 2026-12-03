@@ -35,7 +35,7 @@ export default function Home() {
   const interviews = active.filter((a) => a.kind === "interview" || a.kind === "booked");
   const toBook = interviews.filter((a) => a.kind === "interview" && INTERVIEWS[a.jobId]).length;
   const handled = new Set([...savedIds(student), ...student.declined, ...student.closed]);
-  const matches = JOBS.filter((j) => !handled.has(j.id)).sort((a, b) => b.match - a.match).slice(0, 2);
+  const matches = (student.account === "live" ? (student.feed ?? []) : JOBS).filter((j) => !handled.has(j.id)).sort((a, b) => b.match - a.match).slice(0, 2);
 
   // An application opens its status page when it has one; otherwise the vacancy detail
   const openApplication = (a: AppStatus) => {
