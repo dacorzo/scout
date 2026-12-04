@@ -1,5 +1,5 @@
 import type { Vacancy } from "@/lib/mock-data";
-import { DEFAULT_COMPANY_PROFILE } from "@/lib/company-profile";
+import { DEFAULT_COMPANY_PROFILE } from "@/lib/company-defaults";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 export type Step = 1 | 2 | 3 | 4 | 5;

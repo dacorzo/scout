@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { MOCK_COMPANY, MOCK_VACANCIES } from "@/lib/mock-data";
+import { api, errorMessage } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import {
   COMPANY_SIZES,
@@ -208,6 +209,22 @@ export default function CompanyPage() {
     }
     if (file.size > MAX_IMAGE_BYTES) {
       setNotice({ text: "La imagen pesa más de 1.5 MB. Prueba con una más ligera.", tone: "warn" });
+      return;
+    }
+    // Real accounts: the image goes to the backend and the page shows its public link
+    if (session?.mode === "new" && session.account.live) {
+      const form = new FormData();
+      form.append("archivo", file);
+      setNotice({ text: "Subiendo imagen…", tone: "ok" });
+      api<{ logo_url: string | null; portada_url: string | null }>(`/reclutador/empresa/imagen/${key === "logo" ? "logo" : "portada"}`, { method: "PUT", form })
+        .then((e) => {
+          const url = (key === "logo" ? e.logo_url : e.portada_url) ?? "";
+          // Already saved in the backend, so "Cancelar" shouldn't undo it
+          set(key, url);
+          setProfile((p) => ({ ...p, [key]: url }));
+          setNotice({ text: key === "logo" ? "Logo actualizado." : "Portada actualizada.", tone: "ok" });
+        })
+        .catch((err) => setNotice({ text: errorMessage(err), tone: "warn" }));
       return;
     }
     const reader = new FileReader();

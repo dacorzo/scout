@@ -1,3 +1,5 @@
+import { File as FsFile } from "expo-file-system";
+
 import type { RegisterDraft } from "@/components/register/draft";
 import { api, ApiError, supabase } from "@/lib/api";
 import { registerJobs, type Job, type Modality } from "@/lib/jobs";
@@ -159,6 +161,36 @@ async function findOne(catalog: string, name: string, extra = ""): Promise<Item 
   );
 }
 
+// Common ways to write a career → the name in the backend's catalog
+const CAREER_ALIASES: Record<string, string> = {
+  marketing: "Mercadotecnia",
+  contabilidad: "Contaduría",
+  "contaduria publica": "Contaduría",
+  comunicacion: "Ciencias de la Comunicación",
+  "administracion de empresas": "Administración",
+  "ciencias politicas": "Ciencia Política",
+  "data science": "Ciencia de Datos",
+  sistemas: "Ingeniería en Sistemas Computacionales",
+  computacion: "Ingeniería en Computación",
+  software: "Ingeniería de Software",
+  mecatronica: "Ingeniería Mecatrónica",
+  negocios: "Negocios Internacionales",
+};
+const FILLER = new Set(["licenciatura", "lic", "ingenieria", "ing", "carrera", "ciencias", "ciencia", "en", "de", "la", "y"]);
+
+/** The catalog career for what the student typed: exact, alias, then by its most specific word */
+async function findCareer(typed: string): Promise<Item | null> {
+  const direct = await findOne("carreras", typed);
+  if (direct) return direct;
+  const alias = CAREER_ALIASES[norm(typed).replace(/^(lic(enciatura)?|ing(enieria)?)\.? (en |de )?/, "")];
+  if (alias) return findOne("carreras", alias);
+  for (const word of norm(typed).split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !FILLER.has(w))) {
+    const hit = (await findOne("carreras", word)) ?? (CAREER_ALIASES[word] ? await findOne("carreras", CAREER_ALIASES[word]) : null);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 // Registration areas → the backend's areas de interés
 const AREA_NAMES: Record<string, string> = {
   Finanzas: "Finanzas",
@@ -194,17 +226,28 @@ async function skillId(name: string, tipo: "tecnica" | "blanda"): Promise<number
 
 const upload = (path: string, file: { uri: string; name: string; type: string }, fields: Record<string, string> = {}) => {
   const form = new FormData();
-  // React Native's FormData takes { uri, name, type } for files
-  form.append("archivo", file as unknown as Blob);
+  // Expo's fetch doesn't take React Native's { uri } file parts (it throws before sending);
+  // it reads any part with bytes(), so the file's contents go in directly
+  const part = { name: file.name, type: file.type, bytes: () => new FsFile(file.uri).bytes() };
+  form.append("archivo", part as unknown as Blob);
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   return api(path, { method: path.includes("imagen") ? "PUT" : "POST", form });
 };
+
+const imageType = (uri: string) => (uri.split("?")[0].split(".").pop()?.toLowerCase() === "png" ? "png" : "jpeg");
+
+/** Profile photo or cover → the backend */
+export function uploadProfileImage(cual: "foto" | "portada", uri: string) {
+  const ext = imageType(uri);
+  return upload(`/estudiante/perfil/imagen/${cual}`, { uri, name: `${cual}.${ext === "png" ? "png" : "jpg"}`, type: `image/${ext}` });
+}
 
 /**
  * Finish registration with everything the 4 steps collected. Problems with optional pieces
  * (a skill, a file) don't stop it; missing required data comes back as an ApiError.
  */
-export async function registerStudent(d: RegisterDraft): Promise<Yo> {
+/** `failed`: optional files that didn't upload (the registration still finishes) */
+export async function registerStudent(d: RegisterDraft): Promise<{ yo: Yo; failed: string[] }> {
   try {
     await api("/estudiante/registro", { method: "POST", body: { nombre_completo: d.name.trim(), es_mayor_de_edad: true, acepto_terminos: true } });
   } catch (e) {
@@ -214,7 +257,7 @@ export async function registerStudent(d: RegisterDraft): Promise<Yo> {
   const [ciudad, universidad, carrera, ciudades] = await Promise.all([
     findOne("ciudades", d.city).catch(() => null),
     findOne("universidades", d.university).catch(() => null),
-    findOne("carreras", d.major).catch(() => null),
+    findCareer(d.major).catch(() => null),
     Promise.all(d.cities.filter((c) => c !== "Otra").map((c) => findOne("ciudades", c).catch(() => null))),
   ]);
   const areas = await api<Item[]>("/catalogos/areas-interes");
@@ -223,6 +266,15 @@ export async function registerStudent(d: RegisterDraft): Promise<Yo> {
     .filter((x): x is number => !!x)
     .slice(0, 3);
   const semestre = parseInt(d.semester, 10);
+
+  // Stop before saving anything if the backend won't accept the registration, and say what's wrong
+  const missing = [
+    !universidad && (d.university.trim() ? `No encontramos «${d.university.trim()}»: elige tu universidad de la lista.` : "Falta tu universidad."),
+    !carrera && (d.major.trim() ? `No encontramos la carrera «${d.major.trim()}»: elígela de la lista.` : "Falta tu carrera."),
+    !Number.isFinite(semestre) && "Falta tu semestre.",
+    !areaIds.length && "Elige al menos un área de interés.",
+  ].filter((m): m is string => !!m);
+  if (missing.length) throw new ApiError(422, "validacion", "Para terminar tu registro faltan datos.", missing.map((mensaje) => ({ campo: "", mensaje })));
   const portfolio = d.portfolio.trim();
 
   await api("/estudiante/perfil", {
@@ -256,8 +308,9 @@ export async function registerStudent(d: RegisterDraft): Promise<Yo> {
 
   // Files and extras: best effort, one at a time (the default CV first, so it stays the default)
   const cvs = [...d.cvs].sort((a, b) => Number(b.name === d.defaultCv) - Number(a.name === d.defaultCv));
-  for (const f of cvs) await upload("/estudiante/documentos", { uri: f.uri, name: f.name, type: "application/pdf" }, { tipo: "cv" }).catch(() => null);
-  for (const f of d.letters) await upload("/estudiante/documentos", { uri: f.uri, name: f.name, type: "application/pdf" }, { tipo: "carta_recomendacion" }).catch(() => null);
+  const failed: string[] = [];
+  for (const f of cvs) await upload("/estudiante/documentos", { uri: f.uri, name: f.name, type: "application/pdf" }, { tipo: "cv" }).catch(() => failed.push(f.name));
+  for (const f of d.letters) await upload("/estudiante/documentos", { uri: f.uri, name: f.name, type: "application/pdf" }, { tipo: "carta_recomendacion" }).catch(() => failed.push(f.name));
   for (const a of d.activities) {
     if (!a.title.trim()) continue;
     await api("/estudiante/actividades", {
@@ -265,12 +318,10 @@ export async function registerStudent(d: RegisterDraft): Promise<Yo> {
       body: { titulo: a.title.trim(), organizacion: a.organization.trim() || null, descripcion: a.description.trim() || null },
     }).catch(() => null);
   }
-  if (d.photoUri) {
-    const ext = d.photoUri.split(".").pop()?.toLowerCase() === "png" ? "png" : "jpeg";
-    await upload("/estudiante/perfil/imagen/foto", { uri: d.photoUri, name: `foto.${ext === "png" ? "png" : "jpg"}`, type: `image/${ext}` }).catch(() => null);
-  }
+  if (d.photoUri) await uploadProfileImage("foto", d.photoUri).catch(() => failed.push("tu foto"));
 
-  return api<Yo>("/estudiante/registro/terminar", { method: "POST" });
+  const yo = await api<Yo>("/estudiante/registro/terminar", { method: "POST" });
+  return { yo, failed };
 }
 
 // ─── Descubrir ───────────────────────────────────────────────────────────────

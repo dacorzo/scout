@@ -31,6 +31,9 @@ export type NewAccount = {
   createdAt: string;
   /** Signed in with Supabase: the data comes from the backend, not from this browser */
   live?: boolean;
+  /** Public links to the logo and cover stored in the backend */
+  logo?: string;
+  cover?: string;
 };
 
 export type Session =

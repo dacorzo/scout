@@ -30,6 +30,8 @@ export type Empresa = {
   sitio_web: string | null;
   como_es_trabajar: string | null;
   estado_verificacion: Verificacion;
+  logo_url: string | null;
+  portada_url: string | null;
   creada_en: string;
   valores: { id: number; nombre: string }[];
   carreras: { id: number; nombre: string }[];
@@ -103,6 +105,8 @@ function accountFrom(yo: Yo, empresa: Empresa, email: string): NewAccount {
     reason: estado === "verificada" ? null : isFreeEmailDomain(domain) ? "personal" : "domain",
     createdAt: empresa.creada_en.slice(0, 10),
     live: true,
+    logo: empresa.logo_url ?? "",
+    cover: empresa.portada_url ?? "",
   };
 }
 
@@ -222,8 +226,9 @@ export type PublishResult =
   | { ok: false; id: string | null; message: string };
 
 /** Create the vacancy with all 5 steps and publish it. If publishing fails, it stays as a draft. */
-export async function publishVacancy(f: FormState): Promise<PublishResult> {
-  let id: number | null = null;
+/** `retryId`: the draft a previous failed attempt left behind, so retrying updates it instead of creating another */
+export async function publishVacancy(f: FormState, retryId?: string | null): Promise<PublishResult> {
+  let id: number | null = retryId ? Number(retryId) : null;
   try {
     const remote = f.mod === "Remoto";
     const ciudad_id = remote ? null : await findCityId(f.city).catch(() => null);
@@ -249,8 +254,8 @@ export async function publishVacancy(f: FormState): Promise<PublishResult> {
       duracion_meses: int(f.dur),
       fecha_inicio: f.start || null,
     };
-    const created = await api<{ id: number }>("/reclutador/vacantes", { method: "POST", body: datos });
-    id = created.id;
+    if (id === null) id = (await api<{ id: number }>("/reclutador/vacantes", { method: "POST", body: datos })).id;
+    else await api(`/reclutador/vacantes/${id}`, { method: "PATCH", body: datos });
     const base = `/reclutador/vacantes/${id}`;
 
     const [carreras, universidades, must, nice] = await Promise.all([
@@ -269,15 +274,15 @@ export async function publishVacancy(f: FormState): Promise<PublishResult> {
       return true;
     });
 
-    await Promise.all([
-      api(`${base}/carreras`, { method: "PUT", body: { ids: carreras } }),
-      api(`${base}/universidades`, { method: "PUT", body: { ids: universidades } }),
-      api(`${base}/habilidades`, { method: "PUT", body: { habilidades } }),
-      api(`${base}/responsabilidades`, { method: "PUT", body: { textos: lines(f.resp) } }),
-      api(`${base}/beneficios`, { method: "PUT", body: { textos: lines(f.benef) } }),
-      api(`${base}/preguntas`, {
-        method: "PUT",
-        body: {
+    const steps: [string, unknown][] = [
+      ["carreras", { ids: carreras }],
+      ["universidades", { ids: universidades }],
+      ["habilidades", { habilidades }],
+      ["responsabilidades", { textos: lines(f.resp) }],
+      ["beneficios", { textos: lines(f.benef) }],
+      [
+        "preguntas",
+        {
           preguntas: f.questions
             .filter((q) => q.text.trim())
             .map((q) => ({
@@ -286,12 +291,12 @@ export async function publishVacancy(f: FormState): Promise<PublishResult> {
               opciones: q.type === "Opción múltiple" ? q.opts.map((o) => o.trim()).filter(Boolean) : [],
             })),
         },
-      }),
-      api(`${base}/documentos-requeridos`, {
-        method: "PUT",
-        body: { documentos: f.docs.map((d) => DOCUMENTO[d]).filter(Boolean) },
-      }),
-    ]);
+      ],
+      ["documentos-requeridos", { documentos: f.docs.map((d) => DOCUMENTO[d]).filter(Boolean) }],
+    ];
+    // One at a time: each step locks the vacancy row, so sending them together makes them
+    // queue in the database until the last ones hit the statement timeout
+    for (const [path, body] of steps) await api(`${base}/${path}`, { method: "PUT", body });
 
     await api(`${base}/publicar`, { method: "POST" });
     rememberForm(String(id), f);

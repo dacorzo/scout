@@ -681,13 +681,16 @@ export default function VacancyForm(props: VacancyFormProps) {
   };
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  // Draft left in the backend by a failed attempt: "Publicar" again finishes that one
+  const failedId = useRef<string | null>(null);
   const publish = async () => {
     // Real account: the vacancy goes to the backend (all 5 steps) and is published there
     if (mode === "create" && isLive()) {
       setPublishing(true);
       setPublishError(null);
-      const res = await publishVacancy(f);
+      const res = await publishVacancy(f, failedId.current);
       if (!res.ok) {
+        failedId.current = res.id;
         setPublishing(false);
         setPublishError(res.message);
         return;

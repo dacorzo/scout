@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Calendar, ChevronDown, Person, Search } from "@/components/icons";
-import { CITIES, SEMESTERS, UNIVERSITIES, monthOptions, type StepProps } from "@/components/register/draft";
+import { CAREERS, CITIES, SEMESTERS, UNIVERSITIES, monthOptions, type StepProps } from "@/components/register/draft";
 import { Text } from "@/components/Text";
 import { Field, FieldLabel, OptionSheet, PrimaryButton, SelectField, Suggestions, normalize } from "@/components/ui";
 import { colors, fonts } from "@/constants/theme";
@@ -16,6 +16,7 @@ const GRADUATION = monthOptions(72); // up to 6 years out
 export function Step1Basics({ draft, set, onNext }: StepProps) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [uniFocused, setUniFocused] = useState(false);
+  const [majorFocused, setMajorFocused] = useState(false);
 
   const pickPhoto = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
@@ -23,6 +24,8 @@ export function Step1Basics({ draft, set, onNext }: StepProps) {
   };
 
   const uniQuery = normalize(draft.university);
+  const majorQuery = normalize(draft.major);
+  const majorMatches = CAREERS.filter((c) => normalize(c).includes(majorQuery) && c !== draft.major).slice(0, 6);
   const uniMatches = UNIVERSITIES.filter((u) => normalize(u).includes(uniQuery) && u !== draft.university).slice(0, 6);
 
   return (
@@ -75,7 +78,17 @@ export function Step1Basics({ draft, set, onNext }: StepProps) {
       <View style={{ flexDirection: "row", gap: 12 }}>
         <View style={{ flex: 1 }}>
           <FieldLabel>Carrera</FieldLabel>
-          <Field placeholder="Ej. Ciencia de Datos" accessibilityLabel="Carrera" value={draft.major} onChangeText={(v) => set("major", v)} autoCapitalize="sentences" />
+          <Field
+            placeholder="Ej. Ciencia de Datos"
+            accessibilityLabel="Carrera"
+            value={draft.major}
+            onChangeText={(v) => set("major", v)}
+            onFocus={() => setMajorFocused(true)}
+            onBlur={() => setTimeout(() => setMajorFocused(false), 150)}
+            autoCapitalize="sentences"
+            autoCorrect={false}
+          />
+          {majorFocused && <Suggestions items={majorMatches} onPick={(c) => set("major", c)} />}
         </View>
         <View style={{ width: 132 }}>
           <FieldLabel>Semestre actual</FieldLabel>
