@@ -6,7 +6,7 @@ import Animated, { Easing, FadeInDown, FadeOut, useAnimatedStyle, useReducedMoti
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EMPTY_DRAFT, type RegisterDraft } from "@/components/register/draft";
-import { supabase } from "@/lib/api";
+import { ApiError, supabase } from "@/lib/api";
 import { startLiveFrom } from "@/lib/auth";
 import { registerStudent } from "@/lib/live";
 import { profileFromDraft } from "@/lib/profile-data";
@@ -51,11 +51,13 @@ export default function Register() {
     if (data.session) {
       setSaving(true);
       try {
-        const yo = await registerStudent(draft);
+        const { yo, failed } = await registerStudent(draft);
         await startLiveFrom(yo);
         leave();
+        if (failed.length) Alert.alert("Tu cuenta está lista", `No pudimos subir ${failed.join(", ")}. Puedes subirlo después desde Editar perfil.`);
       } catch (e) {
-        Alert.alert("No pudimos terminar tu registro", e instanceof Error ? e.message : "Inténtalo de nuevo.");
+        const fields = e instanceof ApiError ? e.campos.map((c) => `• ${c.mensaje}`) : [];
+        Alert.alert("No pudimos terminar tu registro", fields.length ? fields.join("\n") : e instanceof Error ? e.message : "Inténtalo de nuevo.");
       } finally {
         setSaving(false);
       }

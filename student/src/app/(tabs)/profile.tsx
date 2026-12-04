@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
@@ -14,7 +14,9 @@ import { EditProfileSheet } from "@/components/EditProfileSheet";
 import { colors, fonts } from "@/constants/theme";
 import { rise } from "@/lib/motion";
 import { LEVELS, profileCompletion, type SkillLevel } from "@/lib/profile-data";
+import { errorMessage } from "@/lib/api";
 import { logOut } from "@/lib/auth";
+import { uploadProfileImage } from "@/lib/live";
 import { savedIds, store, superLikesLeft, useStudent } from "@/lib/student-store";
 
 const COVER_H = 340; // cover photo / gradient behind the hero
@@ -51,7 +53,9 @@ export default function ProfileScreen() {
 
   const pickCover = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [16, 9], quality: 0.8 });
-    if (!res.canceled) store.setProfile({ cover: res.assets[0].uri }); // TODO: upload to Supabase Storage
+    if (res.canceled) return;
+    store.setProfile({ cover: res.assets[0].uri });
+    if (student.account === "live") uploadProfileImage("portada", res.assets[0].uri).catch((e) => Alert.alert("No pudimos subir tu portada", errorMessage(e)));
   };
 
   let n = 0; // entrance stagger
@@ -252,6 +256,12 @@ export default function ProfileScreen() {
           onSave={(v) => {
             store.setProfile(v);
             setEditing(false);
+            // Real accounts: a newly picked photo or cover (a local file) goes to the backend
+            if (student.account === "live") {
+              const changed = ([["foto", v.photo, photo], ["portada", v.cover, cover]] as const).filter(([, next, prev]) => next && next !== prev && next.startsWith("file:"));
+              for (const [cual, uri] of changed)
+                uploadProfileImage(cual, uri!).catch((e) => Alert.alert(cual === "foto" ? "No pudimos subir tu foto" : "No pudimos subir tu portada", errorMessage(e)));
+            }
           }}
         />
       )}

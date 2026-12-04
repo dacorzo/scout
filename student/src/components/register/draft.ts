@@ -57,6 +57,49 @@ export type StepProps = {
 
 // ─── Options ─────────────────────────────────────────────────────────────────
 export const CITIES = ["Ciudad de México", "Guadalajara", "Monterrey", "Puebla", "Querétaro", "Mérida", "Otra"];
+/** Same as the backend's `carrera` catalog: registration only accepts these */
+export const CAREERS = [
+  "Actuaría",
+  "Administración",
+  "Administración Pública",
+  "Arquitectura",
+  "Biología",
+  "Ciencia de Datos",
+  "Ciencia Política",
+  "Ciencias de la Comunicación",
+  "Contaduría",
+  "Derecho",
+  "Diseño",
+  "Diseño Gráfico",
+  "Economía",
+  "Enfermería",
+  "Finanzas",
+  "Física",
+  "Ingeniería Ambiental",
+  "Ingeniería Biomédica",
+  "Ingeniería Civil",
+  "Ingeniería de Software",
+  "Ingeniería Eléctrica",
+  "Ingeniería Electrónica",
+  "Ingeniería en Computación",
+  "Ingeniería en Sistemas Computacionales",
+  "Ingeniería en Telecomunicaciones",
+  "Ingeniería Industrial",
+  "Ingeniería Mecánica",
+  "Ingeniería Mecatrónica",
+  "Ingeniería Química",
+  "Matemáticas",
+  "Matemáticas Aplicadas",
+  "Medicina",
+  "Mercadotecnia",
+  "Negocios Internacionales",
+  "Pedagogía",
+  "Psicología",
+  "Química",
+  "Relaciones Internacionales",
+  "Sociología",
+  "Turismo",
+];
 export const UNIVERSITIES = ["UNAM", "IPN", "ITAM", "Universidad Iberoamericana", "Tec de Monterrey", "UAM", "Universidad Anáhuac", "Universidad La Salle"];
 export const SEMESTERS = ["1.º", "2.º", "3.º", "4.º", "5.º", "6.º", "7.º", "8.º", "9.º", "10.º o más"];
 export const AREAS = ["Finanzas", "Tecnología", "Marketing", "Consultoría", "Sostenibilidad", "Datos y analítica", "Diseño", "Operaciones", "Recursos humanos", "Legal"];
