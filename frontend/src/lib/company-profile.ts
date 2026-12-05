@@ -1,5 +1,5 @@
 import { DEFAULT_COMPANY_PROFILE, type CompanyProfile } from "@/lib/company-defaults";
-import { getSession, scopedKey, type NewAccount } from "@/lib/session";
+import { getSession, scopedKey, type NewAccount } from "@/lib/legacy-session";
 
 /**
  * Editable company profile ("Perfil de empresa"). Name, verification and metrics are

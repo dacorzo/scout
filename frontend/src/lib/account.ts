@@ -1,5 +1,5 @@
 import { MOCK_RECRUITER } from "@/lib/mock-data";
-import { getSession, scopedKey } from "@/lib/session";
+import { getSession, scopedKey } from "@/lib/legacy-session";
 
 /**
  * Recruiter account settings (Mi cuenta).

@@ -11,7 +11,7 @@ import { vacancyEditsKey, vacancyToForm, type FormState } from "@/lib/vacancy-fo
 import { matchTier } from "@/lib/candidate-stages";
 import { notFound, useRouter, useSearchParams } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
-import { getSession, useSession } from "@/lib/session";
+import { getSession, useSession } from "@/lib/legacy-session";
 import EmptyState from "@/components/EmptyState";
 import Link from "next/link";
 import CandidateModal from "./CandidateModal";

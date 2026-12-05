@@ -24,7 +24,7 @@ export interface CompanyProfile {
 export const COMPANY_SIZES = [
   "1–10 personas",
   "11–20 personas",
-  "20–50 personas",
+  "21–50 personas",
   "51–200 personas",
   "201–1,000 personas",
   "Más de 1,000 personas",

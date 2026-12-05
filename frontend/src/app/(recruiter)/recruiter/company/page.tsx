@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import Link from "next/link";
 import { MOCK_COMPANY, MOCK_VACANCIES } from "@/lib/mock-data";
 import { api, errorMessage } from "@/lib/api";
-import { useSession } from "@/lib/session";
+import { useSession } from "@/lib/legacy-session";
 import {
   COMPANY_SIZES,
   DEFAULT_COMPANY_PROFILE,

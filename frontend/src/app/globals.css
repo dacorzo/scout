@@ -127,6 +127,12 @@ a { color: inherit; }
 
 }
 
+/* Encabezado entre teléfono y computadora: sin «Empresas» para que nada se encime (falla 30) */
+@media (max-width: 1180px) and (min-width: 761px) {
+  .rc-sub { display: none !important; }
+  .rc-header .nav-pill { padding: 0 14px !important; }
+}
+
 /* ─── Header nav pills ─────────────────────────────────────────────────────── */
 .nav-pill { transition: background .15s, color .15s; }
 .nav-pill:not([aria-current]):hover { background: rgba(245,245,240,0.08) !important; color: #f5f5f0 !important; }

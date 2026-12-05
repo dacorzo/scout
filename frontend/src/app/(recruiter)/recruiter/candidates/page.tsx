@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MOCK_CANDIDATES, MOCK_VACANCIES, STAGE_LABELS, type Candidate, type PipelineStage } from "@/lib/mock-data";
 import { candidateHref, loadStages, matchTier, vacancyOf } from "@/lib/candidate-stages";
-import { useSession } from "@/lib/session";
+import { useSession } from "@/lib/legacy-session";
 import EmptyState from "@/components/EmptyState";
 
 type Stage = Candidate["stage"];

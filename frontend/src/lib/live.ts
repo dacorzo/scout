@@ -1,7 +1,7 @@
 import { api, apiAll, ApiError, supabase } from "@/lib/api";
 import { isFreeEmailDomain } from "@/lib/email-domains";
 import type { Vacancy } from "@/lib/mock-data";
-import { endSession, getSession, setLiveSession, setSessionVacancies, type NewAccount } from "@/lib/session";
+import { endSession, getSession, setLiveSession, setSessionVacancies, type NewAccount } from "@/lib/legacy-session";
 import { vacancyEditsKey, type FormState } from "@/lib/vacancy-form";
 
 /**

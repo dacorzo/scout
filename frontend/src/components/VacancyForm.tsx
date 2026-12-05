@@ -13,7 +13,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MOCK_COMPANY, MOCK_VACANCIES } from "@/lib/mock-data";
-import { addSessionVacancy, getSession, useSession } from "@/lib/session";
+import { addSessionVacancy, getSession, useSession } from "@/lib/legacy-session";
 import { isLive, publishVacancy } from "@/lib/live";
 import { goBack, previousPath } from "@/lib/nav-history";
 import { loadCompanyProfile } from "@/lib/company-profile";

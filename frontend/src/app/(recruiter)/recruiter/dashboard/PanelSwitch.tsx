@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import EmptyState from "@/components/EmptyState";
 import { hasSavedCompanyProfile } from "@/lib/company-profile";
-import { scopedKey, useSession, type NewAccount } from "@/lib/session";
+import { scopedKey, useSession, type NewAccount } from "@/lib/legacy-session";
 import type { Vacancy } from "@/lib/mock-data";
 
 const sheet = { flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: "#0d0d0d", padding: "40px 40px 64px", boxSizing: "border-box" as const };

@@ -32,7 +32,20 @@ export class ApiError extends Error {
 
 type Options = { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal };
 
-export async function api<T = unknown>(path: string, { method = "GET", body, form, signal }: Options = {}): Promise<T> {
+export async function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
+  try {
+    return await call<T>(path, opts);
+  } catch (e) {
+    // El comprobante caducó: se renueva con Supabase y se repite una vez (docs/api.md, «Errores»)
+    if (e instanceof ApiError && e.tipo === "sesion_caducada") {
+      const { data } = await supabase().auth.refreshSession();
+      if (data.session) return call<T>(path, opts);
+    }
+    throw e;
+  }
+}
+
+async function call<T>(path: string, { method = "GET", body, form, signal }: Options): Promise<T> {
   const { data } = await supabase().auth.getSession();
   const token = data.session?.access_token;
   const headers: Record<string, string> = {};
@@ -82,12 +95,22 @@ export async function apiAll<T>(path: string, max = 5): Promise<T[]> {
   return out;
 }
 
-/** A readable message for any error thrown by api() or Supabase. */
+/** El mensaje del backend tal cual (D4); con error interno, también el número de petición. */
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
-    const fields = e.campos.map((c) => c.mensaje).filter((m) => m && m !== e.message);
-    return [e.message, ...fields].join(" ");
+    const msg = e.tipo === "error_interno" && e.peticion ? `${e.message} (petición ${e.peticion})` : e.message;
+    return msg;
   }
-  if (e instanceof Error && e.message) return e.message;
+  if (e instanceof Aviso) return e.message;
+  // Cualquier otro error (p. ej. de Supabase) puede venir en inglés o con nombres internos: nunca se muestra tal cual
   return "Algo salió mal. Inténtalo de nuevo.";
+}
+
+/** Un error con un mensaje ya escrito para la persona (en español y claro). */
+export class Aviso extends Error {}
+
+/** Los errores por campo (`campos`) como { campo: mensaje }, para marcar cada uno junto a su campo. */
+export function fieldErrors(e: unknown): Record<string, string> {
+  if (!(e instanceof ApiError)) return {};
+  return Object.fromEntries(e.campos.map((c) => [c.campo, c.mensaje]));
 }

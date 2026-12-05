@@ -31,8 +31,10 @@ Encargo: `docs/encargos/ENCARGO-ARREGLAR-RECLUTADOR.md`. Si la sesión se corta,
 ## Etapas
 
 - [x] 0. Ubicarse — inventario arriba.
-- [ ] 1. Que compile (falla 1)
-- [ ] 2. Sesión y cuenta
+- [x] 1. Que compile (falla 1) — commit `8363c6a`. El build ya pasaba en `main` (David, `50e8094`). Se agregó `import "client-only"` en `session.ts`, `api.ts` y `supabase/client.ts` (si algo del servidor los importa, el build lo dice claro), `.github/workflows/frontend.yml` (npm ci, lint, build en cada push) y `reclutador` en `backend.yml`. `docker compose up --build`: backend `/health/listo` ok, frontend 200 en `/` y `/recruiter/vacancies/new`. `NEXT_PUBLIC_PROVEEDORES` agregado a Dockerfile y docker-compose.
+- [x] 2. Sesión y cuenta (5, 6, 7, 11, 14, 15*, 17, 20, 23, 32) — `lib/session.ts` nuevo (Supabase + `GET /yo` + `GET /empresa`, sin demo), guardia en el layout (sin sesión → `/?siguiente=…`; registro a medias → `/signup` en su paso; estudiante → «Esta sección es sólo para reclutadores»), campana con `/notificaciones/no-leidas` cada minuto, Mi cuenta real (perfil, contraseña D6, equipo D8; preferencias de notificaciones quitadas: el backend no las guarda), «¿Olvidaste tu contraseña?» + `/restablecer` (D7, acepta enlace con `?code=` o con `#access_token`), botones de Google/Microsoft según `NEXT_PUBLIC_PROVEEDORES`, login a 390px. Probado con `e2.mjs`/`e2b.mjs`. *15 se cierra en el Panel (etapa 4).
+  - D7: no se mandaron correos reales a dominios de prueba (rebotarían); se comprobó que la pantalla pide `/recover` con `redirect_to=http://localhost:3000/restablecer` y el enlace se probó con uno generado por Supabase (admin `generate_link`): Supabase **sí acepta** esa dirección.
+  - Pantallas aún sin reescribir usan `lib/legacy-session.ts` (copia temporal de la sesión vieja); se borra al terminar.
 - [ ] 3. Registro y perfil de empresa
 - [ ] 4. Vacantes
 - [ ] 5. Candidatos y tablero

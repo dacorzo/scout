@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MOCK_VACANCIES, type Vacancy } from "@/lib/mock-data";
-import { useSession } from "@/lib/session";
+import { useSession } from "@/lib/legacy-session";
 import EmptyState from "@/components/EmptyState";
 import { DRAFT_PROGRESS, STEP_NAMES, loadDraft, type Step } from "@/lib/vacancy-form";
 
