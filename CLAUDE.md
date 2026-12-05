@@ -36,29 +36,31 @@ Pestañas: `student/src/app/(tabs)/` (Inicio = `home.tsx`, Descubrir = `discover
 
 ```
 frontend/src/app/
-  page.tsx                    → /                      (Login)
-  signup/page.tsx             → /signup                (Registro de empresa, 4 pasos)
+  page.tsx                    → /                      (Iniciar sesión, Supabase Auth)
+  signup/page.tsx             → /signup                (Registro de empresa, 4 pasos; también termina un registro a medias)
+  restablecer/page.tsx        → /restablecer           (nueva contraseña desde el correo)
+  estudiantes/page.tsx        → /estudiantes           («esta sección es sólo para reclutadores»)
+  not-found.tsx               → 404 en español
   (recruiter)/
     recruiter/
       page.tsx                → /recruiter             (redirige al Panel)
-      dashboard/page.tsx      → /recruiter/dashboard   (Panel + WelcomeCard para cuentas nuevas)
+      dashboard/page.tsx      → /recruiter/dashboard   (Panel: GET /reclutador/panel)
       vacancies/
-        page.tsx              → /recruiter/vacancies   (Mis vacantes)
-        new/page.tsx          → /recruiter/vacancies/new  (Publicar vacante)
-        success/page.tsx      → /recruiter/vacancies/success
-        [id]/page.tsx         → /recruiter/vacancies/v1, v2…  (Detalle + kanban)
-        [id]/edit/page.tsx    → editar vacante / continuar borrador
-        [id]/CandidateModal.tsx, DocReview.tsx, CandidateProfile.tsx  (se abren sobre el detalle)
+        page.tsx              → /recruiter/vacancies   (Mis vacantes, ?estado=)
+        new/page.tsx          → /recruiter/vacancies/new  (components/VacancyForm.tsx)
+        success/page.tsx      → /recruiter/vacancies/success?id=
+        [id]/page.tsx         → /recruiter/vacancies/{id}  (Detalle + tablero Candidatos.tsx)
+        [id]/edit/page.tsx    → editar vacante / continuar borrador (?paso=N)
       candidates/
-        page.tsx              → /recruiter/candidates  (Candidatos de todas las vacantes)
-        [id]/page.tsx         → redirige a /recruiter/vacancies/{vacante}?candidate={id}
+        page.tsx              → /recruiter/candidates  (Buscar estudiantes · ?lista=guardados)
+        [id]/page.tsx         → /recruiter/candidates/{estudiante}  (perfil, CV, guardar, invitar)
       company/page.tsx        → /recruiter/company     (Perfil de empresa)
-      account/page.tsx        → /recruiter/account     (Mi cuenta: perfil, contraseña, notificaciones, equipo)
-      layout.tsx              → layout compartido del lado reclutador (header, nav, transiciones)
+      account/page.tsx        → /recruiter/account     (Mi cuenta: perfil, contraseña, equipo)
+      layout.tsx              → guardia de sesión, header, campana (components/NotifDrawer.tsx), transiciones
   layout.tsx                  → root layout
 ```
 
-**Deep links a candidatos:** `/recruiter/vacancies/{id}?candidate={cdX}` abre DocReview (aplicó), CandidateProfile (entrevista/oferta) o CandidateModal (resto) según la etapa, y quita el parámetro. Usa `candidateHref()` de `lib/candidate-stages.ts`. No uses localStorage para pasar estado entre pantallas.
+**Deep links a candidatos:** `/recruiter/vacancies/{vacante}?candidate={postulación}` abre la ficha del candidato (`components/CandidatoPanel.tsx`) y quita el parámetro. Los pasos del proceso (invitar, entrevista, oferta, rechazar, retirar oferta) están en `components/Pasos.tsx`. No uses localStorage para pasar estado entre pantallas.
 
 El `layout.tsx` del grupo `(recruiter)` NO envuelve en `<main>` ni en sheet blanco — cada `page.tsx` controla su propio fondo y sheet.
 
@@ -66,7 +68,7 @@ El `layout.tsx` del grupo `(recruiter)` NO envuelve en `<main>` ni en sheet blan
 
 **Keyframes:** los `<style>` de cada componente son globales. Prefija los nombres de `@keyframes` con el del componente (`nd-`, `dr-`, `cp-`…) para que no se pisen.
 
-**Cuenta demo vs. cuenta nueva:** `lib/session.ts`. Login (`/`) abre la cuenta demo (TechWave, mock data); `/signup` abre una cuenta nueva y vacía con los datos del registro. Las pantallas leen `useSession()` (null mientras no se sabe → sheet en blanco) en vez de importar mock data directo, y usan `EmptyState` (`components/EmptyState.tsx`) cuando no hay datos.
+**Sesión y datos:** `lib/session.ts` = sesión de Supabase + `GET /v1/yo` + `GET /v1/reclutador/empresa`; no hay cuenta demo ni datos de muestra. Cada pantalla pide lo suyo al backend con `api()` / `apiAll()` de `lib/api.ts` y muestra los errores del backend tal cual (`{error:{tipo,mensaje,campos}}`). Las pantallas leen `useSession()` (null mientras no se sabe → sheet en blanco).
 
 **Teléfono (≤ 760px):** las pantallas usan estilos inline, así que el layout móvil se hace con clases de `globals.css`: `m-stack` (una columna), `m-2col`, `m-pad` (gutters de 16px), `m-kanban` (columnas con scroll horizontal), `m-wrap`. Agrégalas a cualquier grid nuevo de varias columnas.
 
@@ -111,54 +113,9 @@ El sheet es el panel blanco con bordes redondeados que flota sobre el fondo verd
 
 En Panel el sheet empieza más abajo (debajo de la zona verde de stats). En todas las demás pantallas el sheet sube hasta casi el top del nav.
 
-## Mock data
+## Datos
 
-Archivo: `frontend/src/lib/mock-data.ts`
-
-Tipos principales alineados con el schema de la base:
-
-```ts
-// Vacante → tabla `vacante`
-type Vacancy = {
-  id: string;           // "v1", "v2" en mock; INTEGER en DB
-  title: string;        // vacante.titulo
-  area: string;         // vacante.departamento
-  companyId: string;    // vacante.empresa_id
-  status: "active" | "draft";  // vacante.estado ("activa" | "borrador" en DB)
-  applicants: number;   // calculado en vista resumen_vacante.interesados
-  newApplicants: number;// resumen_vacante.por_revisar
-  createdAt: string;
-  salary?: string;
-  closingDate?: string; // vacante.fecha_limite
-};
-
-// Candidato → tabla `postulacion` + `estudiante`
-type Candidate = {
-  id: string;           // postulacion.id en DB
-  name: string;         // estudiante.nombre_completo
-  university: string;   // universidad.nombre
-  career: string;       // carrera.nombre
-  semester: string;     // estudiante.semestre, ej. "8vo semestre"
-  gpa: number;          // estudiante.promedio
-  avatarInitials: string;
-  avatarColor: string;
-  match: number;        // vista match_estudiante_vacante.porcentaje_match
-  superLike?: boolean;  // postulacion.es_super_like
-  stage: "sugerido" | "mostro_interes" | "invitado_a_aplicar" | "aplico" | "entrevista" | "oferta" | "rechazado";
-  // en DB: postulacion.estado = "interesado" | "invitado" | "aplico" | "entrevista" | "oferta" | "rechazado"
-};
-```
-
-**Mapeo de stages mock → DB:**
-| Mock (frontend) | DB `estado_postulacion` |
-|---|---|
-| `mostro_interes` | `interesado` |
-| `invitado_a_aplicar` | `invitado` |
-| `aplico` | `aplico` |
-| `entrevista` | `entrevista` |
-| `oferta` | `oferta` |
-| `rechazado` | `rechazado` |
-| `sugerido` | (no existe en DB — son candidatos con match alto sin postulación) |
+La app del reclutador no usa datos de muestra: todo sale del backend (`docs/api.md`). Tipos en `frontend/src/lib/types.ts`, con los mismos nombres que la API. Las columnas del tablero son los estados de `postulacion` (interesado → invitado → aplico → entrevista → oferta → contratado, y rechazado aparte) y sus títulos vienen de `etiqueta_reclutador`.
 
 ## Match
 
@@ -176,39 +133,23 @@ Tiers visuales:
 1. **Sin Demo reset boxes en Next.js.** El card "Reiniciar demo" es solo para artifacts de diseño. Nunca en código real.
 2. **Sin `<a>` anidado dentro de `<Link>`.** `<Link>` ya renderiza `<a>`. Los CTAs dentro de un card-link deben ser `<span>`.
 3. **Cards navegables:** envolver el `<article>` completo en `<Link>` para que todo el card sea clickeable. Cards de borrador: sin link.
-4. **Datos estáticos primero.** Todas las pantallas usan mock data antes de conectar Supabase.
+4. **Sin datos de muestra en el reclutador.** Todo sale del backend; si algo no existe en la API, no se inventa.
 5. **Layout sin `<main>`.** El layout del grupo recruiter no envuelve en sheet — cada página lo hace.
 
 ## Pantallas construidas (lado reclutador)
 
-Todas con mock data / localStorage hasta conectar Supabase.
-
-| Pantalla | Ruta | Estado |
-|---|---|---|
-| Login | `/` | ✅ mock (cualquier dato entra al Panel) |
-| Registro de empresa | `/signup` | ✅ mock, 4 pasos; verificación por dominio (`lib/email-domains.ts`) |
-| Panel (Dashboard) | `/recruiter/dashboard` | ✅ mock, WelcomeCard para cuentas nuevas |
-| Mis vacantes | `/recruiter/vacancies` | ✅ mock, filtros por estado |
-| Publicar / editar vacante | `/recruiter/vacancies/new`, `[id]/edit` | ✅ mock, 5 pasos, borradores |
-| Detalle de vacante | `/recruiter/vacancies/[id]` | ✅ mock, kanban con drag, filtros por match |
-| Modal candidato · Revisión de documentos · Perfil del candidato | sobre el detalle (`?candidate=`) | ✅ mock |
-| Candidatos | `/recruiter/candidates` | ✅ mock, filtros por etapa + búsqueda |
-| Perfil de empresa | `/recruiter/company` | ✅ mock, editable |
-| Mi cuenta | `/recruiter/account` | ✅ mock: perfil, contraseña, notificaciones, equipo |
+Todas conectadas al backend (encargo «Arreglar reclutador», rama `reclutador`; ver `docs/encargos/INFORME-ARREGLAR-RECLUTADOR.md`): iniciar sesión, registro, restablecer contraseña, Panel, Mis vacantes, Publicar / editar vacante, éxito, Detalle de vacante con tablero y ficha del candidato, Candidatos (buscar y guardados), perfil del estudiante, Perfil de empresa, Mi cuenta, notificaciones, 404.
 
 ## Pendiente
 
 - Links reales para "Descarga la app" (login) y Términos / Aviso de privacidad (signup).
-- Al conectar backend: vacantes publicadas en Mis vacantes, candidatos por vacante, auth y protección de rutas, verificación de empresa (`empresa.verificada` solo tras confirmar correo y nunca con correo personal — repetir la regla en el backend), notificaciones persistentes, badge "Empresa verificada" desde la DB.
-- Las descargas de CV generan HTML; serán PDFs reales con Supabase Storage.
-- DocReview no tiene layout de teléfono todavía.
-- No existe la etapa "contratado" en el frontend (sí en la DB).
+- Nivel por habilidad de la vacante (D12) y agregar universidades nuevas (D13): necesitan cambiar la base.
 
 ## Polish backlog (prioridades)
 
 - [x] Sheet slide on nav — CSS en `globals.css` (sin Framer Motion), distancia medida en el layout
 - [x] Page transition — el contenido hace fade + translateY; el sheet no
-- [ ] Kanban card hover — box-shadow + translateY(-1px), 150ms
+- [x] Kanban card hover — box-shadow + translateY(-1px), 150ms
 - [ ] Bar chart grow — scaleY 0→1, 0.7s
 - [ ] Scout SVG logo en nav (reemplaza texto "Scout")
 - [x] Bell/notification icon en nav

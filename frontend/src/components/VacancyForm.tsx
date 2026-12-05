@@ -183,11 +183,13 @@ export default function VacancyForm({ id }: { id?: number }) {
   const [veniaDePublicar] = useState(() => !!sp.get("publicar"));
   const prefilled = useRef(false);
 
-  const load = () => {
+  /** `vigente` evita que una respuesta vieja (otra carga que ya se reemplazó) borre lo que se escribió. */
+  const load = (vigente: () => boolean = () => true) => {
     if (!id) return;
     setLoadError(null);
     api<Vacante>(`/reclutador/vacantes/${id}`)
       .then((v) => {
+        if (!vigente()) return;
         serverRef.current = v;
         setServer(v);
         setF(toForm(v));
@@ -199,9 +201,16 @@ export default function VacancyForm({ id }: { id?: number }) {
           setMsg({ tone: "error", text: <>Para publicar la vacante faltan datos. Falta: {v.faltan_para_publicar.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}.</> });
         }
       })
-      .catch((e) => setLoadError(errorMessage(e)));
+      .catch((e) => vigente() && setLoadError(errorMessage(e)));
   };
-  useEffect(load, [id, veniaDePublicar]);
+  useEffect(() => {
+    let vigente = true;
+    load(() => vigente);
+    return () => {
+      vigente = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, veniaDePublicar]);
 
   // Vacante nueva: «Así es la vida aquí» empieza con lo que la empresa escribió en su perfil
   useEffect(() => {
@@ -215,7 +224,7 @@ export default function VacancyForm({ id }: { id?: number }) {
   if (loadError)
     return (
       <div className="page-sheet m-pad" style={sheet}>
-        <ErrorBox message={loadError} onRetry={load} />
+        <ErrorBox message={loadError} onRetry={() => load()} />
       </div>
     );
   if (!f)

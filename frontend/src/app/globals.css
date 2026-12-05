@@ -115,7 +115,7 @@ a { color: inherit; }
 
   /* Header: logo + actions on top, nav pills scroll underneath */
   .rc-header { grid-template-columns: minmax(0, 1fr) auto !important; padding: 16px 16px 12px !important; row-gap: 14px !important; }
-  .rc-nav { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .rc-nav { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; justify-content: flex-start !important; }
   .rc-nav::-webkit-scrollbar { display: none; }
   .rc-sub { display: none !important; }
 

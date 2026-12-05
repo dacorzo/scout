@@ -130,6 +130,14 @@ function Blocked({ message, retry }: { message: string; retry?: boolean }) {
 function Header({ onOpenNotifs, unread, onNavigate, showNav }: { onOpenNotifs: () => void; unread: number; onNavigate: (href: string) => (e: MouseEvent<HTMLAnchorElement>) => void; showNav: boolean }) {
   const hasUnread = unread > 0;
   const pathname = usePathname();
+  const navRef = useRef<HTMLElement>(null);
+  // En el celular el menú se desliza de lado: la pestaña de la pantalla actual siempre queda a la vista.
+  useEffect(() => {
+    const nav = navRef.current;
+    const a = nav?.querySelector<HTMLElement>("[aria-current=page]");
+    if (!nav || !a || nav.scrollWidth <= nav.clientWidth) return;
+    nav.scrollLeft = Math.max(0, a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2);
+  }, [pathname, showNav]);
   return (
     <header className="rc-header" style={{ padding: "28px 40px 20px", display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", alignItems: "center", gap: 24 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, whiteSpace: "nowrap", flex: "none" }}>
@@ -141,7 +149,7 @@ function Header({ onOpenNotifs, unread, onNavigate, showNav }: { onOpenNotifs: (
         <div className="rc-sub" style={{ width: 1, height: 18, background: "rgba(245,245,240,0.25)" }} />
         <span className="rc-sub" style={{ fontSize: 16, fontWeight: 400, color: "rgba(245,245,240,0.6)" }}>Empresas</span>
       </div>
-      <nav className="rc-nav" aria-label="Principal" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minWidth: 0, visibility: showNav ? "visible" : "hidden" }}>
+      <nav ref={navRef} className="rc-nav" aria-label="Principal" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minWidth: 0, visibility: showNav ? "visible" : "hidden" }}>
         {NAV.map(({ href, label }) => {
           const active = pathname.startsWith(href);
           return (
