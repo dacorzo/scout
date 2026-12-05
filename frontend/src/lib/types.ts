@@ -294,8 +294,9 @@ export type PerfilDeEstudiante = EstudianteTarjeta & {
   areas_interes: Ref[];
   habilidades: (Ref & { tipo?: string; nivel?: string | null })[];
   idiomas: (Ref & { nivel?: string | null })[];
-  experiencias: { id: number; puesto?: string; empresa?: string; descripcion?: string | null }[];
-  proyectos: { id: number; titulo?: string; nombre?: string; descripcion?: string | null }[];
+  experiencias: { id: number; organizacion: string; puesto: string; fecha_inicio: string; fecha_fin: string | null; descripcion: string | null }[];
+  actividades: { id: number; titulo: string; organizacion: string | null; descripcion: string | null }[];
+  proyectos: { id: number; titulo: string; categoria: string | null; anio: number | null; descripcion: string | null; herramientas: string | null; enlace: string | null }[];
   postulaciones: { id: number; vacante_id: number; vacante_titulo: string; estado: EstadoPostulacion; es_super_like: boolean; creada_en: string }[];
   guardado: boolean;
   match: { porcentaje_match: number; compatibilidad: Compatibilidad } | null;

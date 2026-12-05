@@ -43,7 +43,7 @@ Encargo: `docs/encargos/ENCARGO-ARREGLAR-RECLUTADOR.md`. Si la sesión se corta,
   - D13 (universidad nueva): **no se hizo**: el backend no tiene llamada para proponer universidades (sí la lista con buscador).
   - Se descubrió que `window.history.replaceState` hace que Next vuelva a montar la pantalla: por eso se usa `router.replace` a la edición del id con `?paso=` (y `&publicar=1` si «Publicar» falló sobre un borrador recién creado, para volver a marcar lo que falta).
   - Borrados: `PanelSwitch.tsx`, `PipelineBoard.tsx`, `vacancy-form.ts`, `live.ts`, `account.ts`, `company-profile.ts`. `candidates/` y los modales viejos del detalle se reescriben en la etapa 5.
-- [ ] 5. Candidatos y tablero
+- [x] 5. Candidatos y tablero (2, 18, 29; D15–D17) — Tablero nuevo (`vacancies/[id]/Candidatos.tsx`): columnas = estados del backend (interesado → contratado), títulos de `etiqueta_reclutador`; filtros de match, super likes y orden (match / reciente) van como parámetros a `GET /vacantes/{id}/postulaciones`. Arrastrar una tarjeta (o «Mover a…» en el celular) llama al paso de esa columna (invitar, entrevista, oferta, rechazar); si el backend no deja, se muestra su mensaje (29). Zona «Suelta aquí para rechazar» y lista «fuera del proceso». Ficha del candidato (`components/CandidatoPanel.tsx`): lo que escribió, documentos (Ver / Descargar piden una liga nueva cada vez, D17; Aprobar / Pedir cambios), respuestas, entrevistas, oferta (retirar), rechazo con motivo interno y mensaje al estudiante (D16), notas compartidas o privadas con respuestas, historial. Pasos en `components/Pasos.tsx`. Sugeridos (sólo vacante activa y empresa verificada), Buscar estudiantes y Guardados en Candidatos; perfil del estudiante con CV real, guardar e invitar. `?candidate=` abre la ficha. Borrados: CandidateModal, DocReview, CandidateProfile, ConfirmMove, RejectCandidate, MoveBlockedToast, EmptyState, usePipelineDrag, candidate-stages, pipeline-rules, legacy-session, scroll-lock, mock-data. A 390 px: el tablero se desplaza de lado (había un texto para lectores de pantalla con `position:absolute` que ensanchaba la página). Probado con `e5.mjs` (26 comprobaciones; B ve sólo la nota compartida; contratado cuando el estudiante acepta).
 - [ ] 6. Notificaciones
 - [ ] 7. Lo que queda
 - [ ] 8. Comprobación completa
@@ -54,5 +54,7 @@ Encargo: `docs/encargos/ENCARGO-ARREGLAR-RECLUTADOR.md`. Si la sesión se corta,
 - Falla 29 (backend): `app/estados.py` `mensaje_de_cambio`: «todavía no puede pasar a X: primero tiene que pasar por Y» y «primero retira la oferta». Se cambiaron 2 pruebas que exigían el mensaje viejo (ahora exigen el nuevo, exacto) y se agregaron casos. `docs/api.md` actualizado. 259/259.
 
 ## Decisiones sobre la marcha
+
+- Pruebas: el super like de cada corrida de `e5.mjs` lo da el primer estudiante de prueba con prioridades libres (5 por semana, lo cuenta la base); si no hay, se crea otro `@prueba-scout.mx`.
 
 - Plan: la app del reclutador se reescribe alrededor de una sola fuente: `lib/session.ts` = sesión de Supabase + `GET /yo`; sin cuenta demo. Cada pantalla pide lo suyo al backend (`lib/recruiter-api.ts`).
