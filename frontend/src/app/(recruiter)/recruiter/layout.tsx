@@ -8,7 +8,6 @@ import { loadSession, signOut, useSession } from "@/lib/session";
 import NotifDrawer from "@/components/NotifDrawer";
 import { Btn, C, UI_CSS } from "@/components/ui";
 import { recordNavigation } from "@/lib/nav-history";
-import { loadLiveSession } from "@/lib/live"; // TEMPORAL: llena la sesión vieja para las pantallas aún no reescritas
 
 const NAV = [
   { href: "/recruiter/dashboard", label: "Panel" },
@@ -54,9 +53,7 @@ export default function RecruiterLayout({ children }: { children: React.ReactNod
 
   // La sesión y la empresa se vuelven a leer del backend en cada pantalla (D2)
   useEffect(() => {
-    loadSession().then((s) => {
-      if (s.status === "ready") loadLiveSession().catch(() => null);
-    });
+    loadSession();
   }, [pathname]);
 
   // Sin sesión → iniciar sesión (y regresar aquí); registro sin terminar → al paso donde se quedó
