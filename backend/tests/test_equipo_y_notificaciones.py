@@ -255,8 +255,17 @@ def test_mensaje_propio_de_cambio_no_permitido():
     estados.revisar_cambio("entrevista", "oferta")
     with pytest.raises(ErrorDeAPI) as e:
         estados.revisar_cambio("aplico", "oferta")
-    assert (e.value.estado, e.value.tipo, e.value.mensaje) == (422, "regla_de_negocio",
-                                                              "Esta postulación ya no se puede mover a Oferta.")
+    assert (e.value.estado, e.value.tipo, e.value.mensaje) == (
+        422, "regla_de_negocio", "Esta postulación todavía no puede pasar a Oferta: primero tiene que pasar por Entrevista.")
+    with pytest.raises(ErrorDeAPI) as e:
+        estados.revisar_cambio("oferta", "rechazado")
+    assert e.value.mensaje == "No se puede rechazar a alguien con una oferta pendiente: primero retira la oferta."
+    with pytest.raises(ErrorDeAPI) as e:
+        estados.revisar_cambio("interesado", "aplico", para="estudiante")
+    assert e.value.mensaje == "Esta postulación todavía no puede pasar a En revisión: primero tiene que pasar por Invitación."
+    with pytest.raises(ErrorDeAPI) as e:
+        estados.revisar_cambio("oferta", "aplico")
+    assert e.value.mensaje == "Esta postulación ya no se puede mover a Aplicó."
     with pytest.raises(ErrorDeAPI) as e:
         estados.revisar_cambio("contratado", "retirado", para="estudiante")
     assert e.value.mensaje == "Esta postulación ya no se puede mover a Retirada."

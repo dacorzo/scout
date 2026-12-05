@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type I
 import { useRouter } from "next/navigation";
 import { ScoutMark } from "@/components/scout-mark";
 import { EMAIL_RE, isFreeEmailDomain, websiteDomain } from "@/lib/email-domains";
-import { COMPANY_SIZES } from "@/lib/company-profile";
-import { api, ApiError, errorMessage, supabase } from "@/lib/api";
-import { cityOptions, fetchYo, findCareerIds, findCityId, loadLiveSession, type Verificacion } from "@/lib/live";
+import { COMPANY_SIZES } from "@/lib/company-defaults";
+import { api, ApiError, Aviso, errorMessage, supabase } from "@/lib/api";
+import { loadSession } from "@/lib/session";
+import type { Empresa, Verificacion } from "@/lib/types";
+import { CatalogPicker, type Opcion } from "@/components/ui";
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -18,11 +20,9 @@ const MAX_VALUES = 3;
 
 const INDUSTRIES = ["Tecnología", "Finanzas", "Consultoría", "Retail", "Manufactura", "Otro"];
 const SIZES = COMPANY_SIZES; // same list as Perfil de empresa, so the value carries over
-const CAREERS = ["Economía", "Actuaría", "Ciencia de Datos", "Ingeniería Industrial", "Administración", "Finanzas", "Contaduría", "Mercadotecnia", "Derecho"];
 
 type MiDominio = { correo: string | null; correo_confirmado: boolean; correo_personal: boolean; empresa_de_mi_dominio: { id: number; nombre: string } | null };
 type Registrado = { empresa: { id: number; nombre: string; estado_verificacion: Verificacion } };
-const VALUES = ["Aprendizaje continuo", "Transparencia", "Impacto social", "Innovación", "Diversidad", "Colaboración", "Excelencia", "Autonomía"];
 
 const STEP_TITLES: Record<Exclude<Step, 4>, { title: string; sub: string }> = {
   1: { title: "Tu cuenta", sub: "Con estos datos entrarás a Scout." },
@@ -100,7 +100,8 @@ function Select({ label, id, value, options, onChange }: { label: string; id: st
   );
 }
 
-function Option({ label, checked, blocked, onChange }: { label: string; checked: boolean; blocked?: boolean; onChange: () => void }) {
+/** `blocked`: no se puede elegir más; al tocarla se avisa por qué (falla 34) en vez de no responder. */
+function Option({ label, checked, blocked, onChange, onBlocked }: { label: string; checked: boolean; blocked?: boolean; onChange: () => void; onBlocked?: () => void }) {
   return (
     <label
       className="su-opt"
@@ -112,7 +113,7 @@ function Option({ label, checked, blocked, onChange }: { label: string; checked:
         fontSize: 14, color: "#f5f5f0",
       }}
     >
-      <input type="checkbox" className="scout-chk" checked={checked} disabled={blocked} onChange={onChange} />
+      <input type="checkbox" className="scout-chk" checked={checked} aria-disabled={blocked || undefined} onChange={() => (blocked ? onBlocked?.() : onChange())} />
       {label}
     </label>
   );
@@ -141,15 +142,13 @@ export function SignupFlow() {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [d, setD] = useState({
     name: "", role: "", email: "", pw: "", terms: false,
-    company: "", industry: "", size: "", city: "", web: "", logo: "",
-    careers: [] as string[], values: [] as string[], about: "",
+    company: "", industry: "", size: "", city: [] as Opcion[], web: "", logo: "",
+    careers: [] as Opcion[], values: [] as number[], about: "",
   });
-  const [extraCareers, setExtraCareers] = useState<string[]>([]);
-  const [extraValues, setExtraValues] = useState<string[]>([]);
-  const [otherCareer, setOtherCareer] = useState(false);
+  const [valueCatalog, setValueCatalog] = useState<{ id: number; nombre: string }[]>([]);
   const [otherValue, setOtherValue] = useState(false);
-  const [careerDraft, setCareerDraft] = useState("");
   const [valueDraft, setValueDraft] = useState("");
+  const [valuesMsg, setValuesMsg] = useState<string | null>(null);
   // Real account (Supabase) and registration (backend)
   const [resuming, setResuming] = useState(true); // checking for an existing session before showing step 1
   const [hasAccount, setHasAccount] = useState(false); // Supabase account exists and is signed in
@@ -161,7 +160,7 @@ export function SignupFlow() {
   const [registered, setRegistered] = useState<Registrado | null>(null);
   const [joined, setJoined] = useState(false); // joined an existing company instead of creating one
   const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [cities, setCities] = useState<string[]>([]);
+  const [logoError, setLogoError] = useState<string | null>(null);
 
   const upd = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => {
     setD((prev) => ({ ...prev, [k]: v }));
@@ -180,21 +179,40 @@ export function SignupFlow() {
     setError(null);
   }, [step, waitingEmail]);
 
-  // Coming back signed in (from the confirmation email, Google/Microsoft, or a login with the
-  // registration unfinished): skip what's done. getSession() also completes the email link's ?code=.
+  // Valores del catálogo (paso 3)
+  useEffect(() => {
+    if (step !== 3 || valueCatalog.length) return;
+    api<{ id: number; nombre: string }[]>("/catalogos/valores").then(setValueCatalog).catch((e) => setError(errorMessage(e)));
+  }, [step, valueCatalog.length]);
+
+  // Volver con sesión (enlace del correo, Google/Microsoft, iniciar sesión o recargar): seguir en el paso
+  // donde se quedó (falla 20). getSession() también completa el ?code= del enlace del correo.
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const { data } = await supabase().auth.getSession();
-        const user = data.session?.user;
-        if (!user) return;
-        if (await fetchYo()) {
-          await loadLiveSession();
+        const s = await loadSession();
+        if (!alive) return;
+        if (s.status === "ready") {
           router.replace(AFTER_SIGNUP);
           return;
         }
-        if (!alive) return;
+        if (s.status === "culture") {
+          // Empresa registrada, falta «Cómo es tu empresa»
+          setRegistered({ empresa: s.yo.empresa });
+          setHasAccount(true);
+          setD((prev) => ({ ...prev, name: s.yo.nombre_completo, role: s.yo.puesto ?? "", email: s.user.email }));
+          setStep(3);
+          return;
+        }
+        if (s.status === "forbidden") {
+          setError(s.message);
+          return;
+        }
+        if (s.status !== "incomplete") return;
+        const { data } = await supabase().auth.getSession();
+        const user = data.session?.user;
+        if (!user) return;
         const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
         const str = (v: unknown) => (typeof v === "string" ? v : "");
         setD((prev) => ({
@@ -221,15 +239,6 @@ export function SignupFlow() {
     };
   }, [router]);
 
-  // City suggestions from the backend's catalog while typing
-  useEffect(() => {
-    if (step !== 2 || d.city.trim().length < 2) return;
-    const t = setTimeout(() => {
-      cityOptions(d.city).then(setCities).catch(() => null);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [d.city, step]);
-
   const emailOk = EMAIL_RE.test(d.email.trim());
   const pwOk = d.pw.length >= 8;
   const emailDomain = emailOk ? d.email.trim().split("@")[1].toLowerCase() : "";
@@ -246,8 +255,8 @@ export function SignupFlow() {
   const ready =
     busy ? false :
     step === 1 ? !!(d.name.trim() && d.role.trim() && (hasAccount || (emailOk && pwOk)) && d.terms) :
-    step === 2 ? (joinable ? true : !!(d.company.trim() && d.industry && d.size && d.city.trim() && d.web.trim())) :
-    step === 3 ? !!(d.careers.length > 0 && d.values.length > 0 && d.about.trim()) : true;
+    step === 2 ? (joinable ? true : !!(d.company.trim() && d.industry && d.size && d.city.length && d.web.trim())) :
+    step === 3 ? !!(d.careers.length > 0 && (d.values.length > 0 || (otherValue && valueDraft.trim())) && d.about.trim()) : true;
 
   const ctaStyle: CSSProperties = {
     width: "100%", height: 48, marginTop: 8, border: "none", borderRadius: 10,
@@ -279,7 +288,7 @@ export function SignupFlow() {
     });
     if (authError) {
       const m = authError.message.toLowerCase();
-      throw new Error(
+      throw new Aviso(
         m.includes("registered") || m.includes("exists")
           ? "Ya existe una cuenta con este correo. Inicia sesión."
           : m.includes("rate limit")
@@ -290,7 +299,7 @@ export function SignupFlow() {
       );
     }
     // Supabase answers an existing email with a user that has no identities
-    if (data.user && data.user.identities?.length === 0) throw new Error("Ya existe una cuenta con este correo. Inicia sesión.");
+    if (data.user && data.user.identities?.length === 0) throw new Aviso("Ya existe una cuenta con este correo. Inicia sesión.");
     if (data.session) {
       setHasAccount(true);
       setDomain(await api<MiDominio>("/reclutador/registro/mi-dominio").catch(() => null));
@@ -307,7 +316,7 @@ export function SignupFlow() {
       if (joinable) {
         res = await api<Registrado>("/reclutador/registro", { method: "POST", body: { cuenta: cuenta() } });
       } else {
-        const ciudad_id = await findCityId(d.city).catch(() => null);
+        const ciudad_id = d.city[0]?.id ?? null;
         res = await api<Registrado>("/reclutador/registro", {
           method: "POST",
           body: {
@@ -318,8 +327,9 @@ export function SignupFlow() {
       }
     } catch (e) {
       if (e instanceof ApiError && e.tipo === "ya_registrado") {
-        await loadLiveSession();
-        router.replace(AFTER_SIGNUP);
+        const s = await loadSession();
+        router.replace(s.status === "culture" ? "/signup" : AFTER_SIGNUP);
+        if (s.status === "culture") setStep(3);
         return;
       }
       throw e;
@@ -330,25 +340,24 @@ export function SignupFlow() {
       setStep(4);
       return;
     }
+    // El logo se guarda en el backend (falla 8); si falla, se dice con el mensaje del backend
     if (logoFile) {
       const form = new FormData();
       form.append("archivo", logoFile);
-      await api("/reclutador/empresa/imagen/logo", { method: "PUT", form }).catch(() =>
-        setNotice("No pudimos subir tu logo; puedes subirlo después en Perfil de empresa."),
+      await api("/reclutador/empresa/imagen/logo", { method: "PUT", form }).catch((e) =>
+        setNotice(`No pudimos guardar tu logo: ${errorMessage(e)} Puedes subirlo después en Perfil de empresa.`),
       );
     }
+    await loadSession();
     setStep(3);
   };
 
-  // Step 3: values, careers and "cómo es trabajar con ustedes"
+  // Step 3: values, careers and "cómo es trabajar con ustedes" (ids del catálogo; «Otro» va como valor_nuevo)
   const saveCulture = async () => {
-    const catalog = await api<{ id: number; nombre: string }[]>("/catalogos/valores");
-    const byName = new Map(catalog.map((v) => [v.nombre.toLowerCase(), v.id]));
-    const known = d.values.map((v) => byName.get(v.toLowerCase())).filter((x): x is number => !!x);
-    const custom = d.values.find((v) => !byName.has(v.toLowerCase()));
-    const carreras = await findCareerIds(d.careers);
-    await api("/reclutador/empresa/cultura", { method: "PUT", body: { valores: known, valor_nuevo: custom ?? null, carreras } });
-    await api("/reclutador/empresa", { method: "PATCH", body: { como_es_trabajar: d.about.trim() } });
+    const custom = otherValue && valueDraft.trim() ? valueDraft.trim() : null;
+    await api("/reclutador/empresa/cultura", { method: "PUT", body: { valores: d.values, valor_nuevo: custom, carreras: d.careers.map((c) => c.id) } });
+    await api<Empresa>("/reclutador/empresa", { method: "PATCH", body: { como_es_trabajar: d.about.trim() } });
+    await loadSession();
     setStep(4);
   };
 
@@ -395,37 +404,37 @@ export function SignupFlow() {
     setBusy(false);
   };
 
-  const toggle = (k: "careers" | "values", v: string) =>
-    upd(k, d[k].includes(v) ? d[k].filter((x) => x !== v) : [...d[k], v]);
-
-  const valuesFull = d.values.length >= MAX_VALUES;
-
-  const addExtra = (kind: "careers" | "values") => {
-    const draft = (kind === "careers" ? careerDraft : valueDraft).trim();
-    if (!draft) return;
-    if (kind === "values" && valuesFull) return;
-    const base = kind === "careers" ? [...CAREERS, ...extraCareers] : [...VALUES, ...extraValues];
-    const existing = base.find((x) => x.toLowerCase() === draft.toLowerCase());
-    const label = existing ?? draft;
-    if (!existing) (kind === "careers" ? setExtraCareers : setExtraValues)((prev) => [...prev, label]);
-    if (!d[kind].includes(label)) upd(kind, [...d[kind], label]);
-    (kind === "careers" ? setCareerDraft : setValueDraft)("");
+  // «Otro» cuenta como uno de los 3 valores (el backend junta valores y valor_nuevo)
+  const chosenValues = d.values.length + (otherValue ? 1 : 0);
+  const valuesFull = chosenValues >= MAX_VALUES;
+  const fullMsg = () => setValuesMsg(`Puedes elegir hasta ${MAX_VALUES} valores. Quita uno para elegir otro.`);
+  const toggleValue = (id: number) => {
+    setValuesMsg(null);
+    upd("values", d.values.includes(id) ? d.values.filter((x) => x !== id) : [...d.values, id]);
   };
 
   const onLogo = (file: File | undefined) => {
+    setLogoError(null);
     if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setLogoError("El logo tiene que ser una imagen PNG, JPG o WebP.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setLogoError("El logo pesa más de 5 MB. Prueba con uno más ligero.");
+      return;
+    }
     setLogoFile(file);
     upd("logo", URL.createObjectURL(file));
   };
 
-  // Every recruiter screen now shows this account, loaded from the backend
+  // La sesión ya está cargada: el layout del reclutador lleva al Panel
   const finish = async () => {
     setBusy(true);
-    try {
-      await loadLiveSession();
-      router.push(AFTER_SIGNUP);
-    } catch (e) {
-      setError(errorMessage(e));
+    const s = await loadSession();
+    if (s.status === "ready") router.push(AFTER_SIGNUP);
+    else {
+      setError(s.status === "error" || s.status === "forbidden" ? s.message : "No pudimos abrir tu panel. Inténtalo de nuevo.");
       setBusy(false);
     }
   };
@@ -559,7 +568,7 @@ export function SignupFlow() {
                     )}
                     <div>
                       <span style={labelStyle}>Logo</span>
-                      <input id="su-logo" type="file" accept="image/*" className="su-file" onChange={(e) => onLogo(e.target.files?.[0])} />
+                      <input id="su-logo" type="file" accept="image/png,image/jpeg,image/webp" className="su-file" onChange={(e) => onLogo(e.target.files?.[0])} />
                       <label htmlFor="su-logo" style={{ width: 120, height: 120, borderRadius: 16, border: d.logo ? "none" : "1.5px dashed rgba(245,245,240,0.3)", background: "#1a4a1e", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", cursor: "pointer", textAlign: "center", fontSize: 12, lineHeight: 1.4, color: "rgba(245,245,240,0.6)", padding: d.logo ? 0 : 12, boxSizing: "border-box" }}>
                         {d.logo ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -569,14 +578,17 @@ export function SignupFlow() {
                         )}
                       </label>
                       {d.logo && <p style={{ margin: "6px 0 0", fontSize: 12, color: "rgba(245,245,240,0.55)" }}>Haz clic en el logo para cambiarlo.</p>}
+                      {logoError && <p role="alert" style={{ margin: "6px 0 0", fontSize: 12, color: "#ff9b85" }}>{logoError}</p>}
                     </div>
                     <Field label="Nombre de la empresa" id="su-company" autoComplete="organization" value={d.company} onChange={(e) => upd("company", e.target.value)} />
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
                       <Select label="Industria" id="su-industry" value={d.industry} options={INDUSTRIES} onChange={(v) => upd("industry", v)} />
                       <Select label="Tamaño" id="su-size" value={d.size} options={SIZES} onChange={(v) => upd("size", v)} />
                     </div>
-                    <Field label="Ciudad" id="su-city" placeholder="Ej. Ciudad de México" autoComplete="off" list="su-cities" value={d.city} onChange={(e) => upd("city", e.target.value)} />
-                    <datalist id="su-cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
+                    <div>
+                      <label htmlFor="su-city" style={labelStyle}>Ciudad</label>
+                      <CatalogPicker id="su-city" catalogo="ciudades" dark value={d.city} onChange={(v) => upd("city", v)} placeholder="Escribe y elige tu ciudad" />
+                    </div>
                     <Field
                       label="Sitio web" id="su-web" inputMode="url" autoComplete="url" placeholder="empresa.com"
                       value={d.web} onChange={(e) => upd("web", e.target.value)}
@@ -593,30 +605,23 @@ export function SignupFlow() {
 
                 {step === 3 && (
                   <>
-                    <fieldset style={{ margin: 0, padding: 0, border: 0 }}>
-                      <legend style={groupLabelStyle}>Carreras que buscas</legend>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 4 }}>
-                        {[...CAREERS, ...extraCareers].map((c) => (
-                          <Option key={c} label={c} checked={d.careers.includes(c)} onChange={() => toggle("careers", c)} />
-                        ))}
-                        <Option label="Otra" checked={otherCareer} onChange={() => setOtherCareer((o) => !o)} />
-                      </div>
-                      {otherCareer && (
-                        <ExtraInput id="su-career-extra" label="Otra carrera" placeholder="Agrega otra carrera y presiona Enter" value={careerDraft} onChange={setCareerDraft} onAdd={() => addExtra("careers")} />
-                      )}
-                    </fieldset>
+                    <div>
+                      <label htmlFor="su-careers" style={groupLabelStyle}>Carreras que buscas</label>
+                      <CatalogPicker id="su-careers" catalogo="carreras" dark multiple value={d.careers} onChange={(v) => upd("careers", v)} placeholder="Escribe y elige una carrera" />
+                    </div>
 
                     <fieldset style={{ margin: 0, padding: 0, border: 0 }}>
-                      <legend style={groupLabelStyle}>Valores · elige hasta {MAX_VALUES} ({d.values.length}/{MAX_VALUES})</legend>
+                      <legend style={groupLabelStyle}>Valores · elige hasta {MAX_VALUES} ({chosenValues}/{MAX_VALUES})</legend>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 4 }}>
-                        {[...VALUES, ...extraValues].map((v) => {
-                          const on = d.values.includes(v);
-                          return <Option key={v} label={v} checked={on} blocked={valuesFull && !on} onChange={() => toggle("values", v)} />;
+                        {valueCatalog.map((v) => {
+                          const on = d.values.includes(v.id);
+                          return <Option key={v.id} label={v.nombre} checked={on} blocked={valuesFull && !on} onChange={() => toggleValue(v.id)} onBlocked={fullMsg} />;
                         })}
-                        <Option label="Otro" checked={otherValue} blocked={valuesFull && !otherValue} onChange={() => setOtherValue((o) => !o)} />
+                        <Option label="Otro" checked={otherValue} blocked={valuesFull && !otherValue} onChange={() => { setValuesMsg(null); setOtherValue((o) => !o); }} onBlocked={fullMsg} />
                       </div>
+                      {valuesMsg && <p role="alert" style={{ margin: "8px 0 0", fontSize: 13, color: "#ff9b85" }}>{valuesMsg}</p>}
                       {otherValue && (
-                        <ExtraInput id="su-value-extra" label="Otro valor" placeholder={valuesFull ? `Ya elegiste ${MAX_VALUES} valores` : "Agrega otro valor y presiona Enter"} value={valueDraft} disabled={valuesFull} onChange={setValueDraft} onAdd={() => addExtra("values")} />
+                        <ExtraInput id="su-value-extra" label="Otro valor" placeholder="Escribe tu valor (lo revisa Scout antes de mostrarlo)" value={valueDraft} onChange={setValueDraft} onAdd={() => null} />
                       )}
                     </fieldset>
 
@@ -655,11 +660,15 @@ export function SignupFlow() {
                   {joined ? `Ya eres parte de ${registered?.empresa.nombre ?? "tu empresa"}` : verified ? "Tu empresa está verificada" : "Cuenta creada, en revisión"}
                 </h1>
                 <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: "rgba(245,245,240,0.65)" }}>
-                  {verified
+                  {joined
+                    ? verified
+                      ? `Te uniste al equipo de ${registered?.empresa.nombre ?? "tu empresa"} porque tu correo es de su dominio. Ya puedes ver sus vacantes y candidatos.`
+                      : `Te uniste al equipo de ${registered?.empresa.nombre ?? "tu empresa"}. La empresa todavía está en revisión: pueden preparar vacantes, pero no publicarlas hasta que Scout la verifique.`
+                    : verified
                     ? "Tu correo coincide con el sitio web de tu empresa, así que ya puedes publicar vacantes."
                     : personalEmail
                     ? "Como te registraste con un correo personal, revisaremos tu empresa a mano en 1–2 días hábiles. Mientras tanto puedes preparar tu primera vacante."
-                    : "Como el dominio de tu correo no coincide con tu sitio web, revisaremos tu empresa a mano en 1–2 días hábiles. Mientras tanto puedes preparar tu primera vacante."}
+                    : "Como el dominio de tu correo no coincide con tu sitio web, revisaremos tu empresa a mano en 1–2 días hábiles. Mientras tanto puedes preparar tu primera vacante, pero no publicarla."}
                 </p>
                 {notice && <p role="status" style={{ margin: 0, fontSize: 13, color: "rgba(245,245,240,0.65)" }}>{notice}</p>}
                 {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: "#ff9b85" }}>{error}</p>}

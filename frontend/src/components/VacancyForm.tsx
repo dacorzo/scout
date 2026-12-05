@@ -1,1289 +1,788 @@
 "use client";
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as RKeyboardEvent,
-  type PointerEvent as RPointerEvent,
-  type ReactNode,
-} from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { MOCK_COMPANY, MOCK_VACANCIES } from "@/lib/mock-data";
-import { addSessionVacancy, getSession, useSession } from "@/lib/session";
-import { isLive, publishVacancy } from "@/lib/live";
-import { goBack, previousPath } from "@/lib/nav-history";
-import { loadCompanyProfile } from "@/lib/company-profile";
-import { BLANK_FORM, clearDraft, loadDraft, saveDraft, vacancyEditsKey, type Contract, type FormState, type Mod, type QType, type Question, type Step } from "@/lib/vacancy-form";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { api, ApiError, errorMessage, fieldErrors } from "@/lib/api";
+import { useReady } from "@/lib/session";
+import { CAMPO_VACANTE, DOCUMENTO, fecha, hoyMx, iniciales, lugarYTipo, MODALIDAD, sueldo, TIPO_PUESTO } from "@/lib/format";
+import type { Modalidad, TipoDocumento, TipoPregunta, TipoPuesto, Vacante } from "@/lib/types";
+import { Btn, C, CatalogPicker, ErrorBox, Field, inputStyle, Loading, Notice, type Opcion } from "@/components/ui";
 
-// ─── Constants ───────────────────────────────────────────────────────────────
-const STEPS = ["Lo básico", "El candidato", "Skills", "La vacante", "Preguntas"];
-const STEP_COPY: Record<Step, { title: string; desc: string }> = {
-  1: { title: "Lo básico", desc: "Lo esencial del puesto: qué es, dónde y cuánto paga." },
-  2: { title: "El candidato", desc: "A quién buscas. Scout usa esto para calcular el match." },
-  3: { title: "Skills", desc: "Ordénalas por importancia. Las indispensables pesan 60 % del match." },
-  4: { title: "La vacante", desc: "Cuéntale al estudiante qué hará y por qué querría estar aquí." },
-  5: { title: "Preguntas", desc: "Qué documentos pides y qué quieres preguntar al postularse." },
-};
+/**
+ * Publicar / editar vacante (D9–D13, fallas 3, 16, 22, 26).
+ * La vacante se crea UNA vez, como borrador, la primera vez que se guarda (POST); desde ahí todo es
+ * PATCH y los PUT de sus listas sobre ese mismo id. «Publicar» publica ese borrador. Los catálogos se
+ * eligen de listas con buscador (nunca se adivina). Los errores del backend marcan todos sus campos.
+ */
 
-const DOC_OPTIONS = ["Carta de motivación", "Kardex", "Portafolio", "Comprobante de inscripción", "Carta de recomendación"];
-const MAX_QUESTIONS = 5;
-
-const PAST_VIDA = [
-  "Somos un equipo pequeño y muy cercano. Los lunes planeamos la semana juntos y los viernes compartimos lo que aprendimos.",
-  "Trabajamos por objetivos, no por horas. Cada lanzamiento lo celebramos con comida para todo el equipo.",
-  "Documentamos todo: cada practicante tiene un mentor y espacio para proponer ideas desde la primera semana.",
+type Step = 1 | 2 | 3 | 4 | 5;
+const STEPS: { title: string; desc: string }[] = [
+  { title: "Lo básico", desc: "Lo esencial del puesto: qué es, dónde y cuánto paga." },
+  { title: "El candidato", desc: "A quién buscas. Scout usa esto para calcular el match." },
+  { title: "Habilidades", desc: "Las indispensables y las que suman puntos, en orden de importancia." },
+  { title: "La vacante", desc: "Cuéntale al estudiante qué hará y por qué querría estar aquí." },
+  { title: "Preguntas", desc: "Qué documentos pides y qué quieres preguntar al aplicar." },
 ];
-const PAST_VACANCIES = MOCK_VACANCIES.slice(0, 3).map((v, i) => ({ id: v.id, title: v.title, vida: PAST_VIDA[i % PAST_VIDA.length] }));
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-function fmtDate(iso: string, withYear = false) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return "";
-  const s = `${Number(m[3])} ${MESES[Number(m[2]) - 1]}`;
-  return withYear ? `${s} ${m[1]}` : s;
-}
-function k(n: string) {
-  const v = Number(n);
-  if (!n || Number.isNaN(v)) return "";
-  return String(Math.round(v / 100) / 10);
-}
-function fmtPay(f: FormState) {
-  if (f.noSalary) return "A convenir";
-  const a = k(f.min);
-  const b = k(f.max);
-  if (a && b) return `$${a}–${b}k`;
-  if (a || b) return `$${a || b}k`;
-  return "—";
-}
-const lines = (s: string) => s.split("\n").map((t) => t.trim()).filter(Boolean);
-const pad2 = (n: number) => String(n).padStart(2, "0");
-let uidCounter = 0;
-const uid = () => `q${Date.now().toString(36)}${(uidCounter++).toString(36)}`;
-
-// ─── Pointer-based sortable (no library) ─────────────────────────────────────
-type DragInfo<L extends string> = {
-  fromList: L;
-  fromIndex: number;
-  toList: L;
-  toIndex: number;
-  dx: number;
-  dy: number;
-  size: number;
+type Q = { key: string; texto: string; tipo: TipoPregunta; privada: boolean; obligatoria: boolean; opciones: string[] };
+type F = {
+  titulo: string;
+  departamento: string;
+  area: Opcion[];
+  modalidad: Modalidad | null;
+  ciudad: Opcion[];
+  colonia: string;
+  tipo: TipoPuesto | null;
+  horas: string;
+  smin: string;
+  smax: string;
+  svisible: boolean;
+  duracion: string;
+  inicio: string;
+  limite: string;
+  ideal: string;
+  semestre: number | null;
+  carreras: Opcion[];
+  universidades: Opcion[];
+  necesarias: Opcion[];
+  suman: Opcion[];
+  descripcion: string;
+  responsabilidades: string;
+  beneficios: string;
+  cultura: string;
+  documentos: TipoDocumento[];
+  preguntas: Q[];
 };
 
-const SHIFT_TRANSITION = "transform 200ms cubic-bezier(.2,.8,.2,1)";
+const num = (s: string | null | undefined) => (s == null || s === "" ? "" : String(Number(s)));
+let qk = 0;
+const nuevaQ = (): Q => ({ key: `q${++qk}`, texto: "", tipo: "texto_libre", privada: false, obligatoria: true, opciones: [] });
 
-function useSortable<L extends string>({
-  lists,
-  axis,
-  gap,
-  onDrop,
-}: {
-  lists: Record<L, string[]>;
-  axis: "xy" | "y";
-  gap: number;
-  onDrop: (fromList: L, fromIndex: number, toList: L, toIndex: number) => void;
-}) {
-  const itemEls = useRef(new Map<string, HTMLElement>());
-  const listEls = useRef(new Map<L, HTMLElement>());
-  const [drag, setDrag] = useState<DragInfo<L> | null>(null);
-  const [settling, setSettling] = useState(false);
-  const latest = useRef({ lists, onDrop });
-  latest.current = { lists, onDrop };
-
-  const itemRef = (list: L, id: string) => (el: HTMLElement | null) => {
-    const key = `${list}::${id}`;
-    if (el) itemEls.current.set(key, el);
-    else itemEls.current.delete(key);
+function vacio(cultura: string): F {
+  return {
+    titulo: "", departamento: "", area: [], modalidad: null, ciudad: [], colonia: "", tipo: null, horas: "", smin: "", smax: "", svisible: true,
+    duracion: "", inicio: "", limite: "", ideal: "", semestre: null, carreras: [], universidades: [], necesarias: [], suman: [],
+    descripcion: "", responsabilidades: "", beneficios: "", cultura, documentos: [], preguntas: [],
   };
-  const listRef = (list: L) => (el: HTMLElement | null) => {
-    if (el) listEls.current.set(list, el);
-    else listEls.current.delete(list);
-  };
-
-  const start = (e: RPointerEvent, list: L, index: number) => {
-    if (e.button !== 0) return;
-    const current = latest.current.lists;
-    const el = itemEls.current.get(`${list}::${current[list][index]}`);
-    if (!el) return;
-    e.preventDefault();
-
-    const dragRect = el.getBoundingClientRect();
-    const size = dragRect.height + gap;
-    // Snapshot every list's geometry once, at drag start
-    const snap = {} as Record<L, { rect: DOMRect; mids: number[] }>;
-    (Object.keys(current) as L[]).forEach((l) => {
-      snap[l] = {
-        rect: listEls.current.get(l)?.getBoundingClientRect() ?? dragRect,
-        mids: current[l].map((id) => {
-          const r = itemEls.current.get(`${l}::${id}`)?.getBoundingClientRect();
-          return r ? r.top + r.height / 2 : 0;
-        }),
-      };
-    });
-
-    const startX = e.clientX;
-    const startY = e.clientY;
-    let active = false;
-    let info: DragInfo<L> = { fromList: list, fromIndex: index, toList: list, toIndex: index, dx: 0, dy: 0, size };
-    const prevSelect = document.body.style.userSelect;
-    const prevCursor = document.body.style.cursor;
-
-    const move = (ev: PointerEvent) => {
-      const dx = axis === "xy" ? ev.clientX - startX : 0;
-      const dy = ev.clientY - startY;
-      if (!active) {
-        if (Math.hypot(ev.clientX - startX, dy) < 4) return;
-        active = true;
-        document.body.style.userSelect = "none";
-        document.body.style.cursor = "grabbing";
-      }
-      let toList = info.toList;
-      if (axis === "xy") {
-        for (const l of Object.keys(snap) as L[]) {
-          const r = snap[l].rect;
-          if (ev.clientX >= r.left && ev.clientX <= r.right) {
-            toList = l;
-            break;
-          }
-        }
-      }
-      const centerY = dragRect.top + dragRect.height / 2 + dy;
-      const mids = snap[toList].mids.filter((_, i) => !(toList === list && i === index));
-      const toIndex = mids.filter((m) => m < centerY).length;
-      info = { ...info, dx, dy, toList, toIndex };
-      setDrag(info);
-    };
-
-    const finish = (commit: boolean) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-      document.body.style.userSelect = prevSelect;
-      document.body.style.cursor = prevCursor;
-      if (!active) return;
-      // Drop without animating: items land in their new DOM slots with transform reset
-      setSettling(true);
-      setDrag(null);
-      if (commit && (info.toList !== info.fromList || info.toIndex !== info.fromIndex)) {
-        latest.current.onDrop(info.fromList, info.fromIndex, info.toList, info.toIndex);
-      }
-      requestAnimationFrame(() => requestAnimationFrame(() => setSettling(false)));
-    };
-    const onUp = () => finish(true);
-    const onCancel = () => finish(false);
-
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-  };
-
-  /** Index the item will occupy if dropped now. */
-  const projected = (l: L, i: number) => {
-    if (!drag) return i;
-    if (l === drag.fromList && i === drag.fromIndex) return drag.toIndex;
-    const o = l === drag.fromList && i > drag.fromIndex ? i - 1 : i;
-    return l === drag.toList && o >= drag.toIndex ? o + 1 : o;
-  };
-
-  const itemStyle = (l: L, i: number, rotate = true): CSSProperties => {
-    if (!drag) return { transition: settling ? "none" : SHIFT_TRANSITION };
-    if (l === drag.fromList && i === drag.fromIndex) {
-      return {
-        position: "relative",
-        zIndex: 10,
-        opacity: 0.4,
-        transform: `translate(${drag.dx}px, ${drag.dy}px)${rotate ? " rotate(-4deg) scale(1.04)" : " scale(1.02)"}`,
-        boxShadow: "0 14px 30px rgba(0,0,0,0.22)",
-        transition: "box-shadow 150ms",
-        cursor: "grabbing",
-      };
-    }
-    return { transform: `translateY(${(projected(l, i) - i) * drag.size}px)`, transition: SHIFT_TRANSITION };
-  };
-
-  /** Extra room at the bottom of a list that is receiving an item from another list. */
-  const listPad = (l: L) => (drag && drag.toList === l && drag.fromList !== l ? drag.size : 0);
-
-  return { drag, start, itemRef, listRef, itemStyle, projected, listPad };
 }
 
-// ─── Styles ──────────────────────────────────────────────────────────────────
+function toForm(v: Vacante): F {
+  return {
+    titulo: v.titulo,
+    departamento: v.departamento ?? "",
+    area: v.area_interes ? [{ id: v.area_interes.id, nombre: v.area_interes.nombre }] : [],
+    modalidad: v.modalidad,
+    ciudad: v.ciudad ? [{ id: v.ciudad.id, nombre: v.ciudad.nombre, detalle: v.ciudad.estado }] : [],
+    colonia: v.colonia ?? "",
+    tipo: v.tipo,
+    horas: num(v.horas_por_semana as unknown as string),
+    smin: num(v.sueldo_minimo),
+    smax: num(v.sueldo_maximo),
+    svisible: v.sueldo_visible ?? true,
+    duracion: num(v.duracion_meses as unknown as string),
+    inicio: v.fecha_inicio ?? "",
+    limite: v.fecha_limite ?? "",
+    ideal: v.candidato_ideal ?? "",
+    semestre: v.semestre_minimo,
+    carreras: v.carreras.map((c) => ({ id: c.id, nombre: c.nombre })),
+    universidades: v.universidades.map((u) => ({ id: u.id, nombre: u.nombre, detalle: u.siglas ?? undefined })),
+    necesarias: v.habilidades.filter((h) => h.peso === "necesaria").sort((a, b) => a.orden - b.orden).map((h) => ({ id: h.id, nombre: h.nombre })),
+    suman: v.habilidades.filter((h) => h.peso === "suma_puntos").sort((a, b) => a.orden - b.orden).map((h) => ({ id: h.id, nombre: h.nombre })),
+    descripcion: v.descripcion ?? "",
+    responsabilidades: v.responsabilidades.join("\n"),
+    beneficios: v.beneficios.join("\n"),
+    cultura: v.cultura ?? "",
+    documentos: v.documentos_requeridos.filter((d) => d !== "cv"),
+    preguntas: [...v.preguntas].sort((a, b) => a.orden - b.orden).map((p) => ({ key: `q${++qk}`, texto: p.texto, tipo: p.tipo, privada: p.privada, obligatoria: p.obligatoria, opciones: p.opciones.map((o) => o.texto) })),
+  };
+}
+
+const t = (s: string) => s.trim() || null;
+const n = (s: string) => (s.trim() === "" ? null : Number(s));
+const lineas = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+
+/** Lo que va en POST / PATCH (todo lo que no es lista). */
+function datos(f: F): Record<string, unknown> {
+  return {
+    titulo: f.titulo.trim(),
+    departamento: t(f.departamento),
+    area_interes_id: f.area[0]?.id ?? null,
+    modalidad: f.modalidad,
+    ciudad_id: f.ciudad[0]?.id ?? null,
+    colonia: f.modalidad === "remoto" ? null : t(f.colonia),
+    tipo: f.tipo,
+    horas_por_semana: n(f.horas),
+    sueldo_minimo: n(f.smin),
+    sueldo_maximo: n(f.smax),
+    sueldo_visible: f.svisible,
+    fecha_limite: f.limite || null,
+    candidato_ideal: t(f.ideal),
+    semestre_minimo: f.semestre,
+    descripcion: t(f.descripcion),
+    cultura: t(f.cultura),
+    duracion_meses: n(f.duracion),
+    fecha_inicio: f.inicio || null,
+  };
+}
+
+/** Cada lista con su PUT. */
+function listas(f: F): Record<string, unknown> {
+  return {
+    carreras: { ids: f.carreras.map((c) => c.id) },
+    universidades: { ids: f.universidades.map((u) => u.id) },
+    habilidades: { habilidades: [...f.necesarias.map((h) => ({ habilidad_id: h.id, peso: "necesaria" })), ...f.suman.map((h) => ({ habilidad_id: h.id, peso: "suma_puntos" }))] },
+    responsabilidades: { textos: lineas(f.responsabilidades) },
+    beneficios: { textos: lineas(f.beneficios) },
+    preguntas: {
+      preguntas: f.preguntas
+        .filter((q) => q.texto.trim())
+        .map((q) => ({ texto: q.texto.trim(), tipo: q.tipo, privada: q.privada, obligatoria: q.privada ? false : q.obligatoria, opciones: q.tipo === "opcion_multiple" ? q.opciones.map((o) => o.trim()).filter(Boolean) : [] })),
+    },
+    "documentos-requeridos": { documentos: f.documentos },
+  };
+}
+
+/** A qué paso pertenece cada campo que puede marcar el backend. */
+function pasoDe(campo: string): Step {
+  const c = campo.split(".")[0];
+  if (["candidato_ideal", "semestre_minimo", "carreras", "universidades", "ids"].includes(c)) return 2;
+  if (c === "habilidades") return 3;
+  if (["descripcion", "responsabilidades", "beneficios", "cultura", "textos"].includes(c)) return 4;
+  if (["preguntas", "documentos"].includes(c)) return 5;
+  return 1;
+}
+
 const CSS = `
-@keyframes fade { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
-.fade { animation: fade 0.35s cubic-bezier(.16,1,.3,1) both; }
-.pv-in {
-  width: 100%; box-sizing: border-box; height: 44px; padding: 0 14px;
-  border: 1px solid #e8e8e3; border-radius: 6px; background: #ffffff;
-  font-family: inherit; font-size: 14px; color: #0d0d0d; outline: none;
-  transition: border-color 150ms;
+.vf-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; }
+.vf-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.vf-ta { height: auto !important; padding: 10px 12px !important; line-height: 1.55; resize: vertical; }
+.vf-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 1100px) { .vf-grid { grid-template-columns: 1fr; } .vf-preview { display: none !important; } }
+@media (max-width: 760px) {
+  .vf-2 { grid-template-columns: 1fr; }
+  .vf-steps { grid-template-columns: repeat(5, minmax(56px, 1fr)); overflow-x: auto; }
+  .vf-steps span.vf-st { display: none; }
+  .vf-bar { flex-wrap: wrap; }
 }
-.pv-in:focus, .pv-in:focus-within { border-color: #0d0d0d; }
-.pv-in::placeholder { color: #a3a39d; }
-textarea.pv-in { height: auto; padding: 12px 14px; line-height: 1.5; resize: vertical; }
-select.pv-in { appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer; }
-.pv-num { -moz-appearance: textfield; }
-.pv-num::-webkit-outer-spin-button, .pv-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.pv-in-dark { background: rgba(245,245,240,0.08); border-color: rgba(245,245,240,0.2); color: #f5f5f0; }
-.pv-in-dark::placeholder { color: rgba(245,245,240,0.45); }
-.pv-in-dark:focus { border-color: #abeb68; }
-.pv-tag-input { flex: 1; min-width: 140px; height: 30px; border: 0; outline: none; background: transparent; font-family: inherit; font-size: 14px; color: #0d0d0d; }
-.pv-tag-input::placeholder { color: #a3a39d; }
-.pv-phone-scroll { scrollbar-width: none; }
-.pv-phone-scroll::-webkit-scrollbar { display: none; }
-.pv-link-btn:hover { text-decoration: underline; text-underline-offset: 4px; }
-.pv-qtype { appearance: none; -webkit-appearance: none; border: 0; border-bottom: 1px solid #c9c9c3; border-radius: 0; background: transparent; padding: 4px 20px 4px 0; font-family: inherit; font-size: 13px; font-weight: 400; color: #6b6b6b; cursor: pointer; outline: none; }
-.pv-qtype:focus { border-bottom-color: #0d0d0d; color: #0d0d0d; }
-@media (prefers-reduced-motion: reduce) { .fade { animation: none; } }
 `;
 
-const labelStyle: CSSProperties = {
-  display: "block",
-  margin: "0 0 8px",
-  fontSize: 11,
-  fontWeight: 400,
-  letterSpacing: ".14em",
-  textTransform: "uppercase",
-  color: "#6b6b6b",
-};
-const helper: CSSProperties = { margin: "8px 0 0", fontSize: 11, fontWeight: 400, color: "#6b6b6b" };
-const xBtn: CSSProperties = { border: 0, background: "transparent", padding: 0, width: 20, height: 20, fontSize: 16, lineHeight: 1, cursor: "pointer", color: "inherit", opacity: 0.6, flex: "none" };
-
-// ─── Small building blocks ───────────────────────────────────────────────────
-function Field({ label, htmlFor, children, style }: { label: string; htmlFor?: string; children: ReactNode; style?: CSSProperties }) {
-  return (
-    <div style={style}>
-      {htmlFor ? (
-        <label htmlFor={htmlFor} style={labelStyle}>{label}</label>
-      ) : (
-        <span style={labelStyle}>{label}</span>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function Toggle<T extends string>({ options, value, onChange, label }: { options: T[]; value: T; onChange: (v: T) => void; label: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} style={{ display: "flex", gap: 8 }}>
-      {options.map((o) => {
-        const on = o === value;
-        return (
-          <button
-            key={o}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            onClick={() => onChange(o)}
-            style={{ flex: 1, height: 52, border: `1px solid ${on ? "#0d0d0d" : "#e8e8e3"}`, borderRadius: 6, background: on ? "#0d0d0d" : "#ffffff", color: on ? "#f5f5f0" : "#0d0d0d", fontFamily: "inherit", fontSize: 14, fontWeight: on ? 600 : 400, cursor: "pointer", transition: "background 150ms, color 150ms" }}
-          >
-            {o}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function TagInput({ id, values, onValues, input, onInput, placeholder }: { id: string; values: string[]; onValues: (v: string[]) => void; input: string; onInput: (v: string) => void; placeholder: string }) {
-  const onKey = (e: RKeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const t = input.trim();
-      if (t && !values.some((v) => v.toLowerCase() === t.toLowerCase())) onValues([...values, t]);
-      onInput("");
-    } else if (e.key === "Backspace" && !input && values.length) {
-      onValues(values.slice(0, -1));
-    }
-  };
-  return (
-    <div className="pv-in" style={{ height: "auto", minHeight: 44, padding: "6px 8px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, cursor: "text" }} onClick={() => document.getElementById(id)?.focus()}>
-      {values.map((v) => (
-        <span key={v} style={{ height: 28, padding: "0 8px", background: "#f5f5f0", border: "1px solid #e8e8e3", borderRadius: 4, fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
-          {v}
-          <button type="button" aria-label={`Quitar ${v}`} onClick={(e) => { e.stopPropagation(); onValues(values.filter((x) => x !== v)); }} style={{ ...xBtn, width: 16, height: 16, fontSize: 14 }}>
-            ×
-          </button>
-        </span>
-      ))}
-      <input id={id} className="pv-tag-input" value={input} onChange={(e) => onInput(e.target.value)} onKeyDown={onKey} placeholder={values.length ? "" : placeholder} />
-    </div>
-  );
-}
-
-function DotsHandle({ color = "currentColor" }: { color?: string }) {
-  return (
-    <svg width="10" height="16" viewBox="0 0 10 16" fill={color} aria-hidden="true" style={{ flex: "none" }}>
-      {[2, 8, 14].map((y) => (
-        <g key={y}>
-          <circle cx="2" cy={y} r="1.5" />
-          <circle cx="8" cy={y} r="1.5" />
-        </g>
-      ))}
-    </svg>
-  );
-}
-
-function SelectArrow() {
-  return (
-    <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6b6b6b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ position: "absolute", right: 14, top: 16, pointerEvents: "none" }}>
-      <path d="M6 9l6 6 6-6" />
-    </svg>
-  );
-}
-
-// ─── Phone preview ───────────────────────────────────────────────────────────
-function FitTitle({ text }: { text: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      let size = 58;
-      el.style.fontSize = `${size}px`;
-      while (el.scrollWidth > el.clientWidth + 1 && size > 28) {
-        size -= 2;
-        el.style.fontSize = `${size}px`;
-      }
-    };
-    fit();
-    document.fonts?.ready.then(fit);
-  }, [text]);
-  const empty = !text.trim();
-  return (
-    <div
-      ref={ref}
-      style={{ width: "128%", transform: "scaleX(0.78)", transformOrigin: "0 0", fontSize: 58, fontWeight: 800, lineHeight: 0.86, letterSpacing: "-0.035em", textTransform: "uppercase", color: empty ? "rgba(245,245,240,0.3)" : "#f5f5f0", wordBreak: "normal", overflowWrap: "normal" }}
-    >
-      {empty ? "Título del puesto" : text}
-    </div>
-  );
-}
-
-const phLabel: CSSProperties = { margin: "28px 0 10px", fontSize: 11, fontWeight: 400, letterSpacing: ".16em", textTransform: "uppercase", color: "#b8c7b9" };
-
-function NumberedList({ items }: { items: string[] }) {
-  return (
-    <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
-      {items.map((t, i) => (
-        <li key={`${i}-${t}`} style={{ display: "grid", gridTemplateColumns: "36px 1fr", gap: 8, alignItems: "baseline" }}>
-          <span style={{ fontSize: 22, fontWeight: 800, color: "#abeb68", letterSpacing: "-0.03em" }}>{pad2(i + 1)}</span>
-          <span style={{ fontSize: 15, lineHeight: 1.45 }}>{t}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** Company shown in the student preview: TechWave in the demo, the signup data for a new account. */
-function useCompanyCard() {
-  const session = useSession();
-  if (session?.mode === "new") {
-    const a = session.account;
-    const verified = a.verification === "verified";
-    return { name: a.company || "Tu empresa", description: a.about, industry: a.industry, size: a.size, verified, status: verified ? "Empresa verificada" : a.verification === "email" ? "Verificación pendiente" : "En revisión" };
-  }
-  return { name: MOCK_COMPANY.name, description: MOCK_COMPANY.description, industry: MOCK_COMPANY.industry, size: MOCK_COMPANY.size, verified: true, status: "Empresa verificada" };
-}
-
-function PhonePreview({ f }: { f: FormState }) {
-  const co = useCompanyCard();
-  const meta = [f.area, f.mod, f.contract, f.hours && `${f.hours} hrs/semana`].filter(Boolean).join(" · ");
-  const location = f.mod === "Remoto" ? "Remoto" : [f.colonia, f.city].filter(Boolean).join(", ");
-  const respItems = lines(f.resp);
-  const benefItems = lines(f.benef);
-  const questionCount = f.questions.filter((q) => q.text.trim()).length;
-  const tiles = [
-    { label: "Sueldo", value: fmtPay(f), sub: !f.noSalary && fmtPay(f) !== "—" ? "MXN / mes" : "" },
-    { label: "Horas", value: f.hours ? `${f.hours} h` : "—", sub: "por semana" },
-    { label: "Modalidad", value: f.mod, sub: f.mod === "Remoto" ? "" : f.city },
-    { label: "Cierra", value: fmtDate(f.deadline) || "—", sub: "fecha límite" },
-  ];
-  const pill = (t: string, strong: boolean) => (
-    <li key={t} style={{ padding: "6px 10px", borderRadius: 6, fontSize: 13, fontWeight: strong ? 600 : 400, background: strong ? "#abeb68" : "rgba(245,245,240,0.08)", color: strong ? "#0d0d0d" : "#f5f5f0" }}>{t}</li>
-  );
-
-  return (
-    <div style={{ width: 410, height: 820, borderRadius: 46, background: "#0d0d0d", padding: 10, boxSizing: "border-box", boxShadow: "0 24px 56px rgba(0,0,0,0.22)", flex: "none" }}>
-      <div style={{ position: "relative", width: 390, height: 800, borderRadius: 36, overflow: "hidden", background: "#103713", color: "#f5f5f0", display: "flex", flexDirection: "column" }}>
-        <div aria-hidden style={{ height: 28, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <span style={{ width: 40, height: 5, borderRadius: 3, background: "rgba(245,245,240,0.35)" }} />
-        </div>
-
-        <div className="pv-phone-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "8px 20px 140px" }}>
-          {/* Company row */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span aria-hidden style={{ width: 36, height: 36, borderRadius: 10, background: "#f5f5f0", color: "#103713", fontSize: 15, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
-              {co.name[0]}
-            </span>
-            <span style={{ fontSize: 14, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>{co.name}</span>
-            <span style={{ marginLeft: "auto", padding: "4px 10px", borderRadius: 999, background: "rgba(171,235,104,0.15)", color: "#abeb68", fontSize: 12, fontWeight: 600 }}>— match</span>
-          </div>
-
-          {/* Title */}
-          <div style={{ marginTop: 22 }}>
-            <FitTitle text={f.title} />
-          </div>
-
-          {co.verified ? (
-            <p style={{ margin: "16px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: "#abeb68" }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
-              {co.status}
-            </p>
-          ) : (
-            <p style={{ margin: "16px 0 0", display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, color: "#b8c7b9" }}>
-              <span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: "#f0a500" }} />
-              {co.status}
-            </p>
-          )}
-          {co.verified && <p style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 600 }}>Responde el 92% de las solicitudes</p>}
-          {meta && <p style={{ margin: "8px 0 0", fontSize: 14, fontWeight: 400, color: "#b8c7b9", lineHeight: 1.4 }}>{meta}</p>}
-          {location && (
-            <p style={{ margin: "4px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: "#b8c7b9" }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" /></svg>
-              {location}
-            </p>
-          )}
-
-          {/* Stat tiles */}
-          <div className="m-stack" style={{ marginTop: 20, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            {tiles.map((t) => (
-              <div key={t.label} style={{ padding: "18px 16px", borderRadius: 16, background: "#1a4a1e", minWidth: 0 }}>
-                <p style={{ margin: 0, fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: "#b8c7b9" }}>{t.label}</p>
-                <p style={{ margin: "8px 0 0", fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.value}</p>
-                {t.sub && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#b8c7b9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.sub}</p>}
-              </div>
-            ))}
-          </div>
-          {(f.dur || f.start) && (
-            <p style={{ margin: "12px 0 0", fontSize: 13, color: "#b8c7b9" }}>
-              {[f.dur && `Duración: ${f.dur}`, f.start && `Inicia el ${fmtDate(f.start, true)}`].filter(Boolean).join(" · ")}
-            </p>
-          )}
-
-          {/* Postulación */}
-          <p style={phLabel}>Tu postulación</p>
-          <p style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em" }}>Aún no te postulas</p>
-          <div className="m-2col" style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
-            {["Postulada", "En revisión", "Entrevista", "Oferta"].map((s) => (
-              <div key={s}>
-                <span style={{ display: "block", height: 4, borderRadius: 2, background: "rgba(245,245,240,0.15)" }} />
-                <span style={{ display: "block", marginTop: 6, fontSize: 11, color: "#b8c7b9" }}>{s}</span>
-              </div>
-            ))}
-          </div>
-          <p style={{ margin: "14px 0 0", fontSize: 13, color: "#d4ddd4", lineHeight: 1.45 }}>
-            Te pedirán: {f.docs.join(", ")}
-            {questionCount > 0 && ` · ${questionCount} ${questionCount === 1 ? "pregunta" : "preguntas"} del reclutador`}
-          </p>
-
-          {/* Descripción */}
-          <p style={phLabel}>Descripción</p>
-          {f.desc.trim() ? (
-            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{f.desc}</p>
-          ) : (
-            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "rgba(245,245,240,0.4)" }}>Aquí aparecerá la descripción del puesto (paso 4).</p>
-          )}
-
-          {respItems.length > 0 && (
-            <>
-              <p style={phLabel}>Responsabilidades</p>
-              <NumberedList items={respItems} />
-            </>
-          )}
-
-          {/* Habilidades */}
-          <p style={phLabel}>Habilidades</p>
-          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div>
-              <p style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 600, color: "#abeb68" }}>Necesitas</p>
-              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {f.must.length ? f.must.map((s) => pill(s, true)) : <li style={{ fontSize: 13, color: "rgba(245,245,240,0.4)" }}>—</li>}
-              </ul>
-            </div>
-            <div>
-              <p style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 600, color: "#b8c7b9" }}>Suman puntos</p>
-              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {f.nice.length ? f.nice.map((s) => pill(s, false)) : <li style={{ fontSize: 13, color: "rgba(245,245,240,0.4)" }}>—</li>}
-              </ul>
-            </div>
-          </div>
-
-          {f.ideal.trim() && (
-            <>
-              <p style={phLabel}>Buscamos a alguien</p>
-              <p style={{ margin: 0, fontSize: 15, fontWeight: 400, color: "#f5f5f0", lineHeight: 1.55 }}>{f.ideal}</p>
-            </>
-          )}
-
-          {benefItems.length > 0 && (
-            <>
-              <p style={phLabel}>Beneficios</p>
-              <NumberedList items={benefItems} />
-            </>
-          )}
-
-          {/* Para quién */}
-          <p style={phLabel}>Para quién</p>
-          <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Desde {f.sem}.º semestre</p>
-          {f.carreras.length > 0 && <p style={{ margin: "4px 0 0", fontSize: 14, color: "#d4ddd4", lineHeight: 1.45 }}>{f.carreras.join(" · ")}</p>}
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#b8c7b9", lineHeight: 1.45 }}>
-            {f.unis.length ? `Preferencia: ${f.unis.join(", ")}` : "Cualquier universidad"}
-          </p>
-
-          {/* Sobre la empresa (estático) */}
-          <p style={phLabel}>Sobre la empresa</p>
-          <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{co.name}</p>
-          {co.description && <p style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.55, color: "#d4ddd4" }}>{co.description}</p>}
-          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#b8c7b9" }}>{[co.industry, co.size].filter(Boolean).join(" · ")}</p>
-
-          {f.vida.trim() && (
-            <div style={{ marginTop: 24, background: "#1a4a1e", borderRadius: 12, padding: 20 }}>
-              <p style={{ ...phLabel, margin: "0 0 10px" }}>Así es la vida aquí</p>
-              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{f.vida}</p>
-            </div>
-          )}
-        </div>
-
-        {/* Decorative action bar */}
-        <div aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "14px 20px 30px", background: "#103713", borderTop: "1px solid rgba(245,245,240,0.10)", display: "flex", alignItems: "center", gap: 12 }}>
-          <span style={{ height: 52, padding: "0 16px", border: "1.5px solid #f5f5f0", borderRadius: 16, display: "inline-flex", alignItems: "center", fontSize: 15, fontWeight: 600, boxSizing: "border-box" }}>Guardar</span>
-          <span style={{ flex: 1, height: 52, borderRadius: 16, background: "#abeb68", color: "#0d0d0d", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 700 }}>Me interesa</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Page ────────────────────────────────────────────────────────────────────
-type VacancyFormProps =
-  | { mode: "create"; initial: FormState }
-  | { mode: "edit"; initial: FormState; vacancyId: string }
-  | { mode: "draft"; initial: FormState; vacancyId: string; initialMaxStep: Step };
-
-const DRAFTS_LIST = "/recruiter/vacancies?estado=borradores";
-
-export default function VacancyForm(props: VacancyFormProps) {
-  const { mode, initial } = props;
-  const isEdit = mode === "edit";
-  const isDraft = mode === "draft";
-  const vacancyId = props.mode !== "create" ? props.vacancyId : null;
+export default function VacancyForm({ id }: { id?: number }) {
+  const s = useReady();
   const router = useRouter();
-  const [f, setF] = useState<FormState>(initial);
-  const [saving, setSaving] = useState(false);
-  // Furthest step reached. Drafts can only move between steps up to here; other modes are unrestricted.
-  const [maxStep, setMaxStep] = useState<Step>(props.mode === "draft" ? props.initialMaxStep : 5);
-  const draftLoaded = useRef(false);
+  const sp = useSearchParams();
+  const [server, setServer] = useState<Vacante | null>(null);
+  const [f, setF] = useState<F | null>(id ? null : vacio(""));
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>(() => (Math.min(5, Math.max(1, Number(sp.get("paso")) || 1)) as Step));
+  const [campos, setCampos] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<{ tone: "ok" | "error" | "warn"; text: ReactNode } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [tipoNueva, setTipoNueva] = useState<"tecnica" | "blanda">("tecnica");
+  const serverRef = useRef<Vacante | null>(null);
+  const creando = useRef<Promise<Vacante> | null>(null);
+  const [veniaDePublicar] = useState(() => !!sp.get("publicar"));
+  const prefilled = useRef(false);
 
-  // After mount (avoids hydration mismatch): restore saved edits (edit mode) or draft progress (draft mode)
-  useEffect(() => {
-    if (!vacancyId) return;
-    if (isDraft) {
-      const saved = loadDraft(vacancyId);
-      if (saved) {
-        setF(saved.form);
-        setMaxStep(saved.maxStep);
-      }
-      draftLoaded.current = true;
-      return;
-    }
-    try {
-      const raw = localStorage.getItem(vacancyEditsKey(vacancyId));
-      if (raw) setF({ ...(JSON.parse(raw) as FormState), step: 1 });
-    } catch {
-      // ignore unavailable / corrupt storage
-    }
-  }, [vacancyId, isDraft]);
-
-  // A new account starts from a blank form, not the TechWave example
-  useEffect(() => {
-    if (mode === "create" && getSession().mode === "new") setF((p) => (p === initial ? { ...BLANK_FORM } : p));
-  }, [mode, initial]);
-
-  // New vacancies: prefill "Así es la vida aquí" from the saved company profile
-  useEffect(() => {
-    if (mode !== "create") return;
-    const profile = loadCompanyProfile();
-    if (profile?.culture) setF((p) => (p.vida === initial.vida ? { ...p, vida: profile.culture } : p));
-  }, [mode, initial.vida]);
-
-  // Draft mode: autosave progress (form + current step + furthest step) shortly after each change
-  useEffect(() => {
-    if (!isDraft || !vacancyId || !draftLoaded.current) return;
-    const t = window.setTimeout(() => {
-      saveDraft(vacancyId, { form: f, maxStep });
-      setDraftSaved(true);
-    }, 500);
-    return () => window.clearTimeout(t);
-  }, [f, maxStep, isDraft, vacancyId]);
-
-  const saveAndExit = () => {
-    if (!vacancyId) return;
-    saveDraft(vacancyId, { form: f, maxStep });
-    goBack(router, DRAFTS_LIST);
-  };
-
-  const saveEdits = () => {
-    if (!vacancyId) return;
-    try {
-      localStorage.setItem(vacancyEditsKey(vacancyId), JSON.stringify({ ...f, step: 1 }));
-    } catch {
-      // storage unavailable — nothing to persist to yet
-    }
-    setSaving(true);
-    returnToVacancy();
-  };
-
-  // Back to the vacancy: pop history if we came from it, otherwise replace this page with it
-  function returnToVacancy() {
-    const detail = `/recruiter/vacancies/${vacancyId}`;
-    if (previousPath() === detail) router.back();
-    else router.replace(detail);
-  }
-  const onReturnClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    e.preventDefault();
-    returnToVacancy();
-  };
-  const [draftSaved, setDraftSaved] = useState(false);
-  const [reuseOpen, setReuseOpen] = useState(false);
-  // "Reusar descripción": TechWave's past vacancies in the demo; a new account's own published ones
-  const session = useSession();
-  const pastVacancies =
-    session?.mode === "new"
-      ? session.vacancies
-          .filter((v) => v.id !== vacancyId)
-          .map((v) => {
-            let vida = "";
-            try {
-              vida = (JSON.parse(localStorage.getItem(vacancyEditsKey(v.id)) ?? "{}") as Partial<FormState>).vida ?? "";
-            } catch {
-              // unreadable — skip it
-            }
-            return { id: v.id, title: v.title, vida };
-          })
-          .filter((v) => v.vida.trim())
-      : PAST_VACANCIES;
-  const reuseRef = useRef<HTMLDivElement>(null);
-
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setF((p) => ({ ...p, [key]: value }));
-    setDraftSaved(false);
-  };
-  const patch = (fn: (p: FormState) => Partial<FormState>) => {
-    setF((p) => ({ ...p, ...fn(p) }));
-    setDraftSaved(false);
-  };
-  const [publishing, setPublishing] = useState(false);
-  const [publishError, setPublishError] = useState<string | null>(null);
-  // Draft left in the backend by a failed attempt: "Publicar" again finishes that one
-  const failedId = useRef<string | null>(null);
-  const publish = async () => {
-    // Real account: the vacancy goes to the backend (all 5 steps) and is published there
-    if (mode === "create" && isLive()) {
-      setPublishing(true);
-      setPublishError(null);
-      const res = await publishVacancy(f, failedId.current);
-      if (!res.ok) {
-        failedId.current = res.id;
-        setPublishing(false);
-        setPublishError(res.message);
-        return;
-      }
-      if (isDraft && vacancyId) clearDraft(vacancyId);
-    }
-    try {
-      sessionStorage.setItem(
-        "scout.published",
-        JSON.stringify({ title: f.title.trim(), deadline: f.deadline, questions: f.questions.filter((q) => q.text.trim()).length }),
-      );
-    } catch {
-      // sessionStorage unavailable — success page falls back to defaults
-    }
-    if (isDraft && vacancyId) clearDraft(vacancyId);
-    // New account: the vacancy joins Mis vacantes and the Panel, and its detail page shows this form
-    if (mode === "create" && getSession().mode === "new" && !isLive()) {
-      const id = addSessionVacancy({ title: f.title.trim(), area: f.area.trim(), closingDate: f.deadline || undefined });
-      try {
-        localStorage.setItem(vacancyEditsKey(id), JSON.stringify({ ...f, step: 1 }));
-      } catch {
-        // storage unavailable — the detail page falls back to the basics
-      }
-    }
-    router.push("/recruiter/vacancies/success");
-  };
-  const goTo = (step: Step) => {
-    if (step > maxStep) return; // drafts: steps not reached yet stay locked
-    setF((p) => ({ ...p, step }));
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-  // "Siguiente": advancing also unlocks the next step for drafts
-  const advance = () => {
-    const next = Math.min(5, f.step + 1) as Step;
-    setMaxStep((m) => (next > m ? next : m));
-    setF((p) => ({ ...p, step: next }));
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  // Close "reusar" dropdown on outside click
-  useEffect(() => {
-    if (!reuseOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (reuseRef.current && !reuseRef.current.contains(e.target as Node)) setReuseOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [reuseOpen]);
-
-  // ── Skills drag (two lists, cross-column) ──
-  const skills = useSortable<"must" | "nice">({
-    lists: { must: f.must, nice: f.nice },
-    axis: "xy",
-    gap: 6,
-    onDrop: (fromList, fromIndex, toList, toIndex) =>
-      patch((p) => {
-        const src = [...p[fromList]];
-        const [item] = src.splice(fromIndex, 1);
-        if (fromList === toList) {
-          src.splice(toIndex, 0, item);
-          return { [fromList]: src };
+  /** `vigente` evita que una respuesta vieja (otra carga que ya se reemplazó) borre lo que se escribió. */
+  const load = (vigente: () => boolean = () => true) => {
+    if (!id) return;
+    setLoadError(null);
+    api<Vacante>(`/reclutador/vacantes/${id}`)
+      .then((v) => {
+        if (!vigente()) return;
+        serverRef.current = v;
+        setServer(v);
+        setF(toForm(v));
+        // Venía de «Publicar» sobre un borrador recién creado y el backend dijo que faltaban datos
+        if (veniaDePublicar && v.estado === "borrador" && v.faltan_para_publicar.length) {
+          const fe = Object.fromEntries(v.faltan_para_publicar.map((c) => [c, `Falta ${CAMPO_VACANTE[c] ?? c}.`]));
+          setCampos(fe);
+          setStep(Math.min(...Object.keys(fe).map(pasoDe)) as Step);
+          setMsg({ tone: "error", text: <>Para publicar la vacante faltan datos. Falta: {v.faltan_para_publicar.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}.</> });
         }
-        const dst = [...p[toList]];
-        dst.splice(toIndex, 0, item);
-        return { [fromList]: src, [toList]: dst };
-      }),
-  });
+      })
+      .catch((e) => vigente() && setLoadError(errorMessage(e)));
+  };
+  useEffect(() => {
+    let vigente = true;
+    load(() => vigente);
+    return () => {
+      vigente = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, veniaDePublicar]);
 
-  // ── Questions drag (single list, vertical) ──
-  const qSort = useSortable<"q">({
-    lists: { q: f.questions.map((q) => q.id) },
-    axis: "y",
-    gap: 12,
-    onDrop: (_from, fromIndex, _to, toIndex) =>
-      patch((p) => {
-        const qs = [...p.questions];
-        const [item] = qs.splice(fromIndex, 1);
-        qs.splice(toIndex, 0, item);
-        return { questions: qs };
-      }),
-  });
+  // Vacante nueva: «Así es la vida aquí» empieza con lo que la empresa escribió en su perfil
+  useEffect(() => {
+    if (id || !s || prefilled.current) return;
+    prefilled.current = true;
+    if (s.empresa.como_es_trabajar) setF((prev) => (prev && !prev.cultura ? { ...prev, cultura: s.empresa.como_es_trabajar ?? "" } : prev));
+  }, [id, s]);
 
-  const addSkill = (list: "must" | "nice") => {
-    const inKey = list === "must" ? "mustIn" : "niceIn";
-    const t = f[inKey].trim();
-    patch((p) => {
-      if (!t || [...p.must, ...p.nice].some((s) => s.toLowerCase() === t.toLowerCase())) return { [inKey]: "" };
-      return { [list]: [...p[list], t], [inKey]: "" };
+  if (!s) return null;
+  const sheet: CSSProperties = { flex: 1, background: C.off, borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: C.ink, padding: "32px 40px 64px", boxSizing: "border-box", minWidth: 0 };
+  if (loadError)
+    return (
+      <div className="page-sheet m-pad" style={sheet}>
+        <ErrorBox message={loadError} onRetry={() => load()} />
+      </div>
+    );
+  if (!f)
+    return (
+      <div className="page-sheet m-pad" style={sheet}>
+        <Loading />
+      </div>
+    );
+
+  const estado = server?.estado ?? "borrador";
+  const borrador = estado === "borrador";
+  const verificada = s.empresa.estado_verificacion === "verificada";
+  const bloqueadas = !!server?.ya_aplicaron; // preguntas y documentos ya no se cambian
+  const set = <K extends keyof F>(k: K, v: F[K]) => {
+    setF((prev) => (prev ? { ...prev, [k]: v } : prev));
+    if (campos[k as string]) setCampos((c) => ({ ...c, [k as string]: "" }));
+  };
+  const err = (...keys: string[]) => keys.map((k) => campos[k] || Object.entries(campos).find(([c, m]) => m && c.startsWith(k + "."))?.[1]).find(Boolean) || undefined;
+
+  const mostrarErrores = (e: unknown) => {
+    const fe = fieldErrors(e);
+    // Los errores de una lista llegan como «ids» / «textos»: se ponen en la lista que se estaba guardando
+    setCampos(fe);
+    const pasos = Object.keys(fe).map(pasoDe);
+    if (pasos.length) setStep(Math.min(...pasos) as Step);
+    const faltan = Object.keys(fe).map((c) => CAMPO_VACANTE[c]).filter(Boolean);
+    setMsg({
+      tone: "error",
+      text: (
+        <>
+          {errorMessage(e)}
+          {faltan.length > 1 && <> Falta: {faltan.join(", ")}.</>}
+        </>
+      ),
     });
   };
 
-  const updateQ = (id: string, fn: (q: Question) => Question) =>
-    patch((p) => ({ questions: p.questions.map((q) => (q.id === id ? fn(q) : q)) }));
+  /** Guarda todo lo que cambió. La primera vez crea el borrador; nunca crea otro. */
+  const persist = async (): Promise<Vacante> => {
+    if (creando.current) return creando.current;
+    creando.current = guardar().finally(() => {
+      creando.current = null;
+    });
+    return creando.current;
+  };
+  const guardar = async (): Promise<Vacante> => {
+    let cur = serverRef.current;
+    const d = datos(f);
+    if (!cur) {
+      if (!f.titulo.trim()) {
+        const e = new ApiError(422, "validacion", "Ponle un título para guardar la vacante.", [{ campo: "titulo", mensaje: "Ponle un título para guardar la vacante." }]);
+        throw e;
+      }
+      const inicial = Object.fromEntries(Object.entries(d).filter(([, v]) => v !== null && v !== ""));
+      cur = await api<Vacante>("/reclutador/vacantes", { method: "POST", body: inicial });
+      serverRef.current = cur;
+      setServer(cur);
+    } else {
+      const base = datos(toForm(cur));
+      const cambios = Object.fromEntries(Object.entries(d).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base[k])));
+      if (Object.keys(cambios).length) {
+        cur = await api<Vacante>(`/reclutador/vacantes/${cur.id}`, { method: "PATCH", body: cambios });
+        serverRef.current = cur;
+        setServer(cur);
+      }
+    }
+    const ahora = listas(f);
+    const antes = listas(toForm(cur));
+    for (const [k, body] of Object.entries(ahora)) {
+      if (JSON.stringify(body) === JSON.stringify(antes[k])) continue;
+      if (bloqueadas && (k === "preguntas" || k === "documentos-requeridos")) continue;
+      cur = await api<Vacante>(`/reclutador/vacantes/${cur.id}/${k}`, { method: "PUT", body });
+      serverRef.current = cur;
+      setServer(cur);
+    }
+    return cur;
+  };
 
-  const copy = STEP_COPY[f.step];
+  const run = async (accion: string, fn: () => Promise<void>) => {
+    setBusy(accion);
+    setMsg(null);
+    setCampos({});
+    try {
+      await fn();
+    } catch (e) {
+      mostrarErrores(e);
+    } finally {
+      setBusy(null);
+    }
+  };
 
-  // ── Step panels ──
-  const step1 = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <Field label="Título del puesto" htmlFor="pv-title">
-        <input id="pv-title" className="pv-in" type="text" value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="Ej. Practicante de Análisis de Datos" />
+  const nuevo = !serverRef.current;
+  /** Después de crear el borrador, la pantalla pasa a ser la de ese id (recargar o reintentar sigue sobre él). */
+  const aSuEdicion = (v: Vacante, paso: Step, extra = "") => router.replace(`/recruiter/vacancies/${v.id}/edit?paso=${paso}${extra}`);
+  const continuar = () =>
+    run("continuar", async () => {
+      const v = await persist();
+      const sig = Math.min(5, step + 1) as Step;
+      if (nuevo) return aSuEdicion(v, sig);
+      setStep(sig);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  const guardarBorrador = () =>
+    run("borrador", async () => {
+      const v = await persist();
+      router.push(`/recruiter/vacancies?guardada=${v.id}`);
+    });
+  const guardarCambios = () =>
+    run("cambios", async () => {
+      const v = await persist();
+      router.push(`/recruiter/vacancies/${v.id}?guardada=1`);
+    });
+  const publicar = () =>
+    run("publicar", async () => {
+      const v = await persist();
+      try {
+        await api<Vacante>(`/reclutador/vacantes/${v.id}/publicar`, { method: "POST" });
+      } catch (e) {
+        if (nuevo) return aSuEdicion(v, 5, "&publicar=1");
+        throw e;
+      }
+      router.push(`/recruiter/vacancies/success?id=${v.id}`);
+    });
+  const duplicar = () =>
+    run("duplicar", async () => {
+      const v = await api<Vacante>(`/reclutador/vacantes/${server!.id}/duplicar`, { method: "POST" });
+      router.push(`/recruiter/vacancies/${v.id}/edit`);
+    });
+
+  const faltan = server?.faltan_para_publicar ?? [];
+  const pasoActual = STEPS[step - 1];
+
+  return (
+    <div className="page-sheet m-pad" style={sheet}>
+      <style>{CSS}</style>
+      <div className="m-wrap" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 20 }}>
+        <div style={{ minWidth: 0 }}>
+          <p style={{ margin: "0 0 8px", fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: C.muted }}>
+            {!server ? "Publicar vacante" : borrador ? "Borrador" : estado === "cerrada" ? "Vacante cerrada" : "Editar vacante publicada"}
+          </p>
+          <h1 style={{ margin: 0, fontSize: "clamp(28px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1.05, overflowWrap: "anywhere" }}>{f.titulo.trim() || "Vacante nueva"}</h1>
+        </div>
+        <Btn kind="ghost" onClick={() => router.push(server ? `/recruiter/vacancies/${server.id}` : "/recruiter/vacancies")}>
+          ← {server && !borrador ? "Volver a la vacante" : "Mis vacantes"}
+        </Btn>
+      </div>
+
+      {estado === "cerrada" ? (
+        <Notice tone="warn" title="Esta vacante está cerrada" action={<Btn small onClick={duplicar} disabled={!!busy}>Duplicar</Btn>}>
+          Una vacante cerrada ya no se cambia. Para volver a abrirla, duplícala: se crea un borrador con los mismos datos.
+        </Notice>
+      ) : (
+        <>
+          {!verificada && borrador && (
+            <div style={{ marginBottom: 16 }}>
+              <Notice tone="warn" title="Tu empresa está en revisión: todavía no puedes publicar">
+                Puedes llenar y guardar este borrador. Lo publicas en cuanto Scout verifique tu empresa.
+              </Notice>
+            </div>
+          )}
+          <ol aria-label="Pasos" className="vf-steps" style={{ margin: "0 0 24px", padding: 0, listStyle: "none" }}>
+            {STEPS.map((st, i) => {
+              const k = (i + 1) as Step;
+              const conError = Object.entries(campos).some(([c, m]) => m && pasoDe(c) === k);
+              return (
+                <li key={st.title}>
+                  <button
+                    type="button"
+                    onClick={() => setStep(k)}
+                    aria-current={k === step ? "step" : undefined}
+                    style={{ width: "100%", textAlign: "left", padding: "10px 0 0", border: 0, borderTop: `3px solid ${conError ? C.red : k <= step ? C.forest : C.border}`, background: "transparent", color: k === step ? C.ink : C.muted, cursor: "pointer" }}
+                  >
+                    <span style={{ fontSize: 12, fontWeight: 700 }}>{k}</span> <span className="vf-st" style={{ fontSize: 13, fontWeight: k === step ? 700 : 400 }}>{st.title}</span>
+                    {conError && <span style={{ color: C.red }}> •</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+
+          <div className="vf-grid">
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em" }}>{pasoActual.title}</h2>
+              <p style={{ margin: "4px 0 20px", fontSize: 14, color: C.muted }}>{pasoActual.desc}</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+                {step === 1 && <Paso1 f={f} set={set} err={err} />}
+                {step === 2 && <Paso2 f={f} set={set} err={err} />}
+                {step === 3 && <Paso3 f={f} set={set} err={err} tipoNueva={tipoNueva} setTipoNueva={setTipoNueva} />}
+                {step === 4 && <Paso4 f={f} set={set} err={err} />}
+                {step === 5 && <Paso5 f={f} set={set} err={err} bloqueadas={bloqueadas} />}
+              </div>
+
+              {msg && (
+                <div role="alert" style={{ marginTop: 20 }}>
+                  <Notice tone={msg.tone}>{msg.text}</Notice>
+                </div>
+              )}
+              {borrador && faltan.length > 0 && step === 5 && !msg && (
+                <div style={{ marginTop: 20 }}>
+                  <Notice tone="info">Para publicar falta: {faltan.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}.</Notice>
+                </div>
+              )}
+
+              <div className="vf-bar m-wrap" style={{ marginTop: 24, paddingTop: 18, borderTop: `1px solid ${C.border}`, display: "flex", gap: 10, alignItems: "center" }}>
+                {step > 1 && <Btn onClick={() => setStep((x) => (x - 1) as Step)} disabled={!!busy}>← Anterior</Btn>}
+                <span style={{ flex: 1 }} />
+                {borrador ? (
+                  <>
+                    <Btn onClick={guardarBorrador} disabled={!!busy}>{busy === "borrador" ? "Guardando…" : "Guardar borrador"}</Btn>
+                    {step < 5 ? (
+                      <Btn kind="dark" onClick={continuar} disabled={!!busy}>{busy === "continuar" ? "Guardando…" : "Continuar →"}</Btn>
+                    ) : (
+                      <Btn kind="primary" onClick={publicar} disabled={!!busy || !verificada} title={verificada ? undefined : "Tu empresa todavía está en revisión"}>
+                        {busy === "publicar" ? "Publicando…" : "Publicar vacante"}
+                      </Btn>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {step < 5 && <Btn onClick={() => setStep((x) => (x + 1) as Step)} disabled={!!busy}>Siguiente →</Btn>}
+                    <Btn kind="primary" onClick={guardarCambios} disabled={!!busy}>{busy === "cambios" ? "Guardando…" : "Guardar cambios"}</Btn>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <aside className="vf-preview" aria-label="Vista previa en la app de estudiantes" style={{ position: "sticky", top: 24 }}>
+              <p style={{ margin: "0 0 10px", fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: C.muted, textAlign: "center" }}>
+                {step === 5 ? "Lo que verá al aplicar" : "Así la verá el estudiante"}
+              </p>
+              <Preview f={f} step={step} empresa={{ nombre: s.empresa.nombre, logo: s.empresa.logo_url }} />
+            </aside>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+type PasoProps = { f: F; set: <K extends keyof F>(k: K, v: F[K]) => void; err: (...k: string[]) => string | undefined };
+
+function Toggle<T extends string>({ label, options, value, onChange, invalid }: { label: string; options: [T, string][]; value: T | null; onChange: (v: T) => void; invalid?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="m-wrap" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          onClick={() => onChange(v)}
+          style={{ height: 40, padding: "0 16px", borderRadius: 10, border: `1.5px solid ${value === v ? C.forest : invalid ? C.red : C.border}`, background: value === v ? C.forest : "#fff", color: value === v ? C.off : C.ink, fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const inp = (invalid?: boolean): CSSProperties => ({ ...inputStyle, borderColor: invalid ? C.red : C.border });
+
+function Paso1({ f, set, err }: PasoProps) {
+  return (
+    <>
+      <Field label="Título del puesto" htmlFor="vf-titulo" error={err("titulo")}>
+        <input id="vf-titulo" className="ui-in" value={f.titulo} onChange={(e) => set("titulo", e.target.value)} placeholder="Ej. Analista de datos" style={inp(!!err("titulo"))} />
       </Field>
-      <Field label="Área / Departamento" htmlFor="pv-area">
-        <input id="pv-area" className="pv-in" type="text" value={f.area} onChange={(e) => set("area", e.target.value)} placeholder="Ej. Ingeniería de Software" />
+      <div className="vf-2">
+        <Field label="Área / departamento" htmlFor="vf-depto" error={err("departamento")}>
+          <input id="vf-depto" className="ui-in" value={f.departamento} onChange={(e) => set("departamento", e.target.value)} placeholder="Ej. Inteligencia de negocio" style={inp(!!err("departamento"))} />
+        </Field>
+        <Field label="Área de interés" htmlFor="vf-area" error={err("area_interes_id")} hint="Con esto la vacante sale a quien le interesa esa área.">
+          <CatalogPicker id="vf-area" catalogo="areas-interes" value={f.area} onChange={(v) => set("area", v)} placeholder="Busca un área" invalid={!!err("area_interes_id")} />
+        </Field>
+      </div>
+      <Field label="Modalidad" error={err("modalidad")}>
+        <Toggle label="Modalidad" options={Object.entries(MODALIDAD) as [Modalidad, string][]} value={f.modalidad} onChange={(v) => set("modalidad", v)} invalid={!!err("modalidad")} />
       </Field>
-      <Field label="Modalidad">
-        <Toggle label="Modalidad" options={["Presencial", "Remoto", "Híbrido"] as Mod[]} value={f.mod} onChange={(v) => set("mod", v)} />
-      </Field>
-      {f.mod !== "Remoto" && (
-        <div className="fade m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-          <Field label="Ciudad" htmlFor="pv-city">
-            <input id="pv-city" className="pv-in" value={f.city} onChange={(e) => set("city", e.target.value)} placeholder="Ej. Ciudad de México" />
+      {f.modalidad !== "remoto" && (
+        <div className="vf-2">
+          <Field label="Ciudad" htmlFor="vf-ciudad" error={err("ciudad_id")}>
+            <CatalogPicker id="vf-ciudad" catalogo="ciudades" value={f.ciudad} onChange={(v) => set("ciudad", v)} placeholder="Busca la ciudad" invalid={!!err("ciudad_id")} />
           </Field>
-          <Field label="Colonia" htmlFor="pv-colonia">
-            <input id="pv-colonia" className="pv-in" value={f.colonia} onChange={(e) => set("colonia", e.target.value)} placeholder="Ej. Roma Norte" />
+          <Field label="Colonia (opcional)" htmlFor="vf-colonia" error={err("colonia")}>
+            <input id="vf-colonia" className="ui-in" value={f.colonia} onChange={(e) => set("colonia", e.target.value)} placeholder="Ej. Roma Norte" style={inp(!!err("colonia"))} />
           </Field>
         </div>
       )}
-      <Field label="Tipo de contrato">
-        <Toggle label="Tipo de contrato" options={["Prácticas", "Tiempo completo", "Medio tiempo"] as Contract[]} value={f.contract} onChange={(v) => set("contract", v)} />
+      <Field label="Tipo de puesto" error={err("tipo")}>
+        <Toggle label="Tipo de puesto" options={Object.entries(TIPO_PUESTO) as [TipoPuesto, string][]} value={f.tipo} onChange={(v) => set("tipo", v)} invalid={!!err("tipo")} />
       </Field>
-      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
-        <Field label="Horas por semana" htmlFor="pv-hours">
-          <div style={{ position: "relative" }}>
-            <input id="pv-hours" className="pv-in pv-num" type="number" min={1} max={48} value={f.hours} onChange={(e) => set("hours", e.target.value)} style={{ paddingRight: 90 }} />
-            <span aria-hidden style={{ position: "absolute", right: 14, top: 14, fontSize: 13, color: "#6b6b6b", pointerEvents: "none", lineHeight: 1.2 }}>hrs/semana</span>
-          </div>
+      <div className="vf-2">
+        <Field label="Horas por semana" htmlFor="vf-horas" error={err("horas_por_semana")}>
+          <input id="vf-horas" className="ui-in" type="number" inputMode="numeric" min={1} max={60} value={f.horas} onChange={(e) => set("horas", e.target.value)} placeholder="Ej. 30" style={inp(!!err("horas_por_semana"))} />
         </Field>
-        <Field label="Rango de sueldo · MXN/mes">
-          {f.noSalary ? (
-            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              {["Mínimo", "Máximo"].map((t) => (
-                <div key={t} aria-hidden style={{ height: 44, borderRadius: 6, background: "#ecece6", color: "#a3a39d", fontSize: 14, display: "flex", alignItems: "center", padding: "0 14px" }}>{t}</div>
-              ))}
-            </div>
-          ) : (
-            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <input aria-label="Sueldo mínimo" className="pv-in pv-num" type="number" min={0} step={500} value={f.min} onChange={(e) => set("min", e.target.value)} placeholder="Mínimo" />
-              <input aria-label="Sueldo máximo" className="pv-in pv-num" type="number" min={0} step={500} value={f.max} onChange={(e) => set("max", e.target.value)} placeholder="Máximo" />
-            </div>
-          )}
-          <label style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
-            <input type="checkbox" checked={f.noSalary} onChange={(e) => set("noSalary", e.target.checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-            <span aria-hidden style={{ width: 16, height: 16, boxSizing: "border-box", borderRadius: 3, border: `1.5px solid ${f.noSalary ? "#103713" : "#c9c9c3"}`, background: f.noSalary ? "#103713" : "#ffffff", color: "#abeb68", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {f.noSalary ? "✓" : ""}
-            </span>
-            No especificar sueldo
-          </label>
+        <Field label="Duración (meses)" htmlFor="vf-duracion" error={err("duracion_meses")}>
+          <input id="vf-duracion" className="ui-in" type="number" inputMode="numeric" min={1} max={60} value={f.duracion} onChange={(e) => set("duracion", e.target.value)} placeholder="Ej. 6" style={inp(!!err("duracion_meses"))} />
         </Field>
       </div>
-      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
-        <Field label="Duración" htmlFor="pv-dur">
-          <div style={{ position: "relative" }}>
-            <select id="pv-dur" className="pv-in" value={f.dur} onChange={(e) => set("dur", e.target.value)}>
-              {["3 meses", "6 meses", "9 meses", "12 meses"].map((d) => <option key={d}>{d}</option>)}
-            </select>
-            <SelectArrow />
-          </div>
+      <div className="vf-2">
+        <Field label="Sueldo mínimo (MXN al mes)" htmlFor="vf-smin" error={err("sueldo_minimo")}>
+          <input id="vf-smin" className="ui-in" type="number" inputMode="numeric" min={0} step={500} value={f.smin} onChange={(e) => set("smin", e.target.value)} placeholder="Ej. 12000" style={inp(!!err("sueldo_minimo"))} />
         </Field>
-        <Field label="Fecha de inicio" htmlFor="pv-start">
-          <input id="pv-start" className="pv-in" type="date" value={f.start} onChange={(e) => set("start", e.target.value)} />
+        <Field label="Sueldo máximo (MXN al mes)" htmlFor="vf-smax" error={err("sueldo_maximo")}>
+          <input id="vf-smax" className="ui-in" type="number" inputMode="numeric" min={0} step={500} value={f.smax} onChange={(e) => set("smax", e.target.value)} placeholder="Ej. 15000" style={inp(!!err("sueldo_maximo"))} />
         </Field>
       </div>
-      <Field label="Fecha límite de aplicación" htmlFor="pv-deadline">
-        <input id="pv-deadline" className="pv-in" type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} />
-      </Field>
-    </div>
-  );
-
-  const stepBtn: CSSProperties = { width: 36, height: 44, border: 0, background: "#ffffff", fontFamily: "inherit", fontSize: 18, color: "#0d0d0d", cursor: "pointer" };
-  const step2 = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <Field label="Candidato ideal" htmlFor="pv-ideal">
-        <input id="pv-ideal" className="pv-in" value={f.ideal} onChange={(e) => set("ideal", e.target.value)} placeholder="Ej. Buscamos a alguien curioso, con ganas de aprender y experiencia básica en Python" />
-      </Field>
-      <Field label="Universidades preferidas" htmlFor="pv-unis">
-        <TagInput id="pv-unis" values={f.unis} onValues={(v) => set("unis", v)} input={f.uniIn} onInput={(v) => set("uniIn", v)} placeholder="Escribe y presiona Enter" />
-        <p style={helper}>Dejar vacío para aceptar cualquier universidad</p>
-      </Field>
-      <Field label="Semestre mínimo" htmlFor="pv-sem">
-        <div style={{ display: "inline-flex", border: "1px solid #e8e8e3", borderRadius: 6, overflow: "hidden" }}>
-          <button type="button" aria-label="Menos" onClick={() => set("sem", Math.max(1, f.sem - 1))} disabled={f.sem <= 1} style={{ ...stepBtn, opacity: f.sem <= 1 ? 0.35 : 1 }}>−</button>
-          <input
-            id="pv-sem"
-            className="pv-num"
-            type="number"
-            min={1}
-            max={12}
-            value={f.sem}
-            onChange={(e) => set("sem", Math.min(12, Math.max(1, Number(e.target.value) || 1)))}
-            style={{ width: 56, height: 44, boxSizing: "border-box", border: 0, borderLeft: "1px solid #e8e8e3", borderRight: "1px solid #e8e8e3", textAlign: "center", fontFamily: "inherit", fontSize: 15, fontWeight: 600, color: "#0d0d0d", outline: "none", background: "#ffffff" }}
-          />
-          <button type="button" aria-label="Más" onClick={() => set("sem", Math.min(12, f.sem + 1))} disabled={f.sem >= 12} style={{ ...stepBtn, opacity: f.sem >= 12 ? 0.35 : 1 }}>+</button>
-        </div>
-      </Field>
-      <Field label="Carreras preferidas" htmlFor="pv-carreras">
-        <TagInput id="pv-carreras" values={f.carreras} onValues={(v) => set("carreras", v)} input={f.carIn} onInput={(v) => set("carIn", v)} placeholder="Escribe y presiona Enter" />
-      </Field>
-    </div>
-  );
-
-  const skillColumn = (list: "must" | "nice") => {
-    const dark = list === "must";
-    const items = f[list];
-    const inKey = list === "must" ? "mustIn" : "niceIn";
-    return (
-      <div style={{ background: dark ? "#0d0d0d" : "#f5f5f0", color: dark ? "#f5f5f0" : "#0d0d0d", border: `1px solid ${dark ? "#0d0d0d" : "#e8e8e3"}`, borderRadius: 10, padding: 20, display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, letterSpacing: "-0.02em" }}>{dark ? "Indispensable" : "Deseable"}</h3>
-          <span style={{ fontSize: 12, opacity: 0.6 }}>{items.length}</span>
-        </div>
-        <input
-          aria-label={`Agregar skill ${dark ? "indispensable" : "deseable"}`}
-          className={`pv-in${dark ? " pv-in-dark" : ""}`}
-          style={{ marginTop: 14 }}
-          value={f[inKey]}
-          onChange={(e) => set(inKey, e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSkill(list); } }}
-          placeholder="Agregar skill y presionar Enter"
-        />
-        <ul
-          ref={skills.listRef(list)}
-          style={{ margin: "12px 0 0", padding: `0 0 ${skills.listPad(list)}px`, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, minHeight: 50, transition: "padding 200ms cubic-bezier(.2,.8,.2,1)" }}
-        >
-          {items.map((s, i) => (
-            <li
-              key={s}
-              ref={skills.itemRef(list, s)}
-              onPointerDown={(e) => skills.start(e, list, i)}
-              style={{
-                height: 44,
-                boxSizing: "border-box",
-                padding: "0 12px",
-                borderRadius: 6,
-                display: "flex",
-                alignItems: "center",
-                gap: 12,
-                background: dark ? "#262626" : "#ffffff",
-                border: `1px solid ${dark ? "#333333" : "#e8e8e3"}`,
-                cursor: "grab",
-                touchAction: "none",
-                userSelect: "none",
-                ...skills.itemStyle(list, i),
-              }}
-            >
-              <DotsHandle color={dark ? "rgba(245,245,240,0.45)" : "#a3a39d"} />
-              <span style={{ fontSize: 11, opacity: 0.6, width: 16, fontVariantNumeric: "tabular-nums" }}>{pad2(skills.projected(list, i) + 1)}</span>
-              <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s}</span>
-              <button
-                type="button"
-                aria-label={`Quitar ${s}`}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => patch((p) => ({ [list]: p[list].filter((x) => x !== s) }))}
-                style={xBtn}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-          {items.length === 0 && !skills.drag && (
-            <li style={{ height: 44, borderRadius: 6, border: `1px dashed ${dark ? "rgba(245,245,240,0.25)" : "#c9c9c3"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, opacity: 0.6 }}>
-              Sin skills todavía
-            </li>
-          )}
-        </ul>
-        <p style={{ ...helper, color: dark ? "rgba(245,245,240,0.55)" : "#6b6b6b", marginTop: 12 }}>Arrastra para ordenar por importancia</p>
-      </div>
-    );
-  };
-
-  const step3 = (
-    <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, alignItems: "start" }}>
-      {skillColumn("must")}
-      {skillColumn("nice")}
-    </div>
-  );
-
-  const step4 = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <Field label="Descripción" htmlFor="pv-desc">
-        <textarea id="pv-desc" className="pv-in" rows={4} value={f.desc} onChange={(e) => set("desc", e.target.value)} placeholder="De qué trata el puesto, en dos o tres frases." />
-      </Field>
-      <Field label="Responsabilidades" htmlFor="pv-resp">
-        <textarea id="pv-resp" className="pv-in" rows={4} value={f.resp} onChange={(e) => set("resp", e.target.value)} placeholder="Ej. Apoyar al equipo de datos en la limpieza y visualización de datasets..." />
-        <p style={helper}>Una por línea</p>
-      </Field>
-      <Field label="Beneficios · uno por línea" htmlFor="pv-benef">
-        <textarea id="pv-benef" className="pv-in" rows={4} value={f.benef} onChange={(e) => set("benef", e.target.value)} placeholder="Ej. Apoyo para transporte" />
-      </Field>
-
-      <div style={{ background: "#f0ece0", borderRadius: 10, padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, letterSpacing: "-0.02em" }}>Así es la vida aquí</h3>
-          <span style={{ background: "#e6f4d6", color: "#3f7a1c", padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600 }}>
-            Prellenado desde tu Perfil de empresa · puedes editarlo para esta vacante
-          </span>
-        </div>
-        <Field label="Cultura de la empresa" htmlFor="pv-vida">
-          <textarea id="pv-vida" className="pv-in" rows={4} value={f.vida} onChange={(e) => set("vida", e.target.value)} placeholder="Cómo es un día normal, cómo trabaja el equipo, qué celebran." />
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>
+        <input type="checkbox" checked={f.svisible} onChange={(e) => set("svisible", e.target.checked)} /> Mostrar el sueldo a los estudiantes
+      </label>
+      <div className="vf-2">
+        <Field label="Fecha de inicio" htmlFor="vf-inicio" error={err("fecha_inicio")}>
+          <input id="vf-inicio" className="ui-in" type="date" value={f.inicio} onChange={(e) => set("inicio", e.target.value)} style={inp(!!err("fecha_inicio"))} />
         </Field>
-        {pastVacancies.length > 0 && (
-        <div ref={reuseRef} style={{ position: "relative", alignSelf: "flex-start" }}>
-          <button type="button" className="pv-link-btn" aria-haspopup="menu" aria-expanded={reuseOpen} onClick={() => setReuseOpen((o) => !o)} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: "#103713", cursor: "pointer" }}>
-            Reusar descripción de otra vacante →
-          </button>
-          {reuseOpen && (
-            <div role="menu" className="fade" style={{ position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 20, minWidth: 280, background: "#ffffff", border: "1px solid #e8e8e3", borderRadius: 10, boxShadow: "0 12px 32px rgba(0,0,0,0.12)", padding: 6 }}>
-              {pastVacancies.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => { set("vida", v.vida); setReuseOpen(false); }}
-                  style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "transparent", borderRadius: 6, padding: "10px 12px", fontFamily: "inherit", cursor: "pointer" }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "#f5f5f0")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                >
-                  <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: "#0d0d0d" }}>{v.title}</span>
-                  <span style={{ display: "block", marginTop: 2, fontSize: 12, color: "#6b6b6b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 360 }}>{v.vida}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        )}
+        <Field label="Fecha límite para aplicar" htmlFor="vf-limite" error={err("fecha_limite")} hint="Hora de la Ciudad de México.">
+          <input id="vf-limite" className="ui-in" type="date" min={hoyMx()} value={f.limite} onChange={(e) => set("limite", e.target.value)} style={inp(!!err("fecha_limite"))} />
+        </Field>
       </div>
-    </div>
+    </>
   );
+}
 
-  const docBtn = (label: string, on: boolean, locked = false) => (
-    <button
-      key={label}
-      type="button"
-      aria-pressed={on}
-      disabled={locked}
-      onClick={() => patch((p) => ({ docs: p.docs.includes(label) ? p.docs.filter((d) => d !== label) : [...p.docs, label] }))}
-      style={{ height: 36, padding: "0 14px", borderRadius: 18, border: `1px solid ${on ? "#103713" : "#d6d6cf"}`, background: on ? "#103713" : "#ffffff", color: on ? "#abeb68" : "#0d0d0d", fontFamily: "inherit", fontSize: 13, fontWeight: on ? 700 : 400, cursor: locked ? "default" : "pointer", transition: "background 150ms, color 150ms" }}
-    >
-      {locked ? "CV · siempre" : label}
-    </button>
-  );
-
-  const canAddQ = f.questions.length < MAX_QUESTIONS;
-  const step5 = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
-      <div style={{ background: "#f0ece0", borderRadius: 10, padding: 20 }}>
-        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, letterSpacing: "-0.02em" }}>Documentos que pedirás</h3>
-        <p style={{ margin: "4px 0 0", fontSize: 13, color: "#6b6b6b" }}>Los estudiantes subirán exactamente estos al postularse.</p>
-        <div style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {docBtn("CV", true, true)}
-          {DOC_OPTIONS.map((d) => docBtn(d, f.docs.includes(d)))}
-        </div>
-      </div>
-
-      <div>
-        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-          <span style={{ ...labelStyle, margin: 0 }}>Preguntas para el candidato</span>
-          <span style={{ fontSize: 12, color: "#6b6b6b" }}>{f.questions.length} de {MAX_QUESTIONS}</span>
-        </div>
-        <ol ref={qSort.listRef("q")} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
-          {f.questions.map((q, i) => (
-            <li
-              key={q.id}
-              ref={qSort.itemRef("q", q.id)}
-              style={{ background: "#ffffff", border: "1px solid #e8e8e3", borderRadius: 8, padding: 20, display: "grid", gridTemplateColumns: "16px 1fr auto", gap: 14, alignItems: "start", ...qSort.itemStyle("q", i, false) }}
-            >
-              <span
-                role="button"
-                aria-label={`Mover pregunta ${i + 1}`}
-                onPointerDown={(e) => qSort.start(e, "q", i)}
-                style={{ paddingTop: 14, cursor: "grab", touchAction: "none", color: "#a3a39d", display: "flex", justifyContent: "center" }}
-              >
-                <DotsHandle />
-              </span>
-              <div style={{ minWidth: 0 }}>
-                <input
-                  aria-label={`Pregunta ${i + 1}`}
-                  className="pv-in"
-                  value={q.text}
-                  onChange={(e) => updateQ(q.id, (x) => ({ ...x, text: e.target.value }))}
-                  placeholder="Ej. ¿Qué proyecto académico te ha retado más?"
-                />
-                <div style={{ marginTop: 10, position: "relative", display: "inline-block" }}>
-                  <select
-                    aria-label="Tipo de respuesta"
-                    className="pv-qtype"
-                    value={q.type}
-                    onChange={(e) => {
-                      const type = e.target.value as QType;
-                      updateQ(q.id, (x) => ({ ...x, type, opts: type === "Opción múltiple" && x.opts.length === 0 ? ["", ""] : x.opts }));
-                    }}
-                  >
-                    {(["Texto libre", "Sí / No", "Opción múltiple"] as QType[]).map((t) => <option key={t}>{t}</option>)}
-                  </select>
-                  <span aria-hidden style={{ position: "absolute", right: 2, top: 4, fontSize: 12, color: "#6b6b6b", pointerEvents: "none" }}>▾</span>
-                </div>
-                {q.type === "Opción múltiple" && (
-                  <div className="fade" style={{ marginTop: 14, borderLeft: "2px solid #e8e8e3", paddingLeft: 14, display: "flex", flexDirection: "column", gap: 8 }}>
-                    {q.opts.map((o, oi) => (
-                      <div key={oi} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flex: "none" }}>
-                          <circle cx="7" cy="7" r="6" fill="none" stroke="#c9c9c3" strokeWidth="1.5" />
-                        </svg>
-                        <input
-                          aria-label={`Opción ${oi + 1}`}
-                          className="pv-in"
-                          style={{ height: 38 }}
-                          value={o}
-                          onChange={(e) => updateQ(q.id, (x) => ({ ...x, opts: x.opts.map((v, vi) => (vi === oi ? e.target.value : v)) }))}
-                          placeholder={`Opción ${oi + 1}`}
-                        />
-                        <button type="button" aria-label={`Quitar opción ${oi + 1}`} onClick={() => updateQ(q.id, (x) => ({ ...x, opts: x.opts.filter((_, vi) => vi !== oi) }))} style={{ ...xBtn, color: "#6b6b6b" }}>
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                    <button type="button" onClick={() => updateQ(q.id, (x) => ({ ...x, opts: [...x.opts, ""] }))} style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: "4px 0", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: "#103713", cursor: "pointer" }}>
-                      + Agregar opción
-                    </button>
-                  </div>
-                )}
-              </div>
-              <button type="button" aria-label={`Eliminar pregunta ${i + 1}`} onClick={() => patch((p) => ({ questions: p.questions.filter((x) => x.id !== q.id) }))} style={{ ...xBtn, color: "#6b6b6b", fontSize: 18, marginTop: 10 }}>
-                ×
-              </button>
-            </li>
-          ))}
-        </ol>
-        <button
-          type="button"
-          disabled={!canAddQ}
-          onClick={() => patch((p) => ({ questions: [...p.questions, { id: uid(), text: "", type: "Texto libre", opts: [] }] }))}
-          style={{ marginTop: 12, width: "100%", height: 48, border: "1px dashed #c9c9c3", borderRadius: 8, background: "transparent", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: canAddQ ? "#0d0d0d" : "#a3a39d", cursor: canAddQ ? "pointer" : "not-allowed" }}
-        >
-          + Agregar pregunta
-        </button>
-        <p style={{ margin: "14px 0 0", fontSize: 12, fontWeight: 400, color: "#6b6b6b", lineHeight: 1.5 }}>
-          Las respuestas son visibles para todos los reclutadores de tu empresa. Si no agregas preguntas, los candidatos solo enviarán su perfil y documentos.
-        </p>
-      </div>
-    </div>
-  );
-
-  const panels: Record<Step, ReactNode> = { 1: step1, 2: step2, 3: step3, 4: step4, 5: step5 };
-
+function Paso2({ f, set, err }: PasoProps) {
   return (
-    <main
-      className="page-sheet m-stack m-pad"
-      style={{
-        minHeight: "100vh",
-        background: "#f5f5f0",
-        color: "#0d0d0d",
-        borderRadius: "24px 24px 0 0",
-        boxShadow: "0 -12px 40px rgba(0,0,0,0.28)",
-        padding: "40px 40px 56px",
-        boxSizing: "border-box",
-        display: "grid",
-        gridTemplateColumns: "minmax(0, 60fr) minmax(0, 40fr)",
-        gap: 56,
-        alignItems: "start",
-      }}
-    >
-      <style>{CSS}</style>
+    <>
+      <Field label="Candidato ideal" htmlFor="vf-ideal" error={err("candidato_ideal")}>
+        <textarea id="vf-ideal" className="ui-in vf-ta" rows={4} value={f.ideal} onChange={(e) => set("ideal", e.target.value)} placeholder="Qué tipo de persona buscas, en dos o tres frases." style={inp(!!err("candidato_ideal"))} />
+      </Field>
+      <Field label="Semestre mínimo" error={err("semestre_minimo")}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <Btn small aria-label="Menos" onClick={() => set("semestre", f.semestre && f.semestre > 1 ? f.semestre - 1 : null)} disabled={f.semestre === null}>−</Btn>
+          <span style={{ minWidth: 110, textAlign: "center", fontSize: 15, fontWeight: 700 }} aria-live="polite">{f.semestre ? `${f.semestre}.º semestre` : "Cualquiera"}</span>
+          <Btn small aria-label="Más" onClick={() => set("semestre", Math.min(12, (f.semestre ?? 0) + 1))} disabled={(f.semestre ?? 0) >= 12}>+</Btn>
+        </div>
+      </Field>
+      <Field label="Carreras preferidas" htmlFor="vf-carreras" error={err("carreras")} hint="Vacío = cualquier carrera.">
+        <CatalogPicker id="vf-carreras" catalogo="carreras" multiple max={30} value={f.carreras} onChange={(v) => set("carreras", v)} placeholder="Busca una carrera" invalid={!!err("carreras")} />
+      </Field>
+      <Field label="Universidades preferidas" htmlFor="vf-unis" error={err("universidades")} hint="Vacío = cualquier universidad. Si no encuentras una, déjalo vacío: por ahora sólo Scout puede agregar universidades.">
+        <CatalogPicker id="vf-unis" catalogo="universidades" multiple max={30} value={f.universidades} onChange={(v) => set("universidades", v)} placeholder="Busca una universidad o sus siglas" invalid={!!err("universidades")} />
+      </Field>
+    </>
+  );
+}
 
-      {/* Left — form */}
-      <div style={{ minWidth: 0 }}>
-        {isDraft && (
-          <div style={{ marginBottom: 28 }}>
-            <Link
-              href={DRAFTS_LIST}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                e.preventDefault();
-                goBack(router, DRAFTS_LIST);
-              }}
-              className="pv-link-btn"
-              style={{ fontSize: 13, color: "#6b6b6b", textDecoration: "none" }}
-            >
-              ← Mis vacantes
-            </Link>
-            <p style={{ margin: "10px 0 0", fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: "#6b6b6b" }}>
-              Borrador · Paso {f.step} de 5
-            </p>
-            <p style={{ margin: "4px 0 0", fontSize: 32, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.1 }}>{f.title.trim() || "Sin título"}</p>
+function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva: "tecnica" | "blanda"; setTipoNueva: (t: "tecnica" | "blanda") => void }) {
+  const proponer = async (nombre: string): Promise<Opcion> => {
+    const h = await api<{ id: number; nombre: string; aprobada: boolean }>("/catalogos/habilidades", { method: "POST", body: { nombre, tipo: tipoNueva } });
+    return { id: h.id, nombre: h.nombre, detalle: h.aprobada ? undefined : "propuesta, en revisión" };
+  };
+  const otras = (l: Opcion[]) => l.map((o) => o.id);
+  return (
+    <>
+      <Field label="Indispensables" htmlFor="vf-nec" error={err("habilidades")} hint="En orden de importancia: la primera que elijas es la más importante.">
+        <CatalogPicker id="vf-nec" catalogo="habilidades" multiple max={30} value={f.necesarias} onChange={(v) => set("necesarias", v.filter((h) => !otras(f.suman).includes(h.id)))} placeholder="Busca una habilidad" onCreate={proponer} invalid={!!err("habilidades")} />
+      </Field>
+      <Field label="Suman puntos" htmlFor="vf-suman" hint="Deseables: no son obligatorias, pero suben el match.">
+        <CatalogPicker id="vf-suman" catalogo="habilidades" multiple max={30} value={f.suman} onChange={(v) => set("suman", v.filter((h) => !otras(f.necesarias).includes(h.id)))} placeholder="Busca una habilidad" onCreate={proponer} />
+      </Field>
+      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend style={{ fontSize: 13, color: C.muted, marginBottom: 6 }}>Si agregas una habilidad que no está en la lista, es:</legend>
+        <label style={{ marginRight: 16, fontSize: 14 }}>
+          <input type="radio" checked={tipoNueva === "tecnica"} onChange={() => setTipoNueva("tecnica")} /> Técnica
+        </label>
+        <label style={{ fontSize: 14 }}>
+          <input type="radio" checked={tipoNueva === "blanda"} onChange={() => setTipoNueva("blanda")} /> Blanda
+        </label>
+        <p style={{ margin: "6px 0 0", fontSize: 12, color: C.muted }}>Las habilidades nuevas las revisa Scout; mientras, sólo las ve tu empresa.</p>
+      </fieldset>
+    </>
+  );
+}
+
+function Paso4({ f, set, err }: PasoProps) {
+  return (
+    <>
+      <Field label="Descripción" htmlFor="vf-desc" error={err("descripcion")}>
+        <textarea id="vf-desc" className="ui-in vf-ta" rows={5} value={f.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="Qué hará el estudiante y con quién." style={inp(!!err("descripcion"))} />
+      </Field>
+      <Field label="Responsabilidades · una por línea" htmlFor="vf-resp" error={err("responsabilidades")}>
+        <textarea id="vf-resp" className="ui-in vf-ta" rows={4} value={f.responsabilidades} onChange={(e) => set("responsabilidades", e.target.value)} placeholder={"Construir tableros\nPresentar hallazgos al equipo"} style={inp(!!err("responsabilidades"))} />
+      </Field>
+      <Field label="Beneficios · uno por línea" htmlFor="vf-benef" error={err("beneficios")}>
+        <textarea id="vf-benef" className="ui-in vf-ta" rows={3} value={f.beneficios} onChange={(e) => set("beneficios", e.target.value)} placeholder={"Mentoría\nHome office los viernes"} style={inp(!!err("beneficios"))} />
+      </Field>
+      <Field label="Así es la vida aquí" htmlFor="vf-cultura" error={err("cultura")} hint="Empieza con lo que escribiste en el perfil de tu empresa; puedes ajustarlo para esta vacante.">
+        <textarea id="vf-cultura" className="ui-in vf-ta" rows={3} value={f.cultura} onChange={(e) => set("cultura", e.target.value)} style={inp(!!err("cultura"))} />
+      </Field>
+    </>
+  );
+}
+
+function Paso5({ f, set, err, bloqueadas }: PasoProps & { bloqueadas: boolean }) {
+  const upd = (k: string, patch: Partial<Q>) => set("preguntas", f.preguntas.map((q) => (q.key === k ? { ...q, ...patch } : q)));
+  const docs = (Object.keys(DOCUMENTO) as TipoDocumento[]).filter((d) => d !== "cv");
+  return (
+    <>
+      {bloqueadas && <Notice tone="warn">Alguien ya aplicó a esta vacante: ya no se pueden cambiar las preguntas ni los documentos que pide.</Notice>}
+      <Field label="Documentos que pides" error={err("documentos")}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <label style={{ fontSize: 14, color: C.muted }}>
+            <input type="checkbox" checked disabled /> CV (siempre se pide)
+          </label>
+          {docs.map((d) => (
+            <label key={d} style={{ fontSize: 14 }}>
+              <input type="checkbox" disabled={bloqueadas} checked={f.documentos.includes(d)} onChange={(e) => set("documentos", e.target.checked ? [...f.documentos, d] : f.documentos.filter((x) => x !== d))} /> {DOCUMENTO[d]}
+            </label>
+          ))}
+        </div>
+      </Field>
+      <div>
+        <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600 }}>Preguntas para quien aplique (hasta 5)</p>
+        {err("preguntas") && <p role="alert" style={{ margin: "0 0 8px", fontSize: 12, color: C.red }}>{err("preguntas")}</p>}
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {f.preguntas.map((q, i) => (
+            <div key={q.key} style={{ background: "#fff", border: `1px solid ${err(`preguntas.${i}`) ? C.red : C.border}`, borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="m-wrap" style={{ display: "flex", gap: 8 }}>
+                <input aria-label={`Pregunta ${i + 1}`} className="ui-in" disabled={bloqueadas} value={q.texto} onChange={(e) => upd(q.key, { texto: e.target.value })} placeholder="Escribe la pregunta" style={{ ...inputStyle, flex: 1, minWidth: 200 }} />
+                <select aria-label={`Tipo de respuesta de la pregunta ${i + 1}`} className="ui-in" disabled={bloqueadas} value={q.tipo} onChange={(e) => upd(q.key, { tipo: e.target.value as TipoPregunta, opciones: e.target.value === "opcion_multiple" ? (q.opciones.length ? q.opciones : ["", ""]) : [] })} style={{ ...inputStyle, width: "auto" }}>
+                  <option value="texto_libre">Texto libre</option>
+                  <option value="si_no">Sí / No</option>
+                  <option value="opcion_multiple">Opción múltiple</option>
+                </select>
+              </div>
+              {q.tipo === "opcion_multiple" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 12 }}>
+                  {q.opciones.map((o, j) => (
+                    <div key={j} style={{ display: "flex", gap: 6 }}>
+                      <input aria-label={`Opción ${j + 1} de la pregunta ${i + 1}`} className="ui-in" disabled={bloqueadas} value={o} onChange={(e) => upd(q.key, { opciones: q.opciones.map((x, k) => (k === j ? e.target.value : x)) })} placeholder={`Opción ${j + 1}`} style={{ ...inputStyle, height: 38 }} />
+                      {q.opciones.length > 2 && !bloqueadas && <Btn small aria-label={`Quitar opción ${j + 1}`} onClick={() => upd(q.key, { opciones: q.opciones.filter((_, k) => k !== j) })}>×</Btn>}
+                    </div>
+                  ))}
+                  {q.opciones.length < 10 && !bloqueadas && (
+                    <div>
+                      <Btn small kind="ghost" onClick={() => upd(q.key, { opciones: [...q.opciones, ""] })}>+ Opción</Btn>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="m-wrap" style={{ display: "flex", gap: 18, alignItems: "center", fontSize: 13 }}>
+                <label>
+                  <input type="checkbox" disabled={bloqueadas} checked={q.privada} onChange={(e) => upd(q.key, { privada: e.target.checked, obligatoria: e.target.checked ? false : q.obligatoria })} /> Privada
+                </label>
+                <label style={{ color: q.privada ? C.muted : C.ink }}>
+                  <input type="checkbox" disabled={bloqueadas || q.privada} checked={!q.privada && q.obligatoria} onChange={(e) => upd(q.key, { obligatoria: e.target.checked })} /> Obligatoria
+                </label>
+                <span style={{ flex: 1 }} />
+                {!bloqueadas && <Btn small kind="danger" onClick={() => set("preguntas", f.preguntas.filter((x) => x.key !== q.key))}>Quitar</Btn>}
+              </div>
+              {q.privada && <p style={{ margin: 0, fontSize: 12, color: C.muted }}>Privada: no sale en la ficha de la vacante; el estudiante la ve al aplicar y puede dejarla en blanco.</p>}
+              {err(`preguntas.${i}`) && <p role="alert" style={{ margin: 0, fontSize: 12, color: C.red }}>{err(`preguntas.${i}`)}</p>}
+            </div>
+          ))}
+        </div>
+        {f.preguntas.length < 5 && !bloqueadas && (
+          <div style={{ marginTop: 10 }}>
+            <Btn onClick={() => set("preguntas", [...f.preguntas, nuevaQ()])}>+ Agregar pregunta</Btn>
           </div>
         )}
-        {isEdit && (
-          <div style={{ marginBottom: 28 }}>
-            <Link href={`/recruiter/vacancies/${vacancyId}`} onClick={onReturnClick} className="pv-link-btn" style={{ fontSize: 13, color: "#6b6b6b", textDecoration: "none" }}>
-              ← Volver a la vacante
-            </Link>
-            <p style={{ margin: "10px 0 0", fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: "#6b6b6b" }}>Editando vacante</p>
-            <p style={{ margin: "4px 0 0", fontSize: 32, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.1 }}>{f.title.trim() || "Sin título"}</p>
-          </div>
-        )}
-        <ol aria-label="Pasos" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>
-          {STEPS.map((label, i) => {
-            const n = (i + 1) as Step;
-            const current = n === f.step;
-            const locked = n > maxStep;
-            const done = isEdit ? !current : isDraft ? n < maxStep && !current : n < f.step;
-            const frontier = isDraft && n === maxStep && !current; // reached but not completed yet
-            return (
-              <li key={label} style={{ position: "relative" }} aria-current={current ? "step" : undefined}>
-                {i < STEPS.length - 1 && (
-                  <span aria-hidden style={{ position: "absolute", left: 32, right: 0, top: 15, height: 1, background: (isDraft ? n < maxStep : done) ? "#0d0d0d" : "#d4d4cd" }} />
-                )}
-                <button
-                  type="button"
-                  onClick={() => goTo(n)}
-                  disabled={locked}
-                  title={locked ? "Completa los pasos anteriores para continuar" : undefined}
-                  style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", cursor: locked ? "not-allowed" : "pointer", textAlign: "left", display: "flex", flexDirection: "column", gap: 10 }}
-                >
-                  <span style={{ position: "relative", width: 32, height: 32, boxSizing: "border-box", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, background: done ? "#0d0d0d" : current ? "#abeb68" : "transparent", color: done ? "#f5f5f0" : current ? "#0d0d0d" : frontier ? "#0d0d0d" : "#a3a39d", border: done || current ? "none" : `1px solid ${frontier ? "#0d0d0d" : "#d4d4cd"}`, transition: "background 200ms, color 200ms" }}>
-                    {done ? "✓" : locked ? (
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-label="Bloqueado" role="img">
-                        <rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                      </svg>
-                    ) : n}
-                  </span>
-                  <span style={{ fontSize: 13, fontWeight: current ? 600 : 400, color: current || done || frontier ? "#0d0d0d" : "#8a8a84" }}>{label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-
-        <div key={f.step} className="fade">
-          <h1 style={{ margin: "40px 0 0", fontSize: 28, fontWeight: 800, letterSpacing: "-0.035em" }}>{copy.title}</h1>
-          <p style={{ margin: "6px 0 28px", fontSize: 14, fontWeight: 400, color: "#6b6b6b" }}>{copy.desc}</p>
-          {panels[f.step]}
-        </div>
-
-        {/* Bottom navigation */}
-        <div style={{ marginTop: 40, paddingTop: 24, borderTop: "1px solid #e8e8e3", display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center" }}>
-          <div>
-            {f.step > 1 && (
-              <button type="button" className="pv-link-btn" onClick={() => goTo((f.step - 1) as Step)} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 14, color: "#0d0d0d", cursor: "pointer" }}>
-                ← Anterior
-              </button>
-            )}
-          </div>
-          {isEdit ? (
-            <Link href={`/recruiter/vacancies/${vacancyId}`} onClick={onReturnClick} className="pv-link-btn" style={{ fontSize: 13, fontWeight: 400, color: "#6b6b6b", textDecoration: "none" }}>
-              Descartar cambios
-            </Link>
-          ) : isDraft ? (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 12, fontSize: 13, color: "#6b6b6b" }}>
-              <span aria-live="polite">{draftSaved ? "Guardado ✓" : "Guardando…"}</span>
-              <span aria-hidden style={{ color: "#c9c9c3" }}>·</span>
-              <button type="button" className="pv-link-btn" onClick={saveAndExit} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, color: "#0d0d0d", cursor: "pointer" }}>
-                Guardar y salir
-              </button>
-            </span>
-          ) : (
-            <button type="button" onClick={() => setDraftSaved(true)} disabled={draftSaved} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, fontWeight: 400, color: "#6b6b6b", cursor: draftSaved ? "default" : "pointer" }}>
-              {draftSaved ? "Borrador guardado ✓" : "Guardar borrador"}
-            </button>
-          )}
-          {publishError && (
-            <p role="alert" style={{ margin: "0 0 12px", padding: "10px 12px", borderRadius: 10, background: "#fff4e5", fontSize: 13, lineHeight: 1.45, color: "#8a5a00", textAlign: "right" }}>
-              {publishError}
-            </p>
-          )}
-          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
-            {isEdit && f.step < 5 && (
-              <button type="button" className="pv-link-btn" onClick={advance} style={{ border: 0, background: "transparent", padding: "0 6px", fontFamily: "inherit", fontSize: 14, color: "#0d0d0d", cursor: "pointer" }}>
-                Siguiente →
-              </button>
-            )}
-            {isEdit ? (
-              <button type="button" onClick={saveEdits} disabled={saving} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 24, background: "#0d0d0d", color: "#abeb68", fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: saving ? "default" : "pointer" }}>
-                {saving ? "Guardando…" : "Guardar cambios"}
-              </button>
-            ) : f.step < 5 ? (
-              <button type="button" onClick={advance} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 0, background: "#0d0d0d", color: "#f5f5f0", fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
-                Siguiente →
-              </button>
-            ) : (
-              <button type="button" onClick={publish} disabled={publishing} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 24, background: "#0d0d0d", color: "#abeb68", fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: publishing ? "default" : "pointer" }}>
-                {publishing ? "Publicando…" : "Publicar vacante"}
-              </button>
-            )}
-          </div>
-        </div>
       </div>
+    </>
+  );
+}
 
-      {/* Right — live phone preview */}
-      <aside aria-label="Vista previa en la app de estudiantes" style={{ position: "sticky", top: 24, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
-        <PhonePreview f={f} />
-        <p style={{ margin: 0, fontSize: 12, color: "#6b6b6b" }}>Así lo verán los estudiantes en Scout</p>
-      </aside>
-    </main>
+/** Vista previa en un teléfono: la ficha (pasos 1–4) o lo que se pide al aplicar (paso 5, falla 22). */
+function Preview({ f, step, empresa }: { f: F; step: Step; empresa: { nombre: string; logo: string | null } }) {
+  const lugar = lugarYTipo({ ciudad: f.ciudad[0] ? { nombre: f.ciudad[0].nombre } : null, modalidad: f.modalidad, tipo: f.tipo });
+  const pago = sueldo(f.smin || null, f.smax || null, true);
+  const h3: CSSProperties = { margin: "14px 0 6px", fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: C.dark, fontWeight: 700 };
+  return (
+    <div style={{ width: 320, margin: "0 auto", height: 600, borderRadius: 40, border: "10px solid #0d0d0d", background: "#fff", overflow: "hidden", boxShadow: "0 24px 60px rgba(0,0,0,0.25)", display: "flex", flexDirection: "column" }}>
+      <div style={{ background: C.forest, color: C.off, padding: "22px 18px 16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ width: 34, height: 34, borderRadius: 9, background: C.lime, color: C.forest, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13, overflow: "hidden" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {empresa.logo ? <img src={empresa.logo} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : iniciales(empresa.nombre)}
+          </span>
+          <span style={{ fontSize: 13, opacity: 0.8 }}>{empresa.nombre}</span>
+        </div>
+        <p style={{ margin: "12px 0 4px", fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{f.titulo.trim() || "Título del puesto"}</p>
+        <p style={{ margin: 0, fontSize: 12, opacity: 0.75 }}>{lugar || "Lugar y tipo de puesto"}</p>
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", padding: "4px 18px 18px", fontSize: 13, lineHeight: 1.5, color: "#262626" }}>
+        {step === 5 ? (
+          <>
+            <p style={h3}>Documentos</p>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {["CV", ...f.documentos.map((d) => DOCUMENTO[d])].map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+            <p style={h3}>Preguntas</p>
+            {f.preguntas.filter((q) => q.texto.trim()).length === 0 ? (
+              <p style={{ margin: 0, color: C.muted }}>Sin preguntas.</p>
+            ) : (
+              f.preguntas
+                .filter((q) => q.texto.trim())
+                .map((q, i) => (
+                  <div key={q.key} style={{ marginBottom: 10, padding: 10, borderRadius: 10, background: "#f5f5f0" }}>
+                    <p style={{ margin: 0, fontWeight: 700 }}>
+                      {i + 1}. {q.texto} {q.privada || !q.obligatoria ? <span style={{ fontWeight: 400, color: C.muted }}>(opcional)</span> : null}
+                    </p>
+                    <p style={{ margin: "4px 0 0", color: C.muted }}>
+                      {q.tipo === "si_no" ? "Sí · No" : q.tipo === "opcion_multiple" ? q.opciones.filter((o) => o.trim()).join(" · ") || "Opciones" : "Respuesta escrita"}
+                    </p>
+                  </div>
+                ))
+            )}
+          </>
+        ) : (
+          <>
+            {pago && <p style={{ margin: "12px 0 0", fontWeight: 700 }}>{pago}</p>}
+            {f.limite && <p style={{ margin: "2px 0 0", color: C.muted }}>Aplica antes del {fecha(f.limite)}</p>}
+            {f.descripcion.trim() && (
+              <>
+                <p style={h3}>La vacante</p>
+                <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{f.descripcion}</p>
+              </>
+            )}
+            {lineas(f.responsabilidades).length > 0 && (
+              <>
+                <p style={h3}>Qué harás</p>
+                <ul style={{ margin: 0, paddingLeft: 18 }}>{lineas(f.responsabilidades).map((r, i) => <li key={i}>{r}</li>)}</ul>
+              </>
+            )}
+            {(f.necesarias.length > 0 || f.suman.length > 0) && (
+              <>
+                <p style={h3}>Habilidades</p>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {[...f.necesarias, ...f.suman].map((h) => (
+                    <span key={h.id} style={{ padding: "3px 8px", borderRadius: 6, background: f.necesarias.includes(h) ? C.forest : "#ecece6", color: f.necesarias.includes(h) ? C.off : C.ink, fontSize: 12 }}>{h.nombre}</span>
+                  ))}
+                </div>
+              </>
+            )}
+            {(f.carreras.length > 0 || f.semestre) && (
+              <>
+                <p style={h3}>Buscamos</p>
+                <p style={{ margin: 0 }}>{[f.carreras.map((c) => c.nombre).join(", "), f.semestre ? `desde ${f.semestre}.º semestre` : ""].filter(Boolean).join(" · ")}</p>
+              </>
+            )}
+            {lineas(f.beneficios).length > 0 && (
+              <>
+                <p style={h3}>Beneficios</p>
+                <ul style={{ margin: 0, paddingLeft: 18 }}>{lineas(f.beneficios).map((r, i) => <li key={i}>{r}</li>)}</ul>
+              </>
+            )}
+            {f.cultura.trim() && (
+              <>
+                <p style={h3}>Así es la vida aquí</p>
+                <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{f.cultura}</p>
+              </>
+            )}
+            {!f.descripcion.trim() && !pago && <p style={{ marginTop: 16, color: C.muted }}>Lo que escribas aparece aquí.</p>}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

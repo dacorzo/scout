@@ -1,10 +1,10 @@
-# Pruebas del backend: en cada subida a `backend` y en cada solicitud de unión
+# Pruebas del backend: en cada subida a `backend` o `reclutador` y en cada solicitud de unión
 # a `main`, sólo cuando cambian backend/ o db/. Usa PostgreSQL 17.
 name: Pruebas del backend
 
 on:
   push:
-    branches: [backend]
+    branches: [backend, reclutador]
     paths: ["backend/**", "db/**", ".github/workflows/backend.yml"]
   pull_request:
     branches: [main]

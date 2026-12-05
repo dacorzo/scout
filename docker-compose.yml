@@ -6,6 +6,8 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
         NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+        # Botones de Google / Microsoft: sólo los proveedores activados en Supabase (p. ej. "google,azure")
+        NEXT_PUBLIC_PROVEEDORES: ${NEXT_PUBLIC_PROVEEDORES:-}
     ports:
       - "3000:3000"
     environment:

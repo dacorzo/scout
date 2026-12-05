@@ -1,3 +1,4 @@
+import "client-only";
 import { createBrowserClient } from "@supabase/ssr";
 
 // Supabase client for Client Components ("use client").

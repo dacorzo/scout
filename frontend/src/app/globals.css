@@ -115,7 +115,7 @@ a { color: inherit; }
 
   /* Header: logo + actions on top, nav pills scroll underneath */
   .rc-header { grid-template-columns: minmax(0, 1fr) auto !important; padding: 16px 16px 12px !important; row-gap: 14px !important; }
-  .rc-nav { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .rc-nav { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; justify-content: flex-start !important; }
   .rc-nav::-webkit-scrollbar { display: none; }
   .rc-sub { display: none !important; }
 
@@ -125,6 +125,12 @@ a { color: inherit; }
   .db-stats > :not(:first-child) { padding: 0 12px !important; }
   .db-stats > :nth-child(2) { border-left: 0 !important; padding-left: 0 !important; }
 
+}
+
+/* Encabezado entre teléfono y computadora: sin «Empresas» para que nada se encime (falla 30) */
+@media (max-width: 1180px) and (min-width: 761px) {
+  .rc-sub { display: none !important; }
+  .rc-header .nav-pill { padding: 0 14px !important; }
 }
 
 /* ─── Header nav pills ─────────────────────────────────────────────────────── */

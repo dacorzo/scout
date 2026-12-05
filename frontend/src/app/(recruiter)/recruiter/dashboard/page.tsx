@@ -1,145 +1,232 @@
+"use client";
+
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_RECRUITER } from "@/lib/mock-data";
-import PipelineBoard from "./PipelineBoard";
-import PanelSwitch from "./PanelSwitch";
-import { candidateHref, matchTier } from "@/lib/candidate-stages";
+import { apiAll, api, errorMessage } from "@/lib/api";
+import { useReady } from "@/lib/session";
+import { fecha, fechaHora, hace, lugarYTipo } from "@/lib/format";
+import type { EstadoVacante, Panel, VacanteEnLista } from "@/lib/types";
+import { BtnLink, C, ErrorBox, Loading, Notice } from "@/components/ui";
+
+/**
+ * Panel (fallas 10, 15, 19): las cifras salen de GET /reclutador/panel y las vacantes de
+ * GET /reclutador/vacantes, separadas por estado. Nada se calcula ni se inventa aquí.
+ */
+
+const GRUPOS: { estado: EstadoVacante; titulo: string; vacio: string }[] = [
+  { estado: "activa", titulo: "Publicadas", vacio: "No tienes vacantes publicadas." },
+  { estado: "pausada", titulo: "Pausadas", vacio: "Ninguna pausada." },
+  { estado: "borrador", titulo: "Borradores", vacio: "Ningún borrador." },
+  { estado: "cerrada", titulo: "Cerradas", vacio: "Ninguna cerrada." },
+];
+
+const CSS = `
+.db-stats { display: grid; grid-template-columns: minmax(0,2fr) repeat(3, minmax(0,1fr)); }
+.db-stats > div + div { padding: 0 28px; border-left: 1px solid rgba(245,245,240,0.15); }
+.db-main { display: grid; grid-template-columns: minmax(0,1fr) 320px; gap: 40px; }
+.db-row:hover { background: #ecece6; }
+@media (max-width: 760px) {
+  .db-stats { grid-template-columns: 1fr 1fr; gap: 20px; }
+  .db-stats > div:first-child { grid-column: 1 / -1; }
+  .db-stats > div + div { padding: 0; border-left: 0; }
+  .db-main { grid-template-columns: 1fr; }
+  .db-hello { font-size: 36px !important; }
+}
+`;
 
 export default function DashboardPage() {
-  return <PanelSwitch demo={<DemoPanel />} />;
-}
+  const s = useReady();
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [vacantes, setVacantes] = useState<VacanteEnLista[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-/** The demo account's Panel (TechWave mock data). New accounts get NewPanel instead. */
-function DemoPanel() {
-  const activeVacancies = MOCK_VACANCIES.filter((v) => v.status === "active");
-  const firstName = MOCK_RECRUITER.name.split(" ")[0];
+  const load = useCallback(() => {
+    setError(null);
+    Promise.all([api<Panel>("/reclutador/panel"), apiAll<VacanteEnLista>("/reclutador/vacantes")])
+      .then(([p, v]) => {
+        setPanel(p);
+        setVacantes(v);
+      })
+      .catch((e) => setError(errorMessage(e)));
+  }, []);
+  useEffect(load, [load]);
+
+  if (!s) return null;
+  const r = panel?.resumen;
+  const nombre = s.yo.nombre_completo.split(" ")[0];
+  const verificada = s.empresa.estado_verificacion === "verificada";
+  const stat = (label: string, value: ReactNode, sub?: ReactNode) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p style={{ fontSize: 11, letterSpacing: "0.2em", textTransform: "uppercase", color: C.lime, margin: 0 }}>{label}</p>
+      <span style={{ fontSize: 40, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 0.9, color: C.off }}>{value}</span>
+      {sub && <span style={{ fontSize: 12, color: "rgba(245,245,240,0.65)" }}>{sub}</span>}
+    </div>
+  );
+
+  // Primeros pasos (falla 15): cada paso dice si ya está hecho con datos reales
+  const pasos = [
+    { titulo: "Confirma tu correo", detalle: "Abre el enlace que te mandamos al registrarte.", hecho: s.user.emailConfirmed },
+    { titulo: "Completa el perfil de tu empresa", detalle: "Descripción y logo: es lo primero que ven los estudiantes.", hecho: !!(s.empresa.descripcion && s.empresa.logo_url), href: "/recruiter/company", cta: "Ir al perfil" },
+    { titulo: "Publica tu primera vacante", detalle: verificada ? "Así empiezas a recibir interesados." : "La publicas en cuanto Scout verifique tu empresa.", hecho: !!vacantes?.some((v) => v.estado !== "borrador"), href: "/recruiter/vacancies/new", cta: "Publicar" },
+  ];
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-      {/* Green stats zone */}
-      <div className="m-pad" style={{ padding: "32px 40px 48px" }}>
-        <h1 style={{ fontSize: 48, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1, color: "#f5f5f0", marginBottom: 28, margin: "0 0 28px" }}>
-          Hola, {firstName}
-        </h1>
-        <div className="db-stats" style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) repeat(3, minmax(0,1fr))", gap: 0 }}>
-          <div style={{ paddingRight: 40, display: "flex", flexDirection: "column", gap: 12 }}>
-            <p style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.2em", textTransform: "uppercase", color: "#abeb68", margin: 0 }}>Candidatos activos</p>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 24 }}>
-              <span style={{ fontSize: 64, fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.9, color: "#f5f5f0" }}>39</span>
-              <Sparkline />
+      <style>{CSS}</style>
+      <div className="m-pad" style={{ padding: "32px 40px 44px" }}>
+        <h1 className="db-hello" style={{ fontSize: 48, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1, color: C.off, margin: "0 0 28px" }}>Hola, {nombre}</h1>
+        {r ? (
+          <div className="db-stats">
+            <div style={{ paddingRight: 40, display: "flex", flexDirection: "column", gap: 12 }}>
+              <p style={{ fontSize: 11, letterSpacing: "0.2em", textTransform: "uppercase", color: C.lime, margin: 0 }}>Candidatos activos</p>
+              <span style={{ fontSize: 64, fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.9, color: C.off }}>{r.candidatos_activos}</span>
+              <div style={{ display: "flex", gap: 20, fontSize: 13, color: "rgba(245,245,240,0.65)", flexWrap: "wrap" }}>
+                <span><strong style={{ color: C.lime }}>{r.candidatos_nuevos_semana}</strong> nuevos esta semana</span>
+                <span><strong style={{ color: C.off }}>{r.sin_revisar}</strong> sin revisar</span>
+                <span><strong style={{ color: C.amber }}>{r.esperan_mas_de_7_dias}</strong> esperan más de 7 días</span>
+              </div>
             </div>
-            <div style={{ display: "flex", gap: 20, fontSize: 13, fontWeight: 400, color: "rgba(245,245,240,0.6)", flexWrap: "wrap" }}>
-              <span><span style={{ fontWeight: 600, color: "#abeb68" }}>+8</span> vs. la semana pasada</span>
-              <span><span style={{ fontWeight: 600, color: "#f5f5f0" }}>17</span> sin revisar</span>
-              <span><span style={{ fontWeight: 600, color: "#f0a500" }}>4</span> esperan +7 días</span>
-            </div>
+            {stat("Vacantes publicadas", r.vacantes_activas)}
+            {stat("Entrevistas esta semana", r.entrevistas_semana)}
+            {panel && stat("Invitaciones este mes", `${panel.invitaciones.usadas}/${panel.invitaciones.cupo}`, "usadas de tu cupo")}
           </div>
-          {[
-            { label: "Vacantes abiertas", value: activeVacancies.length.toString(), sub: "Cierra 1 en 4 días" },
-            { label: "Entrevistas esta semana", value: "3", sub: "Análisis de Datos" },
-            { label: "Match promedio", value: "72%", sub: "de tus interesados" },
-          ].map((s) => (
-            <div key={s.label} style={{ padding: "0 28px", borderLeft: "1px solid rgba(245,245,240,0.15)", display: "flex", flexDirection: "column", gap: 12 }}>
-              <p style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.2em", textTransform: "uppercase", color: "#abeb68", margin: 0 }}>{s.label}</p>
-              <span style={{ fontSize: 40, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 0.9, color: "#f5f5f0" }}>{s.value}</span>
-              <span style={{ fontSize: 12, fontWeight: 400, color: "rgba(245,245,240,0.6)" }}>{s.sub}</span>
-            </div>
-          ))}
-        </div>
+        ) : (
+          !error && <p style={{ color: "rgba(245,245,240,0.6)", margin: 0 }}>Cargando…</p>
+        )}
       </div>
 
-      <style>{`
-        .vc-card { transition: transform 150ms ease, box-shadow 150ms ease; }
-        .vc-link:hover .vc-card { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0,0,0,0.18); }
-        .vc-link:focus-visible, .lp-row:focus-visible { outline: 2px solid #103713; outline-offset: 3px; }
-        .lp-row { transition: background 150ms ease; }
-        .lp-row:hover { background: #ecece6; }
-        @media (prefers-reduced-motion: reduce) { .vc-card { transition: none; } }
-      `}</style>
-
-      {/* White sheet */}
-      <div className="page-sheet m-pad" style={{ flex: 1, background: "#f5f5f0", borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", padding: "36px 40px 40px", color: "#0d0d0d" }}>
-        {/* Kanban full width */}
-        <div style={{ marginBottom: 36 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
-            <h2 style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.035em", color: "#0d0d0d", margin: 0 }}>Pipeline de candidatos</h2>
-            <span style={{ fontSize: 12, fontWeight: 400, color: "#6b6b6b", display: "flex", alignItems: "center", gap: 6 }}>
-              <span aria-hidden style={{ width: 14, height: 14, borderRadius: 4, background: "#103713", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-                <svg width="9" height="9" viewBox="0 0 24 24" fill="#abeb68"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z" /></svg>
-              </span>
-              Dio super like
-            </span>
-          </div>
-          <PipelineBoard />
+      <div className="page-sheet m-pad" style={{ flex: 1, background: C.off, borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", padding: "32px 40px 48px", color: C.ink }}>
+        {error && <ErrorBox message={error} onRetry={load} />}
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 24 }}>
+          {s.empresa.estado_verificacion === "en_revision" && (
+            <Notice tone="warn" title="Tu empresa está en revisión: todavía no puedes publicar vacantes" action={<BtnLink small href="/recruiter/company">Ver perfil</BtnLink>}>
+              Tampoco puedes invitar estudiantes. Puedes preparar borradores mientras Scout la verifica (1–2 días hábiles), o se verifica sola si el sitio web de la empresa es del dominio de tu correo.
+            </Notice>
+          )}
+          {s.empresa.estado_verificacion === "rechazada" && (
+            <Notice tone="error" title="No pudimos verificar tu empresa">No puedes publicar vacantes. Escríbenos para revisarlo.</Notice>
+          )}
         </div>
 
-        {/* Bottom two-column */}
-        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 40 }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 16 }}>
-              <h2 style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.035em", color: "#0d0d0d", margin: 0 }}>Cierran pronto</h2>
-              <Link href="/recruiter/vacancies" style={{ fontSize: 12, fontWeight: 600, color: "#3f7a1c", textDecoration: "none" }}>Ver vacantes →</Link>
+        {vacantes && !pasos.every((p) => p.hecho) && (
+          <section aria-labelledby="db-pasos" className="m-stack" style={{ marginBottom: 32, background: C.forest, color: C.off, borderRadius: 20, padding: "24px 28px", display: "grid", gridTemplateColumns: "minmax(0,0.8fr) minmax(0,1.4fr)", gap: 28 }}>
+            <div>
+              <p style={{ margin: 0, fontSize: 11, letterSpacing: "0.2em", textTransform: "uppercase", color: C.lime }}>
+                Primeros pasos · {pasos.filter((p) => p.hecho).length} de {pasos.length}
+              </p>
+              <h2 id="db-pasos" style={{ margin: "10px 0 0", fontSize: 26, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1.05 }}>Termina de preparar tu cuenta</h2>
             </div>
-            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12 }}>
-              {activeVacancies.map((v) => (
-                <Link key={v.id} href={`/recruiter/vacancies/${v.id}`} className="vc-link" aria-label={`Ver ${v.title}`} style={{ display: "block", textDecoration: "none", color: "inherit", borderRadius: 16 }}>
-                <article className="vc-card" style={{ height: "100%", boxSizing: "border-box", background: "#103713", borderRadius: 16, padding: 20, display: "flex", flexDirection: "column", gap: 8, minHeight: 180 }}>
-                  <span style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.2em", textTransform: "uppercase", color: "#abeb68" }}>{v.area}</span>
-                  <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.1, color: "#f5f5f0" }}>{v.title}</span>
-                  <span style={{ fontSize: 12, fontWeight: 400, color: "rgba(245,245,240,0.55)" }}>CDMX · Híbrido</span>
-                  <div style={{ flex: 1 }} />
-                  <div style={{ borderTop: "1px solid rgba(245,245,240,0.12)", paddingTop: 14, display: "grid", gridTemplateColumns: "1fr auto", rowGap: 6, fontSize: 13 }}>
-                    <span style={{ fontWeight: 400, color: "rgba(245,245,240,0.6)" }}>Aplicaron</span>
-                    <span style={{ fontWeight: 600, color: "#f5f5f0", textAlign: "right" }}>{v.applicants}</span>
-                    <span style={{ fontWeight: 400, color: "rgba(245,245,240,0.6)" }}>Sin revisar</span>
-                    <span style={{ fontWeight: 600, color: "#abeb68", textAlign: "right" }}>{v.newApplicants}</span>
-                  </div>
-                </article>
-                </Link>
+            <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 14 }}>
+              {pasos.map((p, i) => (
+                <li key={p.titulo} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                  <span aria-hidden style={{ width: 26, height: 26, flex: "none", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, background: p.hecho ? C.lime : "transparent", color: p.hecho ? C.forest : "rgba(245,245,240,0.7)", border: p.hecho ? "none" : "1.5px solid rgba(245,245,240,0.3)" }}>
+                    {p.hecho ? "✓" : i + 1}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: 15, fontWeight: 600, textDecoration: p.hecho ? "line-through" : "none", color: p.hecho ? "rgba(245,245,240,0.55)" : C.off }}>
+                      {p.titulo}
+                      {p.hecho && <span className="su-sr" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}> (listo)</span>}
+                    </span>
+                    {!p.hecho && <span style={{ display: "block", fontSize: 13, color: "rgba(245,245,240,0.65)" }}>{p.detalle}</span>}
+                  </span>
+                  {p.href && !p.hecho && <BtnLink small kind="primary" href={p.href}>{p.cta}</BtnLink>}
+                </li>
               ))}
-            </div>
-          </div>
+            </ol>
+          </section>
+        )}
 
+        <div className="db-main">
           <div>
-            <h2 style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.035em", color: "#0d0d0d", margin: "0 0 10px" }}>Últimas postulaciones</h2>
-            <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-              {MOCK_CANDIDATES.filter((c) => c.stage !== "sugerido" && c.stage !== "rechazado").slice(0, 5).map((c) => {
-                const tier = matchTier(c.match);
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 16 }}>
+              <h2 style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-0.035em", margin: 0 }}>Tus vacantes</h2>
+              <BtnLink small kind="dark" href="/recruiter/vacancies/new">+ Publicar vacante</BtnLink>
+            </div>
+            {!vacantes && !error && <Loading />}
+            {vacantes?.length === 0 && <p style={{ color: C.muted }}>Todavía no tienes vacantes. Empieza con la primera: se guarda como borrador mientras la llenas.</p>}
+            {vacantes && vacantes.length > 0 &&
+              GRUPOS.map((g) => {
+                const xs = vacantes.filter((v) => v.estado === g.estado);
                 return (
-                  <li key={c.id} style={{ borderBottom: "1px solid #e8e8e3" }}>
-                    <Link href={candidateHref(c.id)} className="lp-row" aria-label={`${c.name}, ${c.match}% de match. Abrir perfil`} style={{ padding: "10px 8px", margin: "0 -8px", borderRadius: 10, display: "flex", alignItems: "center", gap: 12, textDecoration: "none", color: "inherit" }}>
-                      <span aria-hidden style={{ width: 36, height: 36, borderRadius: "50%", background: tier.dark ? "#103713" : "#e8e8e3", color: tier.dark ? "#abeb68" : "#0d0d0d", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
-                        {c.avatarInitials}
-                      </span>
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: "block", fontSize: 15, fontWeight: 600, color: "#0d0d0d" }}>{c.name}</span>
-                        <span style={{ display: "block", fontSize: 12, fontWeight: 400, color: "#6b6b6b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.career} · hace 2 h</span>
-                      </span>
-                      <span style={{ textAlign: "right", flexShrink: 0 }}>
-                        <span style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, fontSize: 14, fontWeight: 700, color: tier.dark ? "#3f7a1c" : "#0d0d0d" }}>
-                          <span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: tier.dot }} />
-                          {c.match}%
-                        </span>
-                        <span style={{ display: "block", fontSize: 11, fontWeight: 400, color: "#6b6b6b" }}>match</span>
-                      </span>
-                    </Link>
-                  </li>
+                  <section key={g.estado} data-testid={`grupo-${g.estado}`} style={{ marginBottom: 22 }}>
+                    <h3 style={{ margin: "0 0 6px", fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: C.dark }}>
+                      {g.titulo} · {xs.length}
+                    </h3>
+                    {xs.length === 0 ? (
+                      <p style={{ margin: 0, fontSize: 14, color: C.muted }}>{g.vacio}</p>
+                    ) : (
+                      <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+                        {xs.map((v) => (
+                          <li key={v.id} style={{ borderBottom: `1px solid ${C.border}` }}>
+                            <Link href={v.estado === "borrador" ? `/recruiter/vacancies/${v.id}/edit` : `/recruiter/vacancies/${v.id}`} className="db-row m-wrap" style={{ display: "flex", alignItems: "center", gap: 16, padding: "12px 8px", margin: "0 -8px", borderRadius: 10, textDecoration: "none", color: "inherit" }}>
+                              <span style={{ flex: 1, minWidth: 0 }}>
+                                <span style={{ display: "block", fontSize: 16, fontWeight: 700 }}>{v.titulo}</span>
+                                <span style={{ display: "block", fontSize: 13, color: C.muted }}>
+                                  {[lugarYTipo(v), v.estado !== "cerrada" && v.fecha_limite ? `hasta el ${fecha(v.fecha_limite)}` : null].filter(Boolean).join(" · ") || "Sin datos todavía"}
+                                </span>
+                              </span>
+                              {v.estado === "borrador" ? (
+                                <span style={{ fontSize: 13, fontWeight: 600, color: C.forest }}>Seguir editando →</span>
+                              ) : (
+                                v.resumen && (
+                                  <span style={{ fontSize: 13, color: C.muted, whiteSpace: "nowrap" }}>
+                                    <strong style={{ color: C.ink }}>{v.resumen.interesados}</strong> interesados · <strong style={{ color: C.ink }}>{v.resumen.por_revisar}</strong> por revisar
+                                  </span>
+                                )
+                              )}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
                 );
               })}
-            </ul>
           </div>
+
+          <aside style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+            {panel && (
+              <>
+                <Lista titulo="Esperan respuesta hace más de 7 días" vacio="Nadie espera más de 7 días.">
+                  {panel.esperan_mas_de_7_dias.map((p) => (
+                    <Fila key={p.postulacion_id} href={`/recruiter/vacancies/${p.vacante_id}?candidate=${p.postulacion_id}`} titulo={`${p.es_super_like ? "★ " : ""}${p.estudiante_nombre}`} sub={`${p.vacante_titulo} · ${hace(p.interes_en)}`} />
+                  ))}
+                </Lista>
+                <Lista titulo="Entrevistas esta semana" vacio="No hay entrevistas esta semana.">
+                  {panel.entrevistas_semana.map((e) => (
+                    <Fila key={e.id} href={`/recruiter/vacancies/${e.vacante_id}?candidate=${e.postulacion_id}`} titulo={e.estudiante_nombre} sub={`${e.vacante_titulo} · ${e.inicia_en ? fechaHora(e.inicia_en) : "por agendar"}`} />
+                  ))}
+                </Lista>
+                <Lista titulo="Cierran pronto" vacio="Ninguna cierra en los próximos días.">
+                  {panel.cierran_pronto.map((v) => (
+                    <Fila key={v.id} href={`/recruiter/vacancies/${v.id}`} titulo={v.titulo} sub={`Cierra el ${fecha(v.fecha_limite)} · ${v.dias_restantes === 0 ? "hoy" : v.dias_restantes === 1 ? "falta 1 día" : `faltan ${v.dias_restantes} días`}`} />
+                  ))}
+                </Lista>
+              </>
+            )}
+          </aside>
         </div>
       </div>
     </div>
   );
 }
 
-function Sparkline() {
-  const pts = [3,4,3,5,6,5,8];
-  const mn = 3, mx = 8;
-  const points = pts.map((v, i) => `${(i * 300/6).toFixed(1)},${(54 - (v-mn)/(mx-mn)*52).toFixed(1)}`).join(" ");
+function Lista({ titulo, vacio, children }: { titulo: string; vacio: string; children: ReactNode[] }) {
   return (
-    <svg viewBox="0 0 300 56" preserveAspectRatio="none" style={{ flex: 1, minWidth: 0, height: 56, marginBottom: 2, overflow: "visible" }}>
-      <polyline points={points} fill="none" stroke="#abeb68" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
+    <section>
+      <h2 style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.02em", margin: "0 0 8px" }}>{titulo}</h2>
+      {children.length ? <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>{children}</ul> : <p style={{ margin: 0, fontSize: 14, color: C.muted }}>{vacio}</p>}
+    </section>
+  );
+}
+
+function Fila({ href, titulo, sub }: { href: string; titulo: string; sub: string }) {
+  return (
+    <li style={{ borderBottom: `1px solid ${C.border}` }}>
+      <Link href={href} className="db-row" style={{ display: "block", padding: "10px 8px", margin: "0 -8px", borderRadius: 10, textDecoration: "none", color: "inherit" }}>
+        <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{titulo}</span>
+        <span style={{ display: "block", fontSize: 12, color: C.muted }}>{sub}</span>
+      </Link>
+    </li>
   );
 }
