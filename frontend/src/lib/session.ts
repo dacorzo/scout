@@ -1,3 +1,4 @@
+import "client-only";
 import { useMemo, useSyncExternalStore } from "react";
 import type { Vacancy } from "@/lib/mock-data";
 

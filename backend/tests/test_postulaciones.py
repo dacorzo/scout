@@ -185,7 +185,9 @@ def test_no_se_rechaza_desde_oferta(cliente, conexion, ids, estado):
     esc = Escenario(cliente, conexion, ids)
     esc.hasta(estado)
     r = cliente.post(f"{R}/postulaciones/{esc.pid}/rechazar", json={"motivo": "Perfil"}, headers=con_sesion(ADMIN_A))
-    assert r.status_code == 422 and _msg(r) == "Esta postulación ya no se puede mover a Rechazado."
+    assert r.status_code == 422 and _msg(r) == (
+        "No se puede rechazar a alguien con una oferta pendiente: primero retira la oferta.")
+    assert esc.estado() == "oferta"
 
 
 def test_declinar_invitacion_y_oferta(cliente, conexion, ids):
@@ -224,14 +226,18 @@ def test_retirarse_desde_cada_estado(cliente, conexion, ids, estado, se_puede):
 def test_cambios_no_permitidos_dan_el_mensaje_propio(cliente, conexion, ids):
     esc = Escenario(cliente, conexion, ids)
     esc.hasta("interesado")
+    # F29: saltarse un paso dice cuál falta (nunca «ya no», porque nunca se pudo)
     r = esc.entrevista()
-    assert r.status_code == 422 and _msg(r) == "Esta postulación ya no se puede mover a Entrevista."
+    assert r.status_code == 422 and _msg(r) == (
+        "Esta postulación todavía no puede pasar a Entrevista: primero tiene que pasar por Invitado a aplicar.")
     r = esc.oferta()
-    assert r.status_code == 422 and _msg(r) == "Esta postulación ya no se puede mover a Oferta."
+    assert r.status_code == 422 and _msg(r) == (
+        "Esta postulación todavía no puede pasar a Oferta: primero tiene que pasar por Invitado a aplicar.")
     esc.invitar()
     esc.aplicar()
     r = esc.oferta()
-    assert r.status_code == 422 and _msg(r) == "Esta postulación ya no se puede mover a Oferta."
+    assert r.status_code == 422 and _msg(r) == (
+        "Esta postulación todavía no puede pasar a Oferta: primero tiene que pasar por Entrevista.")
     assert "→" not in _msg(r)
     esc.entrevista()
     esc.oferta()

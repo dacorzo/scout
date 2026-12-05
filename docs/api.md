@@ -154,7 +154,11 @@ Salidas en cualquier momento:
 | `entrevista` | Sí | No | Sí |
 | `oferta` | No (primero se retira la oferta) | Con `oferta/rechazar` | No (se rechaza la oferta) |
 
-Cualquier cambio que no se permite da 422 `regla_de_negocio` con un mensaje propio: «Esta postulación ya no se puede mover a Oferta.».
+Cualquier cambio que no se permite da 422 `regla_de_negocio` con un mensaje propio:
+
+- si se salta un paso hacia adelante: «Esta postulación todavía no puede pasar a Oferta: primero tiene que pasar por Entrevista.»;
+- si se quiere rechazar con una oferta pendiente: «No se puede rechazar a alguien con una oferta pendiente: primero retira la oferta.»;
+- lo demás (regresar, o desde un estado final): «Esta postulación ya no se puede mover a Oferta.».
 
 ## Notificaciones
 

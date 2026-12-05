@@ -1,3 +1,4 @@
+import "client-only";
 import { createClient } from "@/lib/supabase/client";
 
 /**
