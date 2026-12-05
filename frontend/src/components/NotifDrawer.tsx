@@ -17,10 +17,13 @@ export function notifHref(n: Notificacion): string {
   if (n.tipo === "recordatorio_borrador" && n.vacante_id) return `/recruiter/vacancies/${n.vacante_id}/edit`;
   if (n.postulacion_id && n.vacante_id) return `/recruiter/vacancies/${n.vacante_id}?candidate=${n.postulacion_id}`;
   if (n.vacante_id) return `/recruiter/vacancies/${n.vacante_id}`;
+  // Sin vacante: los avisos del equipo de Scout (verificación de la empresa).
+  if (n.tipo === "sistema") return "/recruiter/company";
   return "/recruiter/dashboard";
 }
 
 const ICON: Record<string, string> = {
+  nuevo_interes: "♥",
   super_like: "★",
   nueva_aplicacion: "✉",
   nuevos_interesados: "♥",
