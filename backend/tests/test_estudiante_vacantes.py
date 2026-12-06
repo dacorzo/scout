@@ -48,6 +48,9 @@ def test_descubrir_filtra_y_ordena_por_match(cliente, conexion, ids):
     assert cliente.put(f"{E}/vacantes/{alta}/interes", json={}, headers=con_sesion(est)).status_code == 201
     vistas = _ids(cliente.get(f"{E}/descubrir", headers=con_sesion(est)))
     assert alta not in vistas and baja not in vistas and hoy in vistas
+    # La X sale en Descartadas
+    r = cliente.get(f"{E}/descartadas", headers=con_sesion(est))
+    assert r.status_code == 200 and [v["id"] for v in r.json()] == [baja]
     # Filtros
     r = cliente.get(f"{E}/descubrir", params={"modalidad": "presencial"}, headers=con_sesion(est))
     assert _ids(r) == []

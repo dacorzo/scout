@@ -328,7 +328,8 @@ def revisar_documento(postulacion_id: int, tipo: TipoDeDocumento, datos: Revisio
     summary="Pasar a entrevista (mandar la liga para agendar)",
     description=(
         "E5. Crea la entrevista con la liga para agendar (`enlace_agenda`, estado `por_agendar`) o, si ya se sabe, con "
-        "la hora (`inicia_en`, estado `agendada`), y en la misma transacción pasa la postulación a `entrevista` "
+        "la hora (`inicia_en`, estado `agendada`), con `mensaje` y `preparacion` opcionales (los ve el estudiante en "
+        "su pantalla de Entrevista), y en la misma transacción pasa la postulación a `entrevista` "
         "(desde `aplico`, o desde `oferta` si se retiró la oferta). Si ya está en `entrevista`, agrega otra entrevista "
         "(otra ronda). Desde otro estado: 422 con el mensaje propio. Al estudiante le llega `entrevista_agendada`. "
         "Contesta 201 con la postulación."
@@ -350,6 +351,22 @@ def entrevista(postulacion_id: int, datos: NuevaEntrevista, request: Request,
         al_estudiante(conexion, p, "entrevista_agendada", f"Tu entrevista con {p['empresa_nombre']} quedó agendada",
                       f"{p['vacante_titulo']} · {datos.inicia_en.isoformat()}", entrevista_id=eid)
     return detalle(conexion, request, postulacion_id, reclutador)
+
+
+@router.get(
+    "/mensajes-de-entrevista",
+    summary="Mensajes de entrevista para reusar",
+    description=(
+        "Los últimos 10 mensajes distintos (`mensaje` y `preparacion`) que la empresa ya mandó al pasar a alguien a "
+        "entrevista, del más reciente al más viejo, para volver a usarlos."
+    ),
+    responses=con_ejemplo([{"mensaje": "¡Nos encantó tu perfil! Elige el horario que mejor te quede.",
+                            "preparacion": "Repasa la vacante\nConéctate 5 min antes", "usado_en": "2026-12-05T16:00:00Z"}],
+                          401, 403, 409),
+)
+def mensajes_de_entrevista(reclutador: ReclutadorActual = Depends(reclutador_actual),
+                           conexion: Connection = DependenciaDeConexion):
+    return consultas_proceso.mensajes_de_entrevista(conexion, reclutador.empresa_id)
 
 
 @router.patch(

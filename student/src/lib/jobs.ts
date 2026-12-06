@@ -36,6 +36,8 @@ export type Job = {
   invited?: { deadline: string };
   careers: string[]; // carreras the vacancy is open to (Filtros)
   avatar?: { bg: string; color: string }; // company logo placeholder (letter on a colour)
+  companyId?: number; // live vacancies: the company's id in the backend (its profile)
+  logo?: string; // live vacancies: the company's logo (public URL)
 };
 
 // Sorted by match, as the feed will be.

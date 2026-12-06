@@ -101,6 +101,12 @@ def test_listas_del_perfil(cliente, conexion):
     r = cliente.put(f"{E}/perfil/habilidades", json={"habilidades": [{"habilidad_id": py, "nivel": "domina"},
                                                                      {"habilidad_id": sql}]}, headers=h)
     assert {(x["nombre"], x["nivel"]) for x in r.json()["habilidades"]} == {("Python", "domina"), ("SQL", "conoce")}
+    # Tres niveles (versión 6): básico también, y van de avanzado a básico
+    r = cliente.put(f"{E}/perfil/habilidades", json={"habilidades": [{"habilidad_id": sql, "nivel": "basico"},
+                                                                     {"habilidad_id": py, "nivel": "domina"}]}, headers=h)
+    assert [(x["nombre"], x["nivel"]) for x in r.json()["habilidades"]] == [("Python", "domina"), ("SQL", "basico")]
+    assert cliente.put(f"{E}/perfil/habilidades", json={"habilidades": [{"habilidad_id": py, "nivel": "experto"}]},
+                       headers=h).status_code == 422
     r = cliente.put(f"{E}/perfil/idiomas", json={"idiomas": [{"idioma_id": ingles, "nivel": "C1",
                                                               "certificacion": "TOEFL 108"}]}, headers=h)
     assert r.json()["idiomas"] == [{"id": ingles, "nombre": "Inglés", "nivel": "C1", "certificacion": "TOEFL 108"}]

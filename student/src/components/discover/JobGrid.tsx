@@ -1,6 +1,7 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+import { RefreshScroll } from "@/components/RefreshScroll";
 import { colors, fonts } from "@/constants/theme";
 import type { Job } from "@/lib/jobs";
 
@@ -17,16 +18,16 @@ const tierColor = (m: number) => (m >= 85 ? colors.lime : m >= 70 ? colors.amber
  * bottom, a quiet meta line and the match as a line. The best match gets the lime tile.
  * Tapping one opens the same detail sheet as the deck.
  */
-export function JobGrid({ jobs, onOpen }: { jobs: Job[]; onOpen: (job: Job) => void }) {
+export function JobGrid({ jobs, onOpen, onRefresh, empty, featureBest = true }: { jobs: Job[]; onOpen: (job: Job) => void; onRefresh: () => Promise<unknown>; empty?: { title: string; body: string }; featureBest?: boolean }) {
   const rows: Job[][] = [];
   for (let i = 0; i < jobs.length; i += 2) rows.push(jobs.slice(i, i + 2));
-  const best = jobs.reduce<Job | null>((b, j) => (!b || j.match > b.match ? j : b), null);
+  const best = featureBest ? jobs.reduce<Job | null>((b, j) => (!b || j.match > b.match ? j : b), null) : null;
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <RefreshScroll onRefresh={onRefresh} style={{ flex: 1 }} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       {jobs.length === 0 ? (
         <View style={{ paddingVertical: 48, minHeight: 320 }}>
-          <DeckEmpty />
+          <DeckEmpty title={empty?.title} body={empty?.body} />
         </View>
       ) : (
         rows.map((row) => (
@@ -36,7 +37,7 @@ export function JobGrid({ jobs, onOpen }: { jobs: Job[]; onOpen: (job: Job) => v
           </View>
         ))
       )}
-    </ScrollView>
+    </RefreshScroll>
   );
 }
 

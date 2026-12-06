@@ -43,12 +43,13 @@ export function Page({ title, eyebrow, actions, children, below }: { title: Reac
 }
 
 type BtnKind = "primary" | "secondary" | "dark" | "danger" | "ghost";
+// Botones del diseño original: negro para la acción principal en el sheet, lima para las de marca
 const BTN: Record<BtnKind, CSSProperties> = {
-  primary: { background: C.lime, color: C.ink, border: "1px solid transparent" },
-  dark: { background: C.forest, color: C.off, border: "1px solid transparent" },
-  secondary: { background: "#fff", color: C.ink, border: `1px solid ${C.border}` },
-  danger: { background: "#fff", color: C.red, border: "1px solid #f3c7c1" },
-  ghost: { background: "transparent", color: C.dark, border: "1px solid transparent" },
+  primary: { background: C.lime, color: C.ink, border: "1.5px solid transparent" },
+  dark: { background: C.ink, color: C.off, border: "1.5px solid transparent" },
+  secondary: { background: "#fff", color: C.ink, border: "1.5px solid #d4d4cd" },
+  danger: { background: "#fff", color: "#c0392b", border: "1.5px solid #f3c7c1" },
+  ghost: { background: "transparent", color: C.dark, border: "1.5px solid transparent" },
 };
 
 export function Btn({ kind = "secondary", children, small, style, ...rest }: { kind?: BtnKind; small?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -57,7 +58,7 @@ export function Btn({ kind = "secondary", children, small, style, ...rest }: { k
       type="button"
       className="ui-btn"
       {...rest}
-      style={{ height: small ? 34 : 42, padding: small ? "0 12px" : "0 18px", borderRadius: 10, fontSize: small ? 13 : 14, fontWeight: 700, cursor: rest.disabled ? "not-allowed" : "pointer", opacity: rest.disabled ? 0.55 : 1, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, ...BTN[kind], ...style }}
+      style={{ height: small ? 36 : 44, padding: small ? "0 14px" : "0 20px", borderRadius: 12, fontSize: small ? 13 : 14, fontWeight: 700, cursor: rest.disabled ? "not-allowed" : "pointer", opacity: rest.disabled ? 0.55 : 1, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, ...BTN[kind], ...style }}
     >
       {children}
     </button>
@@ -66,7 +67,7 @@ export function Btn({ kind = "secondary", children, small, style, ...rest }: { k
 
 export function BtnLink({ kind = "secondary", href, children, small }: { kind?: BtnKind; href: string; children: ReactNode; small?: boolean }) {
   return (
-    <Link href={href} className="ui-btn" style={{ height: small ? 34 : 42, padding: small ? "0 12px" : "0 18px", borderRadius: 10, fontSize: small ? 13 : 14, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", ...BTN[kind] }}>
+    <Link href={href} className="ui-btn" style={{ height: small ? 36 : 44, padding: small ? "0 14px" : "0 20px", borderRadius: 12, fontSize: small ? 13 : 14, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", justifyContent: "center", ...BTN[kind] }}>
       {children}
     </Link>
   );
@@ -100,7 +101,7 @@ export function Notice({ tone = "info", title, children, action }: { tone?: "inf
     error: { background: "#fdecea", border: "#f3c7c1", color: "#7a1a10" },
   }[tone];
   return (
-    <div role={tone === "error" ? "alert" : "status"} className="m-wrap" style={{ display: "flex", alignItems: "center", gap: 14, justifyContent: "space-between", padding: "14px 16px", borderRadius: 12, border: `1px solid ${t.border}`, background: t.background, color: t.color, fontSize: 14, lineHeight: 1.5 }}>
+    <div role={tone === "error" ? "alert" : "status"} className="m-wrap" style={{ display: "flex", alignItems: "center", gap: 14, justifyContent: "space-between", padding: "14px 18px", borderRadius: 14, border: `1px solid ${t.border}`, background: t.background, color: t.color, fontSize: 14, lineHeight: 1.5 }}>
       <div style={{ minWidth: 0 }}>
         {title && <p style={{ margin: 0, fontWeight: 700 }}>{title}</p>}
         {children && <div style={{ margin: title ? "2px 0 0" : 0 }}>{children}</div>}
@@ -153,7 +154,11 @@ export function Field({ label: text, hint, error, children, htmlFor }: { label: 
 }
 
 // ─── Ventana ─────────────────────────────────────────────────────────────────
-export function Modal({ title, onClose, children, footer, width = 520 }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number }) {
+/**
+ * Ventana del diseño original: tarjeta blanca que aparece con un pequeño salto sobre un fondo oscuro.
+ * `warning`: la insignia de advertencia arriba (pasos que no se deshacen, como rechazar).
+ */
+export function Modal({ title, onClose, children, footer, width = 520, warning }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number; warning?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {
@@ -170,14 +175,18 @@ export function Modal({ title, onClose, children, footer, width = 520 }: { title
     };
   }, [onClose]);
   return (
-    <div onMouseDown={(e) => e.target === e.currentTarget && onClose()} style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(13,13,13,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={id} style={{ width: "100%", maxWidth: width, maxHeight: "calc(100vh - 32px)", overflowY: "auto", background: C.off, color: C.ink, borderRadius: 18, boxShadow: "0 24px 64px rgba(0,0,0,0.3)", outline: "none", display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, padding: "20px 20px 8px" }}>
-          <h2 id={id} style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em" }}>{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar" style={{ width: 34, height: 34, flex: "none", border: 0, borderRadius: "50%", background: "#e8e8e3", fontSize: 18, lineHeight: 1 }}>×</button>
+    <div className="ui-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()} style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(13,13,13,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={id} className="ui-card" style={{ width: "100%", maxWidth: width, maxHeight: "calc(100vh - 32px)", overflowY: "auto", background: "#fff", color: C.ink, borderRadius: 24, boxShadow: "0 24px 64px rgba(0,0,0,0.3)", outline: "none", display: "flex", flexDirection: "column", boxSizing: "border-box" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, padding: "28px 28px 6px" }}>
+          <div style={{ minWidth: 0 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {warning && <img src="/images/warning-badge.png" alt="" width={56} height={56} style={{ display: "block", width: 56, height: 56, marginBottom: 14 }} />}
+            <h2 id={id} style={{ margin: 0, fontSize: warning ? 26 : 22, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.15 }}>{title}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="ui-x" style={{ width: 36, height: 36, flex: "none", border: 0, borderRadius: "50%", background: "#f1f1ec", color: C.ink, fontSize: 18, lineHeight: 1, cursor: "pointer" }}>×</button>
         </div>
-        <div style={{ padding: "8px 20px 20px", display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
-        {footer && <div className="m-wrap" style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "12px 20px 20px", borderTop: `1px solid ${C.border}` }}>{footer}</div>}
+        <div style={{ padding: "10px 28px 20px", display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
+        {footer && <div className="m-wrap" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, padding: "4px 28px 24px" }}>{footer}</div>}
       </div>
     </div>
   );
@@ -370,6 +379,12 @@ export function CatalogPicker({
 }
 
 export const UI_CSS = `
+@keyframes uiFade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes uiPop { from { opacity: 0; transform: translateY(12px) scale(.97) } to { opacity: 1; transform: none } }
+.ui-scrim { animation: uiFade .2s ease both; }
+.ui-card { animation: uiPop .3s cubic-bezier(.16,1,.3,1) both; }
+.ui-x:hover { background: #e8e8e3 !important; }
+@media (prefers-reduced-motion: reduce) { .ui-scrim, .ui-card { animation: none; } }
 .ui-btn { transition: filter .15s, background .15s; font-family: inherit; }
 .ui-btn:hover:not(:disabled) { filter: brightness(0.96); }
 .ui-btn:focus-visible, .ui-opt:focus-visible { outline: 2px solid ${C.forest}; outline-offset: 2px; }

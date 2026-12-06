@@ -1,13 +1,13 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScoutMark } from "@/components/ScoutMark";
 import { colors, fonts } from "@/constants/theme";
-import { enterLive } from "@/lib/auth";
+import { enterLive, supabase } from "@/lib/auth";
 
 // Campfire illustration (1615×1184). Its edges are this green, so the screen uses it too:
 // the scene blends into the background with no visible edge.
@@ -32,15 +32,34 @@ const em = (v: number, size: number) => v * size;
 
 /** Welcome — Student (Main artboard). Inter, as in the artboard. */
 export default function Welcome() {
-  // Signed in from a previous visit: straight back in (Supabase keeps the session on the phone)
+  // Signed in from a previous visit: straight back in (Supabase keeps the session on the phone).
+  // While that loads, the buttons wait, so nobody starts typing on Iniciar sesión and then gets
+  // pulled into the old account. If the student already left this screen, it never redirects.
+  const [checking, setChecking] = useState(true);
+  const left = useRef(false);
   useEffect(() => {
-    enterLive()
-      .then((where) => {
+    const giveUp = setTimeout(() => setChecking(false), 8000); // slow network: show the buttons anyway
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (!data.session) return;
+        const where = await enterLive();
+        if (left.current) return;
         if (where === "home") router.replace("/home");
         else if (where === "register") router.replace("/register");
       })
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => {
+        clearTimeout(giveUp);
+        setChecking(false);
+      });
+    return () => clearTimeout(giveUp);
   }, []);
+  const go = (path: "/signup" | "/login") => {
+    left.current = true;
+    router.push(path);
+  };
+
 
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -66,6 +85,15 @@ export default function Welcome() {
   const sceneW = sceneH * SCENE_RATIO;
   const sceneTop = sceneBottom - sceneH;
   const sceneLeft = width / 2 - CAMPFIRE_X * sceneW;
+
+  // Checking a saved sign-in: the splash (same as the in-app one), never the welcome buttons
+  if (checking) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.forest, alignItems: "center", justifyContent: "center" }} accessibilityLabel="Abriendo Scout">
+        <ScoutMark width={110} height={(110 * 1035) / 1190} />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.screen}>
@@ -99,13 +127,13 @@ export default function Welcome() {
 
         <Animated.View entering={FadeInDown.duration(550).delay(220)} style={{ gap: BUTTON_GAP }}>
           <Pressable
-            onPress={() => router.push("/signup")}
+            onPress={() => go("/signup")}
             accessibilityRole="button"
             style={({ pressed }) => [styles.signup, { backgroundColor: pressed ? colors.limeHover : colors.lime }]}
           >
             <Text style={styles.signupText}>Crear cuenta</Text>
           </Pressable>
-          <Pressable onPress={() => router.push("/login")} accessibilityRole="button" style={styles.login}>
+          <Pressable onPress={() => go("/login")} accessibilityRole="button" style={styles.login}>
             {({ pressed }) => <Text style={[styles.loginText, pressed && { color: colors.lime }]}>Iniciar sesión</Text>}
           </Pressable>
         </Animated.View>

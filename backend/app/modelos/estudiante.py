@@ -80,7 +80,7 @@ class Modalidades(Entrada):
 
 class HabilidadDelEstudiante(Entrada):
     habilidad_id: IdDeCatalogo
-    nivel: Literal["domina", "conoce"] = "conoce"
+    nivel: Literal["domina", "conoce", "basico"] = "conoce"   # Avanzado · Intermedio · Básico
 
 
 class HabilidadesDelEstudiante(Entrada):

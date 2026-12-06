@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorMessage, fieldErrors } from "@/lib/api";
 import { conZonaMx, hoyMx, masDias, MODALIDAD } from "@/lib/format";
 import type { Modalidad, Postulacion } from "@/lib/types";
@@ -62,6 +62,14 @@ export function PasoModal({ paso, quien, onClose, onDone }: { paso: Paso; quien:
   const [duracion, setDuracion] = useState("30");
   const [modalidadE, setModalidadE] = useState<"videollamada" | "presencial" | "telefono">("videollamada");
   const [enlace, setEnlace] = useState("");
+  const [mensajeE, setMensajeE] = useState("");
+  const [preparacion, setPreparacion] = useState("");
+  const [anteriores, setAnteriores] = useState<{ mensaje: string | null; preparacion: string | null }[]>([]);
+  // Los mensajes que la empresa ya mandó, para reusarlos
+  useEffect(() => {
+    if (paso !== "entrevista") return;
+    api<{ mensaje: string | null; preparacion: string | null }[]>("/reclutador/mensajes-de-entrevista").then(setAnteriores).catch(() => setAnteriores([]));
+  }, [paso]);
   // Oferta
   const [sueldo, setSueldo] = useState("");
   const [frecuencia, setFrecuencia] = useState("quincenal");
@@ -93,7 +101,7 @@ export function PasoModal({ paso, quien, onClose, onDone }: { paso: Paso; quien:
     submit = () =>
       api<Postulacion>(`/reclutador/postulaciones/${pid}/entrevista`, {
         method: "POST",
-        body: { enlace_agenda: agenda.trim() || null, inicia_en: hora ? conZonaMx(hora) : null, duracion_min: Number(duracion) || 30, modalidad: modalidadE, enlace: enlace.trim() || null },
+        body: { enlace_agenda: agenda.trim() || null, inicia_en: hora ? conZonaMx(hora) : null, duracion_min: Number(duracion) || 30, modalidad: modalidadE, enlace: enlace.trim() || null, mensaje: mensajeE.trim() || null, preparacion: preparacion.trim() || null },
       });
     body = (
       <>
@@ -118,6 +126,33 @@ export function PasoModal({ paso, quien, onClose, onDone }: { paso: Paso; quien:
         </div>
         <Field label="Liga de la videollamada (opcional)" htmlFor="p-enlace" error={campos.enlace}>
           <input id="p-enlace" type="url" className="ui-in" value={enlace} onChange={(e) => setEnlace(e.target.value)} placeholder="https://meet.google.com/…" style={inp(campos.enlace)} />
+        </Field>
+        {anteriores.length > 0 && (
+          <Field label="Usar un mensaje anterior" htmlFor="p-anterior" hint="Llena el mensaje y la preparación con uno que ya mandaste; puedes cambiarlos.">
+            <select
+              id="p-anterior"
+              className="ui-in"
+              value=""
+              onChange={(e) => {
+                const x = anteriores[Number(e.target.value)];
+                if (!x) return;
+                setMensajeE(x.mensaje ?? "");
+                setPreparacion(x.preparacion ?? "");
+              }}
+              style={inputStyle}
+            >
+              <option value="">Elige uno…</option>
+              {anteriores.map((x, i) => (
+                <option key={i} value={i}>{(x.mensaje ?? x.preparacion ?? "").slice(0, 80)}{(x.mensaje ?? x.preparacion ?? "").length > 80 ? "…" : ""}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <Field label="Mensaje para el estudiante (opcional)" htmlFor="p-msgE" error={campos.mensaje} hint="Lo ve en su pantalla de Entrevista. Ej. qué van a platicar y con quién.">
+          <textarea id="p-msgE" rows={3} maxLength={1000} className="ui-in" value={mensajeE} onChange={(e) => setMensajeE(e.target.value)} placeholder={`¡Hola, ${quien.nombre.split(" ")[0]}! Nos encantó tu perfil…`} style={{ ...inp(campos.mensaje), height: "auto", padding: "10px 12px" }} />
+        </Field>
+        <Field label="Para prepararse (opcional)" htmlFor="p-prep" error={campos.preparacion} hint="Una idea por renglón; el estudiante las ve como lista.">
+          <textarea id="p-prep" rows={3} maxLength={1000} className="ui-in" value={preparacion} onChange={(e) => setPreparacion(e.target.value)} placeholder={"Repasa la vacante\nTen lista una pregunta para el equipo\nConéctate 5 min antes"} style={{ ...inp(campos.preparacion), height: "auto", padding: "10px 12px" }} />
         </Field>
       </>
     );
@@ -206,7 +241,7 @@ export function PasoModal({ paso, quien, onClose, onDone }: { paso: Paso; quien:
   };
 
   return (
-    <Modal title={title} onClose={onClose} footer={<Pie onClose={onClose} busy={busy} texto={boton} kind={kind} />}>
+    <Modal title={title} onClose={onClose} warning={kind === "danger"} footer={<Pie onClose={onClose} busy={busy} texto={boton} kind={kind} />}>
       <form id="paso-form" onSubmit={onSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {body}
         {error && <Notice tone="error">{error}</Notice>}

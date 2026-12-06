@@ -229,6 +229,9 @@ export type Entrevista = {
   duracion_min: number | null;
   modalidad: string | null;
   enlace: string | null;
+  mensaje?: string | null;
+  preparacion?: string | null;
+  estudiante_agendo_en?: string | null;
 };
 
 export type Oferta = {
@@ -286,6 +289,7 @@ export type EstudianteTarjeta = {
 };
 
 export type PerfilDeEstudiante = EstudianteTarjeta & {
+  portada_url: string | null;
   promedio: string | number | null;
   sobre_mi: string | null;
   linkedin_url: string | null;
@@ -295,11 +299,13 @@ export type PerfilDeEstudiante = EstudianteTarjeta & {
   habilidades: (Ref & { tipo?: string; nivel?: string | null })[];
   idiomas: (Ref & { nivel?: string | null })[];
   experiencias: { id: number; organizacion: string; puesto: string; fecha_inicio: string; fecha_fin: string | null; descripcion: string | null }[];
-  actividades: { id: number; titulo: string; organizacion: string | null; descripcion: string | null }[];
+  actividades: { id: number; titulo: string; organizacion: string | null; descripcion: string | null; fecha_inicio: string | null; fecha_fin: string | null }[];
   proyectos: { id: number; titulo: string; categoria: string | null; anio: number | null; descripcion: string | null; herramientas: string | null; enlace: string | null }[];
   postulaciones: { id: number; vacante_id: number; vacante_titulo: string; estado: EstadoPostulacion; es_super_like: boolean; creada_en: string }[];
   guardado: boolean;
-  match: { porcentaje_match: number; compatibilidad: Compatibilidad } | null;
+  /** false: todavía no aplica a ninguna vacante de la empresa → vista previa (sin CV, proyectos, ligas, promedio ni idiomas) */
+  perfil_completo_visible: boolean;
+  match: { porcentaje_match: number; compatibilidad: Compatibilidad; necesarias_tiene?: number; necesarias?: number; suman_tiene?: number; suman?: number } | null;
 };
 
 // ─── Notificaciones ──────────────────────────────────────────────────────────

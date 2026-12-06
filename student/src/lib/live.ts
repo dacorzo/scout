@@ -2,8 +2,9 @@ import { File as FsFile } from "expo-file-system";
 
 import type { RegisterDraft } from "@/components/register/draft";
 import { api, ApiError, supabase } from "@/lib/api";
-import { registerJobs, type Job, type Modality } from "@/lib/jobs";
-import { EMPTY_PROFILE, initialsOf, type Profile, type ProfileDoc, type SkillLevel } from "@/lib/profile-data";
+import { findJob, registerJobs, type Job, type Modality } from "@/lib/jobs";
+import type { Notif } from "@/lib/notifications";
+import { EMPTY_PROFILE, LINK_TAGS, initialsOf, linkKind, periodOf, type Experience, type LinkKind, type Profile, type ProfileDoc, type SkillLevel } from "@/lib/profile-data";
 
 /**
  * The student app against the real backend: who is signed in, finishing registration,
@@ -12,6 +13,11 @@ import { EMPTY_PROFILE, initialsOf, type Profile, type ProfileDoc, type SkillLev
 
 // ─── Backend shapes (only what we use) ───────────────────────────────────────
 type Named = { id: number; nombre: string };
+
+/** Skill levels: Básico · Intermedio · Avanzado ⇄ the backend's basico · conoce · domina */
+type Nivel = "basico" | "conoce" | "domina";
+const NIVEL: Record<SkillLevel, Nivel> = { 1: "basico", 2: "conoce", 3: "domina" };
+const LEVEL: Record<Nivel, SkillLevel> = { basico: 1, conoce: 2, domina: 3 };
 
 export type Yo = {
   nombre_completo: string;
@@ -23,15 +29,18 @@ export type Yo = {
   bio: string | null;
   sobre_mi: string | null;
   horas_por_semana: number | null;
+  linkedin_url: string | null;
+  github_url: string | null;
   portafolio_url: string | null;
+  portada_url: string | null;
   registro_terminado_en: string | null;
   areas_interes: Named[];
   tipos_puesto: string[];
   modalidades: string[];
   ciudades_deseadas: Named[];
-  habilidades: (Named & { tipo: "tecnica" | "blanda"; nivel: "domina" | "conoce" })[];
+  habilidades: (Named & { tipo: "tecnica" | "blanda"; nivel: Nivel })[];
   experiencias: { id: number; organizacion: string; puesto: string; fecha_inicio: string; fecha_fin: string | null; descripcion: string | null }[];
-  actividades: { id: number; titulo: string; organizacion: string | null; descripcion: string | null }[];
+  actividades: { id: number; titulo: string; organizacion: string | null; descripcion: string | null; fecha_inicio: string | null; fecha_fin: string | null }[];
 };
 
 type Tarjeta = {
@@ -56,7 +65,7 @@ type Ficha = Omit<Tarjeta, "porcentaje_match" | "empresa"> & {
   duracion_meses: number | null;
   fecha_inicio: string | null;
   colonia: string | null;
-  empresa: { id: number; nombre: string; logo_url: string | null; industria: string | null; tamano: string | null };
+  empresa: { id: number; nombre: string; logo_url: string | null; industria: string | null; tamano: string | null; verificada?: boolean };
   carreras: Named[];
   responsabilidades: string[];
   beneficios: string[];
@@ -89,7 +98,7 @@ const TYPE: Record<string, string> = {
 };
 
 export function profileFromYo(yo: Yo): Profile {
-  const skill = (h: Yo["habilidades"][number]) => ({ name: h.nombre, level: (h.nivel === "domina" ? 3 : 2) as SkillLevel });
+  const skill = (h: Yo["habilidades"][number]) => ({ name: h.nombre, level: LEVEL[h.nivel] ?? 2 });
   return {
     ...EMPTY_PROFILE,
     name: yo.nombre_completo,
@@ -104,28 +113,53 @@ export function profileFromYo(yo: Yo): Profile {
       tipoPuesto: yo.tipos_puesto.map((t) => TYPE[t] ?? t).join(" · "),
       modalidad: yo.modalidades.map((m) => MODE[m] ?? m).join(" · "),
       ciudad: yo.ciudades_deseadas.map((c) => c.nombre).join(", ") || (yo.ciudad?.nombre ?? ""),
-      disponible: yo.horas_por_semana ? `${yo.horas_por_semana} h/sem` : "",
+      disponible: hoursLabel(yo.horas_por_semana),
     },
     experience: [
-      ...yo.experiencias.map((e) => ({
-        id: `x${e.id}`,
-        current: !e.fecha_fin,
-        period: `${e.fecha_inicio.slice(0, 4)}${e.fecha_fin ? `–${e.fecha_fin.slice(0, 4)}` : "—hoy"}`,
-        company: e.organizacion,
-        role: e.puesto,
-        desc: e.descripcion ?? "",
-      })),
-      ...yo.actividades.map((a) => ({ id: `a${a.id}`, current: false, period: "", company: a.organizacion ?? "", role: a.titulo, desc: a.descripcion ?? "" })),
+      ...yo.experiencias.map((e): Experience => {
+        const start = e.fecha_inicio.slice(0, 7);
+        const end = e.fecha_fin?.slice(0, 7);
+        return { id: `x${e.id}`, kind: "experiencia", current: !end, start, end, period: periodOf(start, end, !end), company: e.organizacion, role: e.puesto, desc: e.descripcion ?? "" };
+      }),
+      ...yo.actividades.map((a): Experience => {
+        const start = a.fecha_inicio?.slice(0, 7);
+        const end = a.fecha_fin?.slice(0, 7);
+        return { id: `a${a.id}`, kind: "actividad", current: !!start && !end, start, end, period: periodOf(start, end, !!start && !end), company: a.organizacion ?? "", role: a.titulo, desc: a.descripcion ?? "" };
+      }),
     ],
     skills: {
       tecnicas: yo.habilidades.filter((h) => h.tipo === "tecnica").map(skill),
       blandas: yo.habilidades.filter((h) => h.tipo === "blanda").map(skill),
     },
-    documents: [],
+    documents: linksFromYo(yo),
   };
 }
 
+const LINK_FIELD: Record<LinkKind, "linkedin_url" | "github_url" | "portafolio_url"> = { linkedin: "linkedin_url", github: "github_url", portafolio: "portafolio_url" };
+
+/** LinkedIn, GitHub and portafolio as Perfil's link cards */
+function linksFromYo(yo: Yo): ProfileDoc[] {
+  return (Object.keys(LINK_FIELD) as LinkKind[]).flatMap((k) => {
+    const url = yo[LINK_FIELD[k]];
+    return url ? [{ id: `link-${k}`, name: url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), tag: LINK_TAGS[k], type: "link" as const, link: k, url }] : [];
+  });
+}
+
+/** Backend hours → the option Editar perfil shows */
+function hoursLabel(h: number | null): string {
+  if (!h) return "";
+  const band = h < 10 ? "Menos de 10" : h <= 20 ? "10–20" : h <= 30 ? "20–30" : h <= 40 ? "30–40" : "40 o más";
+  return `${band} h/sem`;
+}
+
 type Documento = { id: number; tipo: string; nombre_archivo: string; es_predeterminado: boolean };
+const DOC_TAGS: Record<string, string> = {
+  carta_recomendacion: "Carta de recomendación",
+  carta_motivacion: "Carta de motivación",
+  kardex: "Kárdex",
+  portafolio: "Portafolio",
+  comprobante_inscripcion: "Comprobante de inscripción",
+};
 
 /** The student's documents as Perfil shows them (files open through a temporary link). */
 export async function fetchDocuments(): Promise<ProfileDoc[]> {
@@ -134,7 +168,7 @@ export async function fetchDocuments(): Promise<ProfileDoc[]> {
   return list.map((d) => ({
     id: `doc${d.id}`,
     name: d.nombre_archivo,
-    tag: d.tipo === "cv" ? (d.es_predeterminado ? "CV · predeterminado" : "CV") : "Documento",
+    tag: d.tipo === "cv" ? (d.es_predeterminado ? "CV · predeterminado" : "CV") : (DOC_TAGS[d.tipo] ?? "Documento"),
     type: d.tipo === "cv" ? "cv" : "doc",
     isDefault: d.es_predeterminado,
   }));
@@ -205,7 +239,7 @@ const AREA_NAMES: Record<string, string> = {
   Legal: "Legal",
 };
 
-const HOURS: Record<string, number> = { "Menos de 10": 10, "10–20": 20, "20–30": 30, "30–40": 40, "40 o más": 40 };
+const HOURS: Record<string, number> = { "Menos de 10": 10, "10–20": 20, "20–30": 30, "30–40": 40, "40 o más": 48 };
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 /** "Junio 2027" → "2027-06-01" */
 const monthDate = (s: string) => {
@@ -288,7 +322,7 @@ export async function registerStudent(d: RegisterDraft): Promise<{ yo: Yo; faile
       fecha_graduacion: monthDate(d.graduation),
       horas_por_semana: HOURS[d.hours] ?? null,
       disponible_desde: monthDate(d.availableFrom),
-      portafolio_url: portfolio ? (/^https?:/.test(portfolio) ? portfolio : `https://${portfolio}`) : null,
+      ...(portfolio ? { [LINK_FIELD[linkKind(portfolio)]]: /^https?:/.test(portfolio) ? portfolio : `https://${portfolio}` } : {}),
     },
   });
 
@@ -338,6 +372,8 @@ function toJob(f: Ficha, match: number): Job {
   return {
     id: String(f.id),
     company: f.empresa.nombre,
+    companyId: f.empresa.id,
+    logo: f.empresa.logo_url ?? undefined,
     title: f.titulo,
     city: f.modalidad === "remoto" ? "Remoto" : (f.ciudad?.nombre ?? ""),
     colonia: f.colonia ?? undefined,
@@ -399,12 +435,19 @@ export const live = {
 };
 
 // ─── What the student already did (saved, interests, applications) ───────────
-type Postulacion = { vacante_id: number; estado: string; es_super_like: boolean; motivo: string | null; actualizada_en: string };
+type Postulacion = { id: number; vacante_id: number; estado: string; es_super_like: boolean; motivo: string | null; actualizada_en: string; invitacion_vence: string | null };
 type Guardadas = { vacantes: (Tarjeta & { guardada_en: string })[]; prioridades_disponibles: number };
 
 const STAGE: Record<string, number> = { interesado: 1, invitado: 1, aplico: 2, entrevista: 3, oferta: 4, contratado: 4 };
 
+/** An invitation still waiting for an answer: its postulación and until when (e.g. "7 de diciembre") */
+export type Invite = { pid: number; deadline: string; until: string | null };
+
 export type Activity = {
+  discarded: string[];
+  declined: string[];
+  invites: Record<string, Invite>;
+  pids: Record<string, number>; // vacancy id → postulación id
   saved: Record<string, { priority: boolean; at: number }>;
   apps: Record<string, { stage: number; priority: boolean; text: string; at: number }>;
   closed: string[];
@@ -413,13 +456,20 @@ export type Activity = {
 };
 
 /** Saved vacancies and applications from the backend, with each vacancy's detail registered for the screens. */
+/** Profile views of the last 7 days (oldest → today), from Inicio's summary */
+export async function fetchViews(): Promise<number[]> {
+  const r = await api<{ resumen: { vistas_por_dia?: number[] } }>("/estudiante/inicio");
+  return r.resumen.vistas_por_dia ?? [0, 0, 0, 0, 0, 0, 0];
+}
+
 export async function fetchActivity(): Promise<Activity> {
-  const [guardadas, postulaciones] = await Promise.all([
+  const [guardadas, postulaciones, descartadas] = await Promise.all([
     api<Guardadas>("/estudiante/guardadas"),
     api<{ elementos: Postulacion[] }>("/estudiante/postulaciones?limite=100"),
+    api<Tarjeta[]>("/estudiante/descartadas").catch(() => [] as Tarjeta[]),
   ]);
-  const matchOf = new Map(guardadas.vacantes.map((t) => [t.id, t.porcentaje_match]));
-  const ids = [...new Set([...guardadas.vacantes.map((t) => t.id), ...postulaciones.elementos.map((p) => p.vacante_id)])];
+  const matchOf = new Map([...guardadas.vacantes, ...descartadas].map((t) => [t.id, t.porcentaje_match]));
+  const ids = [...new Set([...guardadas.vacantes, ...descartadas].map((t) => t.id).concat(postulaciones.elementos.map((p) => p.vacante_id)))];
   const jobs = await Promise.all(
     ids.map(async (id) => {
       try {
@@ -433,7 +483,17 @@ export async function fetchActivity(): Promise<Activity> {
   registerJobs(jobs.filter((j): j is Job => !!j));
   const known = new Set(jobs.filter(Boolean).map((j) => j!.id));
 
-  const activity: Activity = { saved: {}, apps: {}, closed: [], accepted: [], superLikesUsed: Math.max(0, 5 - guardadas.prioridades_disponibles) };
+  const activity: Activity = {
+    declined: [],
+    invites: {},
+    pids: {},
+    discarded: descartadas.map((t) => String(t.id)).filter((id) => known.has(id)),
+    saved: {},
+    apps: {},
+    closed: [],
+    accepted: [],
+    superLikesUsed: Math.max(0, 5 - guardadas.prioridades_disponibles),
+  };
   for (const t of guardadas.vacantes) {
     if (known.has(String(t.id))) activity.saved[String(t.id)] = { priority: false, at: Date.parse(t.guardada_en) };
   }
@@ -441,7 +501,18 @@ export async function fetchActivity(): Promise<Activity> {
     const id = String(p.vacante_id);
     if (!known.has(id)) continue;
     const at = Date.parse(p.actualizada_en);
-    if (p.estado === "rechazado" || p.estado === "declinado" || p.estado === "retirado") {
+    activity.pids[id] = p.id;
+    if (p.estado === "declinado") {
+      activity.declined.push(id);
+      continue;
+    }
+    if (p.estado === "invitado") {
+      const deadline = longDate(p.invitacion_vence);
+      activity.invites[id] = { pid: p.id, deadline, until: p.invitacion_vence };
+      const job = findJob(id);
+      if (job) job.invited = { deadline: deadline || "que la empresa cierre la vacante" };
+    }
+    if (p.estado === "rechazado" || p.estado === "retirado") {
       activity.closed.push(id);
       activity.apps[id] = { stage: 1, priority: p.es_super_like, text: p.motivo ?? "", at };
       continue;
@@ -452,3 +523,487 @@ export async function fetchActivity(): Promise<Activity> {
   }
   return activity;
 }
+
+// ─── Editar perfil → the backend ─────────────────────────────────────────────
+const AREA_LABELS: Record<string, string> = Object.fromEntries(Object.entries(AREA_NAMES).map(([label, name]) => [name, label]));
+
+/** The backend's áreas de interés (Editar perfil shows these, so any of them can be picked) */
+export async function fetchAreas(): Promise<string[]> {
+  const areas = await api<Item[]>("/catalogos/areas-interes");
+  return areas.map((a) => a.nombre);
+}
+export { AREA_LABELS };
+
+const MODE_KEYS: Record<string, string> = { Híbrido: "hibrido", Remoto: "remoto", Presencial: "presencial" };
+const TYPE_KEYS: Record<string, string> = { Prácticas: "practicas_profesionales", "Medio tiempo": "medio_tiempo", "Tiempo completo": "tiempo_completo", Proyecto: "proyecto" };
+const split = (v: string, sep: string | RegExp) => v.split(sep).map((x) => x.trim()).filter(Boolean);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const day1 = (ym?: string) => (ym ? `${ym}-01` : null);
+
+/**
+ * Saves what changed in Editar perfil (or in Documentos). Only the parts that changed go out.
+ * Catalog fields (universidad, carrera, ciudades) are matched by name; if one isn't found it's
+ * left as it was and the message comes back in `warnings`. Returns the profile as the backend has it now.
+ */
+export async function saveProfile(prev: Profile, next: Profile): Promise<{ profile: Profile; warnings: string[] }> {
+  const warnings: string[] = [];
+  const patch: Record<string, unknown> = {};
+
+  if (next.name !== prev.name) patch.nombre_completo = next.name;
+  if (next.bio !== prev.bio) patch.bio = next.bio || null;
+  if (next.bioLong !== prev.bioLong) patch.sobre_mi = next.bioLong || null;
+  if (next.semester !== prev.semester) {
+    const n = parseInt(next.semester, 10);
+    patch.semestre = Number.isFinite(n) ? n : null;
+  }
+  if (next.preferences.disponible !== prev.preferences.disponible) patch.horas_por_semana = HOURS[next.preferences.disponible.replace(/ h\/sem$/, "")] ?? null;
+  if (next.university !== prev.university) {
+    const u = next.university.trim() ? await findOne("universidades", next.university).catch(() => null) : null;
+    if (u) patch.universidad_id = u.id;
+    else if (next.university.trim()) warnings.push(`No encontramos la universidad «${next.university.trim()}». Escribe su nombre o sus siglas.`);
+  }
+  if (next.major !== prev.major) {
+    const c = next.major.trim() ? await findCareer(next.major).catch(() => null) : null;
+    if (c) patch.carrera_id = c.id;
+    else if (next.major.trim()) warnings.push(`No encontramos la carrera «${next.major.trim()}».`);
+  }
+  // Links: one per kind (LinkedIn, GitHub, portafolio)
+  const linkOf = (p: Profile, k: LinkKind) => p.documents.find((d) => d.type === "link" && (d.link ?? linkKind(d.url ?? "")) === k)?.url ?? null;
+  for (const k of Object.keys(LINK_FIELD) as LinkKind[]) {
+    if (linkOf(next, k) !== linkOf(prev, k)) patch[LINK_FIELD[k]] = linkOf(next, k);
+  }
+  if (Object.keys(patch).length) await api("/estudiante/perfil", { method: "PATCH", body: patch });
+
+  const puts: Promise<unknown>[] = [];
+  if (!same(next.intereses, prev.intereses)) {
+    const areas = await api<Item[]>("/catalogos/areas-interes");
+    const ids = next.intereses
+      .map((a) => areas.find((x) => norm(x.nombre) === norm(a) || norm(x.nombre) === norm(AREA_NAMES[a] ?? ""))?.id)
+      .filter((x): x is number => !!x);
+    puts.push(api("/estudiante/perfil/areas-interes", { method: "PUT", body: { ids: [...new Set(ids)].slice(0, 3) } }));
+  }
+  if (next.preferences.modalidad !== prev.preferences.modalidad)
+    puts.push(api("/estudiante/perfil/modalidades", { method: "PUT", body: { modalidades: split(next.preferences.modalidad, "·").map((m) => MODE_KEYS[m]).filter(Boolean) } }));
+  if (next.preferences.tipoPuesto !== prev.preferences.tipoPuesto)
+    puts.push(api("/estudiante/perfil/tipos-puesto", { method: "PUT", body: { tipos: split(next.preferences.tipoPuesto, "·").map((t) => TYPE_KEYS[t]).filter(Boolean) } }));
+  if (next.preferences.ciudad !== prev.preferences.ciudad) {
+    const names = split(next.preferences.ciudad, /[,;]/);
+    const found = await Promise.all(names.map((c) => findOne("ciudades", c).catch(() => null)));
+    names.forEach((c, i) => !found[i] && warnings.push(`No encontramos la ciudad «${c}».`));
+    puts.push(api("/estudiante/perfil/ciudades-deseadas", { method: "PUT", body: { ids: [...new Set(found.filter((c): c is Item => !!c).map((c) => c.id))] } }));
+  }
+  if (!same(next.skills, prev.skills)) {
+    const all = [...next.skills.tecnicas.map((h) => ({ ...h, tipo: "tecnica" as const })), ...next.skills.blandas.map((h) => ({ ...h, tipo: "blanda" as const }))];
+    const ids = await Promise.all(all.map((h) => skillId(h.name, h.tipo)));
+    const seen = new Set<number>();
+    const habilidades = all.flatMap((h, i) => {
+      const id = ids[i];
+      if (id === null || seen.has(id)) return [];
+      seen.add(id);
+      return [{ habilidad_id: id, nivel: NIVEL[h.level] }];
+    });
+    puts.push(api("/estudiante/perfil/habilidades", { method: "PUT", body: { habilidades } }));
+  }
+  await Promise.all(puts);
+
+  await saveExperience(prev.experience, next.experience);
+  const failed = await syncDocuments(prev.documents, next.documents);
+  if (failed.length) warnings.push(`No pudimos subir ${failed.join(", ")}.`);
+
+  const yo = await api<Yo>("/estudiante/yo");
+  const profile = profileFromYo(yo);
+  profile.documents = [...(await fetchDocuments().catch(() => [])), ...profile.documents];
+  return { profile, warnings };
+}
+
+/** Experiencias and actividades: new ones, changed ones and removed ones */
+async function saveExperience(prev: Experience[], next: Experience[]) {
+  const path = (e: Experience) => (e.id.startsWith("a") && e.kind === "actividad" ? `/estudiante/actividades/${e.id.slice(1)}` : `/estudiante/experiencias/${e.id.slice(1)}`);
+  const stored = (e: Experience) => /^[xa]\d+$/.test(e.id) && !!e.kind;
+  const body = (e: Experience) =>
+    e.kind === "actividad"
+      ? { titulo: e.role, organizacion: e.company || null, descripcion: e.desc || null, fecha_inicio: day1(e.start), fecha_fin: e.current ? null : day1(e.end) }
+      : { organizacion: e.company, puesto: e.role, descripcion: e.desc || null, fecha_inicio: day1(e.start), fecha_fin: e.current ? null : day1(e.end) };
+  const byId = new Map(next.map((e) => [e.id, e]));
+  for (const e of prev) if (stored(e) && !byId.has(e.id)) await api(path(e), { method: "DELETE" });
+  for (const e of next) {
+    const before = prev.find((x) => x.id === e.id);
+    if (stored(e) && before) {
+      if (!same(body(before), body(e))) await api(path(e), { method: "PATCH", body: body(e) });
+    } else if (!before) {
+      await api("/estudiante/experiencias", { method: "POST", body: body({ ...e, kind: "experiencia" }) });
+    }
+  }
+}
+
+/** Uploads new files, removes the ones taken out and moves the default CV. Returns the names that failed. */
+async function syncDocuments(prev: ProfileDoc[], next: ProfileDoc[]): Promise<string[]> {
+  const backendId = (d: ProfileDoc) => /^doc(\d+)$/.exec(d.id)?.[1];
+  const files = (l: ProfileDoc[]) => l.filter((d) => d.type !== "link");
+  const keep = new Set(files(next).map((d) => d.id));
+  const failed: string[] = [];
+  for (const d of files(prev)) {
+    const id = backendId(d);
+    if (id && !keep.has(d.id)) await api(`/estudiante/documentos/${id}`, { method: "DELETE" });
+  }
+  const newIds = new Map<string, number>();
+  for (const d of files(next)) {
+    if (backendId(d) || !d.uri) continue;
+    try {
+      const doc = (await upload("/estudiante/documentos", { uri: d.uri, name: d.name, type: "application/pdf" }, { tipo: d.type === "cv" ? "cv" : "carta_recomendacion" })) as Documento;
+      newIds.set(d.id, doc.id);
+    } catch {
+      failed.push(d.name);
+    }
+  }
+  const def = next.find((d) => d.type === "cv" && d.isDefault);
+  const prevDef = prev.find((d) => d.type === "cv" && d.isDefault);
+  const defId = def ? (backendId(def) ?? newIds.get(def.id)) : undefined;
+  if (def && defId && (def.id !== prevDef?.id || newIds.has(def.id)))
+    await api(`/estudiante/documentos/${defId}`, { method: "PATCH", body: { es_predeterminado: true } }).catch(() => null);
+  return failed;
+}
+
+/** Perfil's Documentos sheet: only the documents and links changed */
+export async function saveDocuments(prev: Profile, docs: ProfileDoc[]): Promise<{ profile: Profile; warnings: string[] }> {
+  return saveProfile(prev, { ...prev, documents: docs });
+}
+
+// ─── Perfil de empresa ───────────────────────────────────────────────────────
+type EmpresaPublica = {
+  id: number;
+  nombre: string;
+  logo_url: string | null;
+  portada_url: string | null;
+  industria: string | null;
+  tamano: string | null;
+  ciudad: Named | null;
+  colonia: string | null;
+  descripcion: string | null;
+  como_es_trabajar: string | null;
+  sitio_web: string | null;
+  valores: Named[];
+  carreras: Named[];
+  beneficios: string[];
+  respuesta_empresa: { tasa_respuesta: number | null; dias_tipicos_respuesta: number | null };
+  vacantes: Tarjeta[];
+};
+
+export type LiveCompany = {
+  name: string;
+  logo: string | null;
+  cover: string | null;
+  industry: string;
+  size?: string;
+  hq: string;
+  responseRate: number | null;
+  responseDays: number | null;
+  about: string;
+  values: string[];
+  careers: string[];
+  benefits: string[];
+  website?: string;
+  jobs: { id: string; title: string; mode: string; city: string; match: number }[];
+};
+
+/** The company's public profile, with its open vacancies (each one registered so it can open) */
+export async function fetchCompany(id: number): Promise<LiveCompany> {
+  const e = await api<EmpresaPublica>(`/estudiante/empresas/${id}`);
+  const jobs = await Promise.all(
+    e.vacantes.map(async (t) => {
+      try {
+        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  registerJobs(jobs.filter((j): j is Job => !!j));
+  const city = e.ciudad?.nombre ?? "";
+  return {
+    name: e.nombre,
+    logo: e.logo_url,
+    cover: e.portada_url,
+    industry: e.industria ?? "",
+    size: e.tamano ?? undefined,
+    hq: city === "Ciudad de México" ? "CDMX" : city,
+    responseRate: e.respuesta_empresa.tasa_respuesta,
+    responseDays: e.respuesta_empresa.dias_tipicos_respuesta,
+    about: [e.descripcion, e.como_es_trabajar].filter(Boolean).join("\n\n"),
+    values: e.valores.map((v) => v.nombre),
+    careers: e.carreras.map((c) => c.nombre),
+    benefits: e.beneficios,
+    website: e.sitio_web?.replace(/^https?:\/\//, "") ?? undefined,
+    jobs: e.vacantes
+      .map((t) => ({
+        id: String(t.id),
+        title: t.titulo,
+        mode: MODE[t.modalidad ?? "presencial"] ?? "Presencial",
+        city: t.modalidad === "remoto" ? "" : t.ciudad?.nombre === "Ciudad de México" ? "CDMX" : (t.ciudad?.nombre ?? ""),
+        match: t.porcentaje_match,
+      }))
+      .sort((a, b) => b.match - a.match),
+  };
+}
+
+// ─── Dates ───────────────────────────────────────────────────────────────────
+/**
+ * Wall-clock time in Mexico City (UTC−6 all year since 2022) as plain numbers. Done by hand: the phone's
+ * engine can't parse the text from toLocaleString back into a date.
+ */
+export function enCdmx(d: Date) {
+  const x = new Date(d.getTime() - 6 * 3600e3);
+  return { y: x.getUTCFullYear(), m: x.getUTCMonth(), d: x.getUTCDate(), dow: x.getUTCDay(), h: x.getUTCHours(), min: x.getUTCMinutes() };
+}
+/** "2026-12-07" → "7 de diciembre" */
+export function longDate(iso: string | null): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const month = MONTHS[m - 1] ?? "";
+  return `${d} de ${month}${y !== new Date().getFullYear() ? ` de ${y}` : ""}`;
+}
+
+/** "hace 5 min", "hace 3 h", "ayer", "hace 4 días" */
+function ago(iso: string): string {
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (mins < 1) return "ahora";
+  if (mins < 60) return `hace ${mins} min`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "ayer" : `hace ${days} días`;
+}
+
+// ─── Notificaciones ──────────────────────────────────────────────────────────
+type Notificacion = { id: number; tipo: string; titulo: string; cuerpo: string | null; vacante_id: number | null; leida_en: string | null; creada_en: string };
+
+const KICKER: Record<string, string> = {
+  entrevista_agendada: "Entrevista",
+  oferta: "Oferta",
+  rechazo: "Actualización",
+  cambio_de_estado: "Actualización",
+  vistas_al_perfil: "Tu perfil",
+  sistema: "Scout",
+};
+
+/** The student's notifications from the backend, as Notificaciones shows them, and which are already read */
+export async function fetchNotifications(): Promise<{ notifs: Notif[]; read: string[] }> {
+  const page = await api<{ elementos: Notificacion[] }>("/notificaciones?limite=50");
+  const today = new Date().toDateString();
+  const leer = (n: Notificacion): Notif => {
+    const id = `live-${n.id}`;
+    const created = Date.parse(n.creada_en);
+    const period = new Date(created).toDateString() === today ? "hoy" : Date.now() - created < 7 * 864e5 ? "semana" : "antes";
+    const jobId = n.vacante_id ? String(n.vacante_id) : undefined;
+    if (n.tipo === "entrevista_agendada" && jobId) {
+      // "Nopal quiere entrevistarte" / "Tu entrevista con Nopal quedó agendada" · cuerpo: "Analista · 2026-12-10T17:00:00-06:00"
+      const job = findJob(jobId);
+      const [rol, iso] = (n.cuerpo ?? "").split(" · ");
+      const cuando = iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso) : null;
+      const fechaDe = cuando ?? new Date(created);
+      const mx = enCdmx(fechaDe);
+      const company = job?.company ?? n.titulo.replace(/ quiere entrevistarte$/, "").replace(/^Tu entrevista con /, "").replace(/ quedó agendada$/, "");
+      return {
+        id,
+        type: "entrevista",
+        period,
+        jobId,
+        company,
+        role: job?.title ?? rol.replace(/^Agenda tu entrevista para /, "").replace(/\.$/, ""),
+        dayName: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"][mx.dow],
+        dayNum: mx.d,
+        month: MONTHS[mx.m].slice(0, 3),
+        format: cuando ? `${String(mx.h).padStart(2, "0")}:${String(mx.min).padStart(2, "0")}` : "Por agendar",
+        deadline: "",
+        title: cuando ? n.titulo : undefined,
+      };
+    }
+    if (n.tipo === "oferta" && jobId) {
+      // cuerpo: "Analista · responde antes del 2026-12-12" (o sólo el título si la empresa la actualizó)
+      const job = findJob(jobId);
+      const [rol, antes] = (n.cuerpo ?? "").split(" · responde antes del ");
+      return { id, type: "oferta", period, jobId, company: job?.company ?? n.titulo.replace(/^Recibiste una oferta de /, "").replace(/ actualizó tu oferta$/, ""), role: job?.title ?? rol, respDeadline: longDate(antes ?? null) };
+    }
+    if (n.tipo === "invitacion" && jobId) {
+      // cuerpo: "Analista de Datos · tienes hasta el 2026-12-07"
+      const [role, until] = (n.cuerpo ?? "").split(" · tienes hasta el ");
+      return { id, type: "invitacion", period, jobId, text: role ? `${n.titulo} a ${role}` : n.titulo, dueDate: longDate(until ?? null), ago: ago(n.creada_en) };
+    }
+    return { id, type: "aviso", period, jobId, kicker: KICKER[n.tipo] ?? "Aviso", title: n.titulo, body: n.cuerpo ?? "", ago: ago(n.creada_en) };
+  };
+  // One notification that can't be read shows as a plain card instead of emptying the whole list
+  const notifs = page.elementos.map((n): Notif => {
+    try {
+      return leer(n);
+    } catch {
+      const created = Date.parse(n.creada_en);
+      const period = new Date(created).toDateString() === today ? "hoy" : Date.now() - created < 7 * 864e5 ? "semana" : "antes";
+      return { id: `live-${n.id}`, type: "aviso", period, jobId: n.vacante_id ? String(n.vacante_id) : undefined, kicker: KICKER[n.tipo] ?? "Aviso", title: n.titulo, body: n.cuerpo ?? "", ago: ago(n.creada_en) };
+    }
+  });
+  return { notifs, read: page.elementos.filter((n) => n.leida_en).map((n) => `live-${n.id}`) };
+}
+
+export function markNotificationsRead(ids: string[]) {
+  const nums = ids.map((i) => /^live-(\d+)$/.exec(i)?.[1]).filter((x): x is string => !!x);
+  if (nums.length > 3) return quiet(api("/notificaciones/leer-todas", { method: "POST" }));
+  return Promise.all(nums.map((n) => quiet(api(`/notificaciones/${n}/leida`, { method: "POST" }))));
+}
+
+// ─── Invitación: aplicar o declinar ──────────────────────────────────────────
+type QueMePiden = {
+  puede_aplicar: boolean;
+  invitacion_vence: string | null;
+  documentos_requeridos: { tipo: string; nombre: string; predeterminado_id: number | null; mis_documentos: { id: number; nombre_archivo: string; es_predeterminado: boolean }[] }[];
+  preguntas: { id: number; texto: string; tipo: "texto_libre" | "si_no" | "opcion_multiple"; obligatoria: boolean; opciones: { id: number; texto: string }[] }[];
+};
+
+export type LiveQuestion = { id: number; label: string; tipo: QueMePiden["preguntas"][number]["tipo"]; required: boolean; options: { id: number; label: string }[] };
+export type LiveDoc = { tipo: string; label: string; mine: { id: number; name: string }[]; defaultId: number | null };
+export type LiveForm = { canApply: boolean; deadline: string; questions: LiveQuestion[]; docs: LiveDoc[] };
+
+/** What the company asks for to apply (Confirmar aplicación) */
+export async function fetchApplyForm(pid: number): Promise<LiveForm> {
+  const f = await api<QueMePiden>(`/estudiante/postulaciones/${pid}/aplicar`);
+  return {
+    canApply: f.puede_aplicar,
+    deadline: longDate(f.invitacion_vence),
+    questions: f.preguntas.map((q) => ({
+      id: q.id,
+      label: q.texto,
+      tipo: q.tipo,
+      required: q.obligatoria,
+      options: q.tipo === "si_no" ? [{ id: 1, label: "Sí" }, { id: 0, label: "No" }] : q.opciones.map((o) => ({ id: o.id, label: o.texto })),
+    })),
+    docs: f.documentos_requeridos.map((d) => ({ tipo: d.tipo, label: d.nombre, mine: d.mis_documentos.map((m) => ({ id: m.id, name: m.nombre_archivo })), defaultId: d.predeterminado_id })),
+  };
+}
+
+/** A PDF for an application, into the student's documents; returns its id */
+export async function uploadDocument(tipo: string, file: { uri: string; name: string }): Promise<number> {
+  const doc = (await upload("/estudiante/documentos", { uri: file.uri, name: file.name, type: "application/pdf" }, { tipo })) as Documento;
+  return doc.id;
+}
+
+/** answers: question id → text, "1"/"0" (sí/no) or the option id */
+export function sendApplication(pid: number, form: LiveForm, answers: Record<number, string>, docs: Record<string, number>) {
+  type Respuesta = { pregunta_id: number; texto?: string; si_no?: boolean; opcion_id?: number };
+  const respuestas = form.questions.flatMap((q): Respuesta[] => {
+    const a = (answers[q.id] ?? "").trim();
+    if (!a) return [];
+    if (q.tipo === "texto_libre") return [{ pregunta_id: q.id, texto: a }];
+    if (q.tipo === "si_no") return [{ pregunta_id: q.id, si_no: a === "1" }];
+    return [{ pregunta_id: q.id, opcion_id: Number(a) }];
+  });
+  const documentos = Object.fromEntries(Object.entries(docs).filter(([t]) => t !== "cv"));
+  return api(`/estudiante/postulaciones/${pid}/aplicar`, { method: "POST", body: { cv_id: docs.cv ?? null, documentos, respuestas } });
+}
+
+export const declineInvite = (pid: number) => api(`/estudiante/postulaciones/${pid}/declinar`, { method: "POST" });
+
+// ─── Entrevista y oferta ─────────────────────────────────────────────────────
+type EntrevistaApi = { id: number; enlace_agenda: string | null; inicia_en: string | null; duracion_min: number | null; modalidad: "videollamada" | "presencial" | "telefono" | null; enlace: string | null; mensaje?: string | null; preparacion?: string | null; estudiante_agendo_en?: string | null; estado: "por_agendar" | "agendada" | "realizada" | "cancelada" };
+type OfertaApi = { id: number; sueldo_mensual: string; frecuencia_pago: string; fecha_inicio: string; duracion_meses: number; horas_por_semana: number | null; modalidad: string | null; mensaje: string | null; responder_antes_de: string; estado: "pendiente" | "aceptada" | "rechazada" | "vencida" };
+type PostulacionDetalle = { id: number; estado: string; vacante: { id: number; titulo: string; empresa: { id: number; nombre: string; logo_url: string | null } }; entrevistas: EntrevistaApi[]; oferta: OfertaApi | null };
+
+export type LiveInterview = {
+  pid: number;
+  company: string;
+  companyId: number;
+  logo: string | null;
+  role: string;
+  state: "pending" | "booked" | "done" | "none";
+  told: boolean; // the student said "Ya agendé" (the company sets the time)
+  bookingUrl: string | null; // the company's calendar (Calendly…)
+  when: string | null; // "mié 10 dic · 17:00" once scheduled
+  duration: string | null; // "30 min"
+  platform: string | null; // "Videollamada"
+  callUrl: string | null; // the video call link
+  message: string | null; // what the company wrote to the student
+  tips: string[]; // how to prepare, one per line (from the company)
+};
+export type LiveOffer = {
+  pid: number;
+  company: string;
+  companyId: number;
+  logo: string | null;
+  role: string;
+  state: OfertaApi["estado"];
+  pay: number;
+  payNote: string;
+  start: string;
+  duration: string;
+  hours: string;
+  modality: string;
+  daysLeft: number;
+  deadline: string;
+  message: string;
+};
+
+const FORMATO: Record<string, string> = { videollamada: "Videollamada", presencial: "Presencial", telefono: "Llamada" };
+const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+/** "2026-12-10T23:00:00Z" → "mié 10 dic · 17:00" (hora de la Ciudad de México) */
+export function whenLabel(iso: string): string {
+  const mx = enCdmx(new Date(iso));
+  return `${DIAS[mx.dow]} ${mx.d} ${MESES[mx.m].toLowerCase()} · ${String(mx.h).padStart(2, "0")}:${String(mx.min).padStart(2, "0")}`;
+}
+
+async function fetchApplication(pid: number) {
+  return api<PostulacionDetalle>(`/estudiante/postulaciones/${pid}`);
+}
+
+/** The interview of an application: the latest one that isn't cancelled */
+export async function fetchInterview(pid: number): Promise<LiveInterview> {
+  const p = await fetchApplication(pid);
+  const e = [...p.entrevistas].reverse().find((x) => x.estado !== "cancelada");
+  return {
+    pid,
+    company: p.vacante.empresa.nombre,
+    companyId: p.vacante.empresa.id,
+    logo: p.vacante.empresa.logo_url,
+    role: p.vacante.titulo,
+    state: !e ? "none" : e.estado === "agendada" ? "booked" : e.estado === "realizada" ? "done" : "pending",
+    told: !!e?.estudiante_agendo_en,
+    bookingUrl: e?.enlace_agenda ?? null,
+    when: e?.inicia_en ? whenLabel(e.inicia_en) : null,
+    duration: e?.duracion_min ? `${e.duracion_min} min` : null,
+    platform: e?.modalidad ? FORMATO[e.modalidad] : null,
+    callUrl: e?.enlace ?? null,
+    message: e?.mensaje?.trim() || null,
+    tips: (e?.preparacion ?? "").split("\n").map((x) => x.replace(/^[-•*]\s*/, "").trim()).filter(Boolean),
+  };
+}
+
+/** "Ya agendé": tells the company the student booked in its calendar (the company sees the time there and sets it) */
+export function bookInterview(pid: number) {
+  return api(`/estudiante/postulaciones/${pid}/entrevista/agendar`, { method: "POST", body: {} });
+}
+
+export async function fetchOffer(pid: number): Promise<LiveOffer | null> {
+  const p = await fetchApplication(pid);
+  const o = p.oferta;
+  if (!o) return null;
+  const hoy = enCdmx(new Date());
+  const [y, m, d] = o.responder_antes_de.split("-").map(Number);
+  const daysLeft = Math.max(0, Math.round((Date.UTC(y, m - 1, d) - Date.UTC(hoy.y, hoy.m, hoy.d)) / 864e5));
+  const [sy, sm, sd] = o.fecha_inicio.split("-").map(Number);
+  return {
+    pid,
+    company: p.vacante.empresa.nombre,
+    companyId: p.vacante.empresa.id,
+    logo: p.vacante.empresa.logo_url,
+    role: p.vacante.titulo,
+    state: o.estado,
+    pay: Math.round(Number(o.sueldo_mensual)),
+    payNote: `MXN · pago ${o.frecuencia_pago}`,
+    start: `${sd} ${MESES[sm - 1].toLowerCase()} ${sy}`,
+    duration: `${o.duracion_meses} ${o.duracion_meses === 1 ? "mes" : "meses"}`,
+    hours: o.horas_por_semana ? `${o.horas_por_semana} h/semana` : "Por definir",
+    modality: o.modalidad ? (MODE[o.modalidad] ?? o.modalidad) : "La de la vacante",
+    daysLeft,
+    deadline: longDate(o.responder_antes_de),
+    message: o.mensaje ?? `${p.vacante.empresa.nombre} quiere que te unas al equipo.`,
+  };
+}
+
+export const answerOffer = (pid: number, respuesta: "aceptar" | "rechazar") => api(`/estudiante/postulaciones/${pid}/oferta/${respuesta}`, { method: "POST" });

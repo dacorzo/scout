@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 import type { InterviewStatus } from "@/lib/interviews";
 import type { Job } from "@/lib/jobs";
-import { live, type Activity } from "@/lib/live";
+import { declineInvite, live, markNotificationsRead, type Activity, type Invite } from "@/lib/live";
+import type { Notif } from "@/lib/notifications";
 import type { OfferResponse } from "@/lib/offers";
 import { DEMO_PROFILE, EMPTY_PROFILE, type Profile } from "@/lib/profile-data";
 
@@ -23,6 +24,11 @@ type State = {
   saved: Record<string, { priority: boolean; at: number }>;
   apps: Record<string, Application>; // postulaciones; stage 1 = "Te interesa"
   declined: string[]; // invitations rejected
+  discarded: string[]; // X on Descubrir (Descubrir › Descartadas), newest first
+  invites: Record<string, Invite>; // live: invitations waiting for an answer, by vacancy id
+  pids: Record<string, number>; // live: vacancy id → postulación id
+  views: number[] | null; // live: profile views of the last 7 days, oldest → today
+  notifs: Notif[]; // live: notifications from the backend (the demo uses DEMO_NOTIFS)
   closed: string[]; // applications the company closed (rechazado)
   drafts: Record<string, Draft>; // unsent "¿Por qué te interesa?" text, kept 30 min
   superLikes: { week: number; used: number };
@@ -60,6 +66,11 @@ const demoState = (): State => {
     // v4 (Raíz Energía · Sostenibilidad) is the interview from Inicio and Notificaciones
     apps: { v3: app(4, true, 1), v8: app(2, false, 4), v9: app(3, false, 5), v4: app(3, false, 6) },
     declined: [],
+    discarded: [],
+    invites: {},
+    pids: {},
+    views: null,
+    notifs: [],
     closed: ["v5"], // Colibrí Studio said no (Inicio → Postulaciones → Cerrada)
     drafts: {},
     superLikes: { week: week(), used: 1 },
@@ -76,18 +87,23 @@ const demoState = (): State => {
 };
 
 /** A brand-new account: only the profile from registration */
-const newState = (profile: Profile = EMPTY_PROFILE, photo: string | null = null, account: Account = "new"): State => ({
+const newState = (profile: Profile = EMPTY_PROFILE, photo: string | null = null, account: Account = "new", cover: string | null = null): State => ({
   account,
   saved: {},
   apps: {},
   declined: [],
+  discarded: [],
+  invites: {},
+  pids: {},
+  views: null,
+  notifs: [],
   closed: [],
   drafts: {},
   superLikes: { week: week(), used: 0 },
   readNotifs: [],
   profile,
   photo,
-  cover: null,
+  cover,
   completionCardClosed: false,
   interviews: {},
   offers: {},
@@ -126,16 +142,22 @@ export const savedIds = (s: State) =>
     .sort((a, b) => (s.saved[b]?.at ?? s.apps[b].at) - (s.saved[a]?.at ?? s.apps[a].at));
 
 export const store = {
+  /** The current state, outside React */
+  get: () => state,
   /** "Iniciar sesión": the demo account, fresh */
   startDemo: () => set(() => demoState()),
   /** End of registration: a new, empty account with the student's profile */
   startNew: (profile: Profile, photo: string | null) => set(() => newState(profile, photo)),
   /** Signed in with Supabase: the profile comes from the backend */
-  startLive: (profile: Profile, photo: string | null) => set(() => newState(profile, photo, "live")),
+  startLive: (profile: Profile, photo: string | null, cover: string | null) => set(() => newState(profile, photo, "live", cover)),
   /** Saved vacancies and applications from the backend (live accounts, on sign in) */
   setActivity: (a: Activity) =>
     set((s) => ({
       ...s,
+      discarded: a.discarded,
+      declined: a.declined,
+      invites: a.invites,
+      pids: a.pids,
       saved: a.saved,
       apps: a.apps,
       closed: a.closed,
@@ -152,8 +174,14 @@ export const store = {
     set((s) => ({ ...s, saved: { ...s.saved, [id]: s.saved[id] ?? { priority: false, at: Date.now() } } }));
   },
   /** X on Descubrir (and its "Deshacer") */
-  discard: (id: string) => state.account === "live" && live.discard(id),
-  undoDiscard: (id: string) => state.account === "live" && live.undoDiscard(id),
+  discard: (id: string) => {
+    if (state.account === "live") live.discard(id);
+    set((s) => ({ ...s, discarded: [id, ...s.discarded.filter((x) => x !== id)] }));
+  },
+  undoDiscard: (id: string) => {
+    if (state.account === "live") live.undoDiscard(id);
+    set((s) => ({ ...s, discarded: s.discarded.filter((x) => x !== id) }));
+  },
   /** Opened a vacancy's detail (counts as a view for the company) */
   viewed: (id: string) => state.account === "live" && live.view(id),
   remove: (id: string) =>
@@ -192,9 +220,9 @@ export const store = {
     }
     return superLikesLeft();
   },
-  /** Invited student completed the company's form → "Postulada" (stage 2) */
+  /** Invited student completed the company's form → "Aplicaste" (stage 2) */
   submitApplication: (id: string, answers: Record<string, string>) =>
-    set((s) => ({ ...s, apps: { ...s.apps, [id]: { stage: 2, priority: s.apps[id]?.priority ?? false, text: Object.values(answers).join("\n\n"), at: Date.now() } } })),
+    set((s) => ({ ...s, invites: Object.fromEntries(Object.entries(s.invites).filter(([k]) => k !== id)), apps: { ...s.apps, [id]: { stage: 2, priority: s.apps[id]?.priority ?? false, text: Object.values(answers).join("\n\n"), at: Date.now() } } })),
   setProfile: (v: { profile?: Profile; photo?: string | null; cover?: string | null }) => set((s) => ({ ...s, ...v })),
   /** null = take the answer back (Deshacer) */
   respondOffer: (jobId: string, response: OfferResponse | null) =>
@@ -206,8 +234,27 @@ export const store = {
     }),
   setInterview: (jobId: string, status: InterviewStatus) => set((s) => ({ ...s, interviews: { ...s.interviews, [jobId]: status } })),
   closeCompletionCard: () => set((s) => ({ ...s, completionCardClosed: true })),
-  markRead: (...ids: string[]) => set((s) => ({ ...s, readNotifs: [...new Set([...s.readNotifs, ...ids])] })),
-  decline: (id: string) => set((s) => ({ ...s, declined: [...s.declined, id] })),
+  markRead: (...ids: string[]) => {
+    const fresh = ids.filter((i) => !state.readNotifs.includes(i));
+    if (state.account === "live" && fresh.length) void markNotificationsRead(fresh);
+    set((s) => ({ ...s, readNotifs: [...new Set([...s.readNotifs, ...ids])] }));
+  },
+  /** Live: the backend's notifications and which ones are already read */
+  setViews: (views: number[]) => set((s) => ({ ...s, views })),
+  setNotifs: (notifs: Notif[], read: string[]) => set((s) => ({ ...s, notifs, readNotifs: [...new Set([...s.readNotifs, ...read])] })),
+  /** Rejected an invitation (live: the backend declines it; if it can't, it comes back) */
+  decline: (id: string) => {
+    const invite = state.invites[id];
+    set((s) => {
+      const invites = { ...s.invites };
+      delete invites[id];
+      return { ...s, invites, declined: [...s.declined, id] };
+    });
+    if (state.account === "live" && invite)
+      declineInvite(invite.pid).catch((e: Error) =>
+        set((s) => ({ ...s, invites: { ...s.invites, [id]: invite }, declined: s.declined.filter((x) => x !== id), error: e.message || "No pudimos rechazar la invitación." })),
+      );
+  },
 
   setDraft: (id: string, draft: Draft | null) =>
     set((s) => {

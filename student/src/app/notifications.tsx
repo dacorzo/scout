@@ -1,12 +1,14 @@
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ChevronLeft } from "@/components/icons";
+import { RefreshScroll } from "@/components/RefreshScroll";
 import { StudentJobSheet } from "@/components/StudentJobSheet";
 import { colors, fonts } from "@/constants/theme";
+import { refreshAll } from "@/lib/auth";
 import { findJob } from "@/lib/jobs";
 import { rise } from "@/lib/motion";
 import { DEMO_NOTIFS, PERIODS, unreadCount, type Notif } from "@/lib/notifications";
@@ -23,8 +25,8 @@ const BLUE = "#a9c7ff"; // offer accent (artboard)
 export default function Notifications() {
   const insets = useSafeAreaInsets();
   const student = useStudent();
-  // Example notifications belong to the demo account; a new account starts with none
-  const notifs: Notif[] = student.account === "demo" ? DEMO_NOTIFS : [];
+  // Example notifications belong to the demo account; real accounts get theirs from the backend
+  const notifs: Notif[] = student.account === "demo" ? DEMO_NOTIFS : student.notifs;
   const [tab, setTab] = useState<Tab>("Todas");
   const [jobId, setJobId] = useState<string | null>(null);
 
@@ -38,7 +40,7 @@ export default function Notifications() {
     store.markRead(n.id);
     if (n.type === "entrevista") router.push({ pathname: "/interview", params: { id: n.jobId } });
     else if (n.type === "oferta") router.push({ pathname: "/offer", params: { id: n.jobId } });
-    else if ("jobId" in n && findJob(n.jobId)) setJobId(n.jobId);
+    else if ("jobId" in n && n.jobId && findJob(n.jobId)) setJobId(n.jobId);
     else if (n.type === "views") router.navigate("/profile");
     else if (n.type === "para-ti") router.navigate({ pathname: "/discover", params: { career: n.careers.join(",") } });
     else router.navigate("/discover");
@@ -81,7 +83,7 @@ export default function Notifications() {
         })}
       </View>
 
-      <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 40 + insets.bottom }} showsVerticalScrollIndicator={false}>
+      <RefreshScroll key={tab} onRefresh={() => refreshAll({ feed: false })} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 40 + insets.bottom }} showsVerticalScrollIndicator={false}>
         {filtered.length === 0 ? (
           <Animated.View entering={rise(0, 350)} style={styles.empty}>
             <View style={styles.emptyArt} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Text style={{ fontSize: 32 }}>🔔</Text></View>
@@ -104,7 +106,7 @@ export default function Notifications() {
             );
           })
         )}
-      </ScrollView>
+      </RefreshScroll>
 
       <StudentJobSheet jobId={jobId} onClose={() => setJobId(null)} onOpenJob={setJobId} />
     </View>
@@ -130,10 +132,10 @@ function NotifCard({ n, unread, onPress }: { n: Notif; unread: boolean; onPress:
                 <Text style={[styles.kicker, { color: colors.ink }]}>Entrevista</Text>
                 {unread && <View style={[styles.dot, { backgroundColor: colors.ink, position: "relative", top: 0, right: 0 }]} />}
               </View>
-              <Text style={styles.interviewTitle}>{n.company} quiere conocerte</Text>
+              <Text style={styles.interviewTitle}>{n.title ?? `${n.company} quiere conocerte`}</Text>
               <Text style={styles.interviewMeta}>{n.role} · {n.format}</Text>
               <Text style={styles.interviewCta}>
-                {student.interviews[n.jobId] === "booked" ? "Entrevista agendada · revisa tu correo" : `Elige tu horario · antes del ${n.deadline}`}
+                {n.title || student.interviews[n.jobId] === "booked" ? "Entrevista agendada · ver detalles" : n.deadline ? `Elige tu horario · antes del ${n.deadline}` : "Elige tu horario"}
               </Text>
             </View>
           </View>
@@ -169,7 +171,9 @@ function NotifCard({ n, unread, onPress }: { n: Notif; unread: boolean; onPress:
                   ? `${n.role} · aceptaste la oferta`
                   : student.offers[n.jobId] === "declined"
                     ? `${n.role} · rechazaste la oferta`
-                    : `${n.role} · responde antes del ${n.respDeadline}`}
+                    : n.respDeadline
+                      ? `${n.role} · responde antes del ${n.respDeadline}`
+                      : `${n.role} · revisa los detalles`}
               </Text>
             </View>
           </View>
@@ -191,6 +195,20 @@ function NotifCard({ n, unread, onPress }: { n: Notif; unread: boolean; onPress:
                     ? `Ya enviaste tu postulación · ${n.ago}`
                     : `Tienes hasta el ${n.dueDate} · ${n.ago}`}
               </Text>
+            </View>
+          </View>
+        </Card>
+      );
+
+    case "aviso":
+      // Same look as the invitation card in the original design
+      return (
+        <Card bg={colors.card} pressedBg={colors.cardPressed} onPress={onPress} label={`${n.title}. ${n.body}`} unread={unread} dot padding={{ paddingVertical: 16, paddingHorizontal: 20 }}>
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.lime, marginTop: 8 }} />
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.inviteText}>{n.title}</Text>
+              <Text style={styles.inviteSub}>{[n.body, n.ago].filter(Boolean).join(" · ")}</Text>
             </View>
           </View>
         </Card>

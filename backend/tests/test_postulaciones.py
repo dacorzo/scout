@@ -524,7 +524,15 @@ def test_sugeridos_buscar_perfil_cv_y_guardados(cliente, conexion, ids, esc):
     assert cliente.get(f"{R}/candidatos/{oculto}", headers=con_sesion(ADMIN_A)).status_code == 404
     assert cliente.get(f"{R}/candidatos/{esc.est}", params={"vacante_id": ids["vacante_b"]},
                        headers=con_sesion(ADMIN_A)).status_code == 404
-    # CV predeterminado (perfil visible)
+    # Antes de aplicar (sólo mostró interés): vista previa del perfil y sin CV
+    assert r.json()["perfil_completo_visible"] is False
+    assert r.json()["proyectos"] == [] and r.json()["idiomas"] == [] and r.json()["linkedin_url"] is None
+    assert "experiencias" in r.json() and "habilidades" in r.json()
+    r = cliente.get(f"{R}/candidatos/{esc.est}/cv", headers=con_sesion(ADMIN_A))
+    assert r.status_code == 403 and r.json()["error"]["tipo"] == "sin_aplicar"
+    conexion.execute(text("UPDATE postulacion SET aplico_en = now() WHERE id = :p"), {"p": esc.pid})
+    assert cliente.get(f"{R}/candidatos/{esc.est}", headers=con_sesion(ADMIN_A)).json()["perfil_completo_visible"] is True
+    # CV predeterminado (ya aplicó y tiene el perfil visible)
     r = cliente.get(f"{R}/candidatos/{esc.est}/cv", headers=con_sesion(ADMIN_A))
     assert r.status_code == 200 and r.json()["liga"]["url"].startswith("https://falso/documentos/estudiantes/")
     conexion.execute(text("UPDATE estudiante SET perfil_visible = false WHERE usuario_id = :e"), {"e": esc.est})

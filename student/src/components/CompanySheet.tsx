@@ -1,5 +1,6 @@
-import { useEffect } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Image } from "expo-image";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -7,8 +8,10 @@ import { scheduleOnRN } from "react-native-worklets";
 
 import { ChevronLeft } from "@/components/icons";
 import { colors, fonts } from "@/constants/theme";
+import { errorMessage } from "@/lib/api";
 import { getCompany } from "@/lib/companies";
-import type { Job } from "@/lib/jobs";
+import { findJob, type Job } from "@/lib/jobs";
+import { fetchCompany, type LiveCompany } from "@/lib/live";
 import { rise } from "@/lib/motion";
 
 const COVER_H = 320;
@@ -22,10 +25,96 @@ const matchColor = (m: number) => (m >= 85 ? colors.lime : m >= 70 ? colors.ambe
  * Perfil de empresa. Rendered inside the vacancy detail card, so it has the same rounded top;
  * slides in from the right over it (navigating deeper, not a new modal) and back out on "‹ Vacante".
  */
-export function CompanySheet({ company, onClose, onJobSelect }: { company: string; onClose: () => void; onJobSelect?: (job: Job) => void }) {
+/** What the page shows, from the backend (real vacancies) or from the example data */
+type View_ = {
+  name: string;
+  initials: string;
+  logo: string | null;
+  cover: string | null;
+  avatar: { bg: string; color: string };
+  meta: string;
+  verified: boolean;
+  response: string;
+  responseTime: string;
+  hired?: string;
+  about: string;
+  values: string[];
+  careers: string[];
+  benefits: string[];
+  website?: string;
+  jobs: { id: string; title: string; meta: string; match: number }[];
+};
+
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+const placeOf = (j: { mode: string; city: string }) => [j.mode, j.mode !== "Remoto" ? (j.city === "Ciudad de México" ? "CDMX" : j.city) : null].filter(Boolean).join(" · ");
+
+function fromLive(c: LiveCompany, avatar?: { bg: string; color: string }): View_ {
+  return {
+    name: c.name,
+    initials: initialsOf(c.name),
+    logo: c.logo,
+    cover: c.cover,
+    avatar: avatar ?? { bg: "#2c5e31", color: "#abeb68" },
+    meta: [c.industry, c.size, c.hq].filter(Boolean).join(" · "),
+    verified: true, // students only see verified companies
+    response: c.responseRate === null ? "—" : `${c.responseRate}%`,
+    responseTime: c.responseDays === null ? "—" : c.responseDays <= 1 ? "1 día" : `${c.responseDays} días`,
+    about: c.about || "Esta empresa aún no cuenta cómo es trabajar ahí.",
+    values: c.values,
+    careers: c.careers,
+    benefits: c.benefits,
+    website: c.website,
+    jobs: c.jobs.map((j) => ({ id: j.id, title: j.title, meta: placeOf(j), match: j.match })),
+  };
+}
+
+function fromExample(name: string): View_ {
+  const c = getCompany(name);
+  return {
+    name: c.name,
+    initials: c.initials,
+    logo: null,
+    cover: null,
+    avatar: c.avatar,
+    meta: [c.industry, c.size, c.hq].filter(Boolean).join(" · "),
+    verified: c.verified,
+    response: `${c.responseRate}%`,
+    responseTime: c.responseTime,
+    hired: c.hired,
+    about: c.about,
+    values: c.values,
+    careers: c.careers,
+    benefits: [],
+    website: c.website,
+    jobs: c.jobs.map((j) => ({ id: j.id, title: j.title, meta: placeOf(j), match: j.match })),
+  };
+}
+
+/** `standalone`: opened over a full screen (Entrevista, Oferta), so the back button clears the status bar */
+export function CompanySheet({ company, companyId, avatar, onClose, onJobSelect, standalone }: { company: string; companyId?: number; avatar?: { bg: string; color: string }; onClose: () => void; onJobSelect?: (job: Job) => void; standalone?: boolean }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const c = getCompany(company);
+  // Real vacancies carry their company's id: its profile comes from the backend
+  const [live, setLive] = useState<View_ | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [firstAvatar] = useState(avatar);
+  useEffect(() => {
+    if (!companyId) return;
+    let on = true;
+    fetchCompany(companyId)
+      .then((c) => on && setLive(fromLive(c, firstAvatar)))
+      .catch((e) => on && setError(errorMessage(e)));
+    return () => {
+      on = false;
+    };
+  }, [companyId, firstAvatar]);
+  const c = companyId ? live : fromExample(company);
 
   const x = useSharedValue(width);
   useEffect(() => {
@@ -43,22 +132,47 @@ export function CompanySheet({ company, onClose, onJobSelect }: { company: strin
   let i = 0; // entrance stagger
   const enter = () => rise(120 + i++ * 40, 350);
 
-  const meta = [c.industry, c.size, c.hq].filter(Boolean).join(" · ");
+  const meta = c?.meta ?? "";
+
+  if (!c)
+    return (
+      <Animated.View style={[StyleSheet.absoluteFill, styles.page, slide]} accessibilityViewIsModal accessibilityLabel={`Perfil de ${company}`}>
+        <View style={{ paddingTop: standalone ? Math.max(20, insets.top + 8) : 20, paddingHorizontal: 16, flexDirection: "row" }}>
+          <Pressable onPress={() => close()} accessibilityRole="button" accessibilityLabel="Regresar a la vacante" style={({ pressed }) => [styles.back, pressed && { backgroundColor: "rgba(13,13,13,0.75)" }]}>
+            <ChevronLeft size={16} color={colors.offWhite} strokeWidth={2.6} />
+            <Text style={styles.backText}>Vacante</Text>
+          </Pressable>
+        </View>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 12 }}>
+          {error ? (
+            <>
+              <Text style={styles.name}>{company}</Text>
+              <Text style={[styles.none, { paddingVertical: 0 }]}>{error}</Text>
+            </>
+          ) : (
+            <ActivityIndicator color={colors.lime} accessibilityLabel="Cargando el perfil de la empresa" />
+          )}
+        </View>
+      </Animated.View>
+    );
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, styles.page, slide]} accessibilityViewIsModal role="article" accessibilityLabel={`Perfil de ${c.name}`}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 32 + insets.bottom }} showsVerticalScrollIndicator={false}>
+        {/* The company's cover, fading into the page (like the student's Perfil) */}
+        {c.cover && <Image source={{ uri: c.cover }} contentFit="cover" style={[StyleSheet.absoluteFill, { height: COVER_H }]} accessibilityIgnoresInvertColors />}
         <Svg width="100%" height={COVER_H} style={StyleSheet.absoluteFill} pointerEvents="none">
           <Defs>
             <LinearGradient id="co" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor="#2c5e31" stopOpacity={0.6} />
+              <Stop offset="0" stopColor={c.cover ? colors.forest : "#2c5e31"} stopOpacity={c.cover ? 0 : 0.6} />
+              <Stop offset="0.55" stopColor={colors.forest} stopOpacity={c.cover ? 0.35 : 0.8} />
               <Stop offset="1" stopColor={colors.forest} stopOpacity={1} />
             </LinearGradient>
           </Defs>
           <Rect width="100%" height={COVER_H} fill="url(#co)" />
         </Svg>
 
-        <View style={{ paddingTop: 20, paddingHorizontal: 16, flexDirection: "row" }}>
+        <View style={{ paddingTop: standalone ? Math.max(20, insets.top + 8) : 20, paddingHorizontal: 16, flexDirection: "row" }}>
           <Pressable onPress={() => close()} accessibilityRole="button" accessibilityLabel="Regresar a la vacante" style={({ pressed }) => [styles.back, pressed && { backgroundColor: "rgba(13,13,13,0.75)" }]}>
             <ChevronLeft size={16} color={colors.offWhite} strokeWidth={2.6} />
             <Text style={styles.backText}>Vacante</Text>
@@ -68,7 +182,7 @@ export function CompanySheet({ company, onClose, onJobSelect }: { company: strin
         {/* ── Identity ── */}
         <Animated.View entering={enter()} style={styles.identity}>
           <View style={[styles.logo, { backgroundColor: c.avatar.bg }]}>
-            <Text style={[styles.logoText, { color: c.avatar.color }]}>{c.initials}</Text>
+            {c.logo ? <Image source={{ uri: c.logo }} contentFit="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors /> : <Text style={[styles.logoText, { color: c.avatar.color }]}>{c.initials}</Text>}
           </View>
           <Text style={styles.name} accessibilityRole="header">{c.name}</Text>
           {meta ? <Text style={styles.meta}>{meta}</Text> : null}
@@ -77,7 +191,7 @@ export function CompanySheet({ company, onClose, onJobSelect }: { company: strin
 
         {/* ── Numbers ── */}
         <Animated.View entering={enter()} style={styles.grid}>
-          <Tile value={`${c.responseRate}%`} label="tasa de respuesta" lime />
+          <Tile value={c.response} label="tasa de respuesta" lime />
           <Tile value={c.responseTime} label="tiempo típico de respuesta" />
           <Tile value={String(c.jobs.length)} label={c.jobs.length === 1 ? "vacante abierta" : "vacantes abiertas"} />
           {c.hired ? <Tile value={c.hired} label="estudiantes contratados" /> : <View style={{ width: "47%", flexGrow: 1 }} />}
@@ -89,6 +203,13 @@ export function CompanySheet({ company, onClose, onJobSelect }: { company: strin
           <Text style={styles.body}>{c.about}</Text>
           {c.values.length > 0 && <Text style={styles.values}>{c.values.join(" · ")}</Text>}
         </Animated.View>
+
+        {c.benefits.length > 0 && (
+          <Animated.View entering={enter()} style={styles.section}>
+            <Text style={styles.label} accessibilityRole="header">Beneficios</Text>
+            <Text style={styles.careers}>{c.benefits.join(" · ")}</Text>
+          </Animated.View>
+        )}
 
         {c.careers.length > 0 && (
           <Animated.View entering={enter()} style={styles.section}>
@@ -107,14 +228,17 @@ export function CompanySheet({ company, onClose, onJobSelect }: { company: strin
               {c.jobs.map((j) => (
                 <Pressable
                   key={j.id}
-                  onPress={() => (onJobSelect ? close(() => onJobSelect(j)) : undefined)}
+                  onPress={() => {
+                    const job = findJob(j.id);
+                    if (onJobSelect && job) close(() => onJobSelect(job));
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={`${j.title}, ${j.match}% de match`}
                   style={({ pressed }) => [styles.job, pressed && { backgroundColor: colors.cardPressed }]}
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.jobTitle} numberOfLines={2}>{j.title}</Text>
-                    <Text style={styles.jobMeta}>{[j.mode, j.mode !== "Remoto" ? (j.city === "Ciudad de México" ? "CDMX" : j.city) : null].filter(Boolean).join(" · ")}</Text>
+                    <Text style={styles.jobMeta}>{j.meta}</Text>
                   </View>
                   <Text style={[styles.jobMatch, { color: matchColor(j.match) }]}>{j.match}%</Text>
                 </Pressable>
@@ -147,9 +271,9 @@ const styles = StyleSheet.create({
   back: { height: 36, paddingLeft: 10, paddingRight: 14, borderRadius: 18, backgroundColor: "rgba(13,13,13,0.55)", flexDirection: "row", alignItems: "center", gap: 6 },
   backText: { fontFamily: fonts.bold, fontSize: 14, color: colors.offWhite },
 
-  identity: { marginTop: 110, alignItems: "center", paddingHorizontal: 24 },
-  logo: { width: 62, height: 62, borderRadius: 10, borderWidth: 2, borderColor: colors.lime, alignItems: "center", justifyContent: "center" },
-  logoText: { fontFamily: fonts.black, fontSize: 20, letterSpacing: -0.4 },
+  identity: { marginTop: 96, alignItems: "center", paddingHorizontal: 24 },
+  logo: { width: 92, height: 92, borderRadius: 16, overflow: "hidden", borderWidth: 2.5, borderColor: colors.lime, alignItems: "center", justifyContent: "center" },
+  logoText: { fontFamily: fonts.black, fontSize: 30, letterSpacing: -0.6 },
   name: { marginTop: 14, fontFamily: fonts.black, fontSize: 22, letterSpacing: -0.66, color: colors.offWhite, textAlign: "center" },
   meta: { marginTop: 6, fontFamily: fonts.regular, fontSize: 13, color: colors.textMuted, textAlign: "center" },
   verified: { marginTop: 8, fontFamily: fonts.regular, fontSize: 11, letterSpacing: 1.4, textTransform: "uppercase", color: colors.lime },

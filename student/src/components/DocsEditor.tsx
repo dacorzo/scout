@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useDocumentPreview } from "@/components/DocumentPreview";
 import { Field } from "@/components/ui";
 import { colors, fonts } from "@/constants/theme";
-import type { ProfileDoc } from "@/lib/profile-data";
+import { LINK_TAGS, linkKind, type ProfileDoc } from "@/lib/profile-data";
 
 /** The first CV is the default one; tags follow from type and order */
 export const retag = (docs: ProfileDoc[]) => {
@@ -37,7 +37,10 @@ export function DocsEditor({ docs, onChange }: { docs: ProfileDoc[]; onChange: (
     const url = link.trim();
     if (!url) return;
     const full = /^https?:\/\//.test(url) ? url : `https://${url}`;
-    onChange([...docs, { id: `d${Date.now()}`, name: url.replace(/^https?:\/\//, ""), tag: "Portafolio", type: "link", url: full }]);
+    // LinkedIn, GitHub or portafolio, from the address. One of each: a new one replaces the old.
+    const kind = linkKind(full);
+    const others = docs.filter((d) => !(d.type === "link" && (d.link ?? linkKind(d.url ?? "")) === kind));
+    onChange([...others, { id: `link-${kind}-${Date.now()}`, name: url.replace(/^https?:\/\/(www\.)?/, ""), tag: LINK_TAGS[kind], type: "link", link: kind, url: full }]);
     setLink("");
   };
   const makeDefault = (d: ProfileDoc) => onChange(retag([d, ...docs.filter((x) => x.id !== d.id)]));
@@ -75,14 +78,14 @@ export function DocsEditor({ docs, onChange }: { docs: ProfileDoc[]; onChange: (
           <Field
             value={link}
             onChangeText={setLink}
-            placeholder="Enlace a portafolio o LinkedIn"
+            placeholder="Enlace a LinkedIn, GitHub o portafolio"
             height={40}
             autoCapitalize="none"
             keyboardType="url"
             returnKeyType="done"
             submitBehavior="submit"
             onSubmitEditing={addLink}
-            accessibilityLabel="Enlace a portafolio"
+            accessibilityLabel="Enlace a LinkedIn, GitHub o portafolio"
             style={{ borderRadius: 10, fontSize: 15, paddingHorizontal: 14 }}
           />
         </View>

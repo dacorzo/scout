@@ -47,7 +47,7 @@ EJEMPLO_YO = {
                                       "anio": 2026, "descripcion": None, "herramientas": "Python · XGBoost",
                                       "enlace": None, "imagen_url": None}],
     "perfil_completo": 70,
-    "resumen": {"vistas_semana": 12, "empresas_semana": 4, "postulaciones_activas": 3, "entrevistas": 1,
+    "resumen": {"vistas_semana": 12, "vistas_por_dia": [1, 0, 3, 2, 0, 4, 2], "empresas_semana": 4, "postulaciones_activas": 3, "entrevistas": 1,
                 "vacantes_guardadas": 5, "prioridades_disponibles": 4, "horas_tipicas_respuesta": 20},
 }
 
@@ -195,8 +195,8 @@ _LISTAS = {
     "modalidades": (Modalidades, "Modalidades que acepta", "`{\"modalidades\": [\"hibrido\", \"remoto\"]}`."),
     "ciudades-deseadas": (Ids, "Ciudades donde le gustaría trabajar", "`{\"ids\": [7, 15]}`."),
     "habilidades": (HabilidadesDelEstudiante, "Mis habilidades",
-                    "`{\"habilidades\": [{\"habilidad_id\": 1, \"nivel\": \"domina\"}]}`. `nivel`: `domina` o "
-                    "`conoce`. Sólo habilidades aprobadas o propuestas por el mismo estudiante."),
+                    "`{\"habilidades\": [{\"habilidad_id\": 1, \"nivel\": \"domina\"}]}`. `nivel`: `domina` (avanzado), `conoce` (intermedio) o `basico` (básico). "
+                    "Sólo habilidades aprobadas o propuestas por el mismo estudiante."),
     "idiomas": (IdiomasDelEstudiante, "Mis idiomas",
                 "`{\"idiomas\": [{\"idioma_id\": 5, \"nivel\": \"C1\", \"certificacion\": \"TOEFL 108\"}]}`."),
 }

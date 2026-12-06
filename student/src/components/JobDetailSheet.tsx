@@ -1,7 +1,8 @@
+import { Image } from "expo-image";
 import { useEffect, useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { GestureDetector, GestureHandlerRootView, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { GestureDetector, GestureHandlerRootView, useCompetingGestures, useNativeGesture, usePanGesture, useTapGesture } from "react-native-gesture-handler";
+import Animated, { Easing, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
@@ -9,7 +10,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { CompanySheet } from "@/components/CompanySheet";
 import { InterestModal } from "@/components/InterestModal";
 import { colors, fonts } from "@/constants/theme";
-import { jobMeta, type Job, type Skill } from "@/lib/jobs";
+import { jobMeta, type Job } from "@/lib/jobs";
 import { EASE_OUT, pop } from "@/lib/motion";
 
 const CLOSE_EASE = Easing.bezier(0.5, 0, 0.75, 0.3);
@@ -20,7 +21,7 @@ export type JobDetailProps = {
   job: Job | null; // null = closed (the last job stays on screen while it slides away)
   saved?: boolean;
   priority?: boolean;
-  stage?: number; // 0 = not applied; 1–4 = Te interesa / Postulada / Entrevista / Oferta
+  stage?: number; // 0 = not applied; 1–4 = Te interesa / Aplicaste / Entrevista / Oferta
   autoInterest?: boolean; // open "Me interesa" 650ms after opening
   superLike?: boolean; // …with Super like pre-checked
   onClose: () => void;
@@ -74,7 +75,8 @@ function Sheet({ job, p, saved = false, priority = false, stage = 0, autoInteres
   const [interest, setInterest] = useState(false);
   const [asking, setAsking] = useState(false); // "¿Rechazar la invitación?"
   const [companyOpen, setCompanyOpen] = useState(false);
-  const applied = stage > 0;
+  // Invited: "Te interesa" (stage 1) still has to confirm the application; it counts once sent (stage 2)
+  const applied = job?.invited ? stage >= 2 : stage > 0;
 
   useEffect(() => {
     if (!autoInterest) return;
@@ -99,6 +101,40 @@ function Sheet({ job, p, saved = false, priority = false, stage = 0, autoInteres
   const tap = useTapGesture({ runOnJS: true, onActivate: () => onClose() });
   const handleGesture = useCompetingGestures(pan, tap);
 
+  // Dragging down anywhere on the card closes it too, once the content is scrolled all the way up:
+  // the card's scroll and this drag run together; the drag only moves the card while the scroll is at the top.
+  const scrollY = useSharedValue(0);
+  const base = useSharedValue(-1); // finger travel when the content reached the top (-1 = not at the top yet)
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrollY.set(e.contentOffset.y);
+    },
+  });
+  const scrollGesture = useNativeGesture({});
+  const bodyPan = usePanGesture({
+    simultaneousWith: scrollGesture,
+    activeOffsetY: [-12, 12],
+    onBegin: () => {
+      "worklet";
+      base.set(-1);
+    },
+    onUpdate: (e) => {
+      "worklet";
+      if (scrollY.get() <= 0 && e.translationY > 0) {
+        if (base.get() < 0) base.set(e.translationY);
+        dragY.set(Math.max(0, e.translationY - base.get()));
+      } else if (dragY.get() > 0) {
+        dragY.set(Math.max(0, e.translationY - Math.max(0, base.get())));
+      }
+    },
+    onDeactivate: (e) => {
+      "worklet";
+      if (dragY.get() > DISMISS || (dragY.get() > 40 && e.velocityY > 900)) scheduleOnRN(onClose);
+      else dragY.set(withTiming(0, { duration: 260, easing: SETTLE_EASE }));
+      base.set(-1);
+    },
+  });
+
   const top = Math.max(44, insets.top);
   const backdrop = useAnimatedStyle(() => ({ opacity: p.get() }));
   const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - p.get()) * height + dragY.get() }] }));
@@ -115,7 +151,10 @@ function Sheet({ job, p, saved = false, priority = false, stage = 0, autoInteres
           </View>
         </GestureDetector>
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 8, paddingHorizontal: 20, paddingBottom: scrollPad }} showsVerticalScrollIndicator={false}>
+        <GestureDetector gesture={bodyPan}>
+        <View style={{ flex: 1 }}>
+        <GestureDetector gesture={scrollGesture}>
+        <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never" style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 8, paddingHorizontal: 20, paddingBottom: scrollPad }} showsVerticalScrollIndicator={false}>
           <Header job={job} saved={saved} priority={priority} onTogglePriority={onTogglePriority} onOpenCompany={() => setCompanyOpen(true)} />
 
           {job.invited && (
@@ -148,12 +187,6 @@ function Sheet({ job, p, saved = false, priority = false, stage = 0, autoInteres
             <Text style={styles.body}>{[job.desc, job.more].filter(Boolean).join(" ")}</Text>
           </Section>
           <Section title="Responsabilidades"><Numbered items={job.resp} /></Section>
-          <Section title="Habilidades">
-            <View style={{ flexDirection: "row", gap: 20 }}>
-              <SkillColumn title="Necesitas" skills={job.need} />
-              <SkillColumn title="Suman puntos" skills={job.plus} />
-            </View>
-          </Section>
           <Section title="Buscamos a alguien" accent>
             <Text style={[styles.body, { fontSize: 15, lineHeight: 22 }]}>
               {job.ideal || "Buscamos a alguien con ganas de aprender, organizado y con iniciativa para proponer mejoras."}
@@ -175,7 +208,10 @@ function Sheet({ job, p, saved = false, priority = false, stage = 0, autoInteres
             <Text style={styles.lifeTitle} accessibilityRole="header">Así es la vida aquí</Text>
             <Text style={styles.lifeBody}>{job.life || job.about}</Text>
           </View>
-        </ScrollView>
+        </Animated.ScrollView>
+        </GestureDetector>
+        </View>
+        </GestureDetector>
 
         <View style={[styles.bar, job.invited ? styles.barInvited : null, { paddingBottom: Math.max(job.invited ? 26 : 30, insets.bottom + 8) }]}>
           {job.invited && !applied ? (
@@ -216,6 +252,8 @@ function Sheet({ job, p, saved = false, priority = false, stage = 0, autoInteres
         {companyOpen && (
           <CompanySheet
             company={job.company}
+            companyId={job.companyId}
+            avatar={job.avatar}
             onClose={() => setCompanyOpen(false)}
             onJobSelect={(j) => (j.id === job.id || !onOpenJob ? setCompanyOpen(false) : onOpenJob(j))}
           />
@@ -256,7 +294,7 @@ function Header({ job, saved, priority, onTogglePriority, onOpenCompany }: { job
     <View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Pressable onPress={onOpenCompany} accessibilityElementsHidden importantForAccessibility="no" style={styles.avatar}>
-          <Text style={styles.avatarText}>{job.company[0]}</Text>
+          {job.logo ? <Image source={{ uri: job.logo }} contentFit="cover" style={StyleSheet.absoluteFill} /> : <Text style={styles.avatarText}>{job.company[0]}</Text>}
         </Pressable>
         <Pressable onPress={onOpenCompany} accessibilityRole="link" accessibilityLabel={`Ver perfil de ${job.company}`} style={{ flex: 1 }}>
           <Text style={styles.companyLink} numberOfLines={1}>{job.company}</Text>
@@ -311,7 +349,7 @@ const NOTES = [
 ];
 
 function Stage({ job, stage }: { job: Job; stage: number }) {
-  const labels = [job.invited ? "Te invitaron" : "Te interesa", "Postulada", "Entrevista", "Oferta"];
+  const labels = [job.invited ? "Te invitaron" : "Te interesa", "Aplicaste", "Entrevista", "Oferta"];
   const n = stage;
   return (
     <View style={{ marginTop: 32 }}>
@@ -355,30 +393,6 @@ function Numbered({ items }: { items: string[] }) {
   );
 }
 
-function SkillColumn({ title, skills }: { title: string; skills: Skill[] }) {
-  const has = skills.filter(([, h]) => h).length;
-  return (
-    <View style={{ flex: 1, gap: 12 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
-        <Text style={styles.skillHead}>{title}</Text>
-        <Text style={styles.skillScore}>{has}/{skills.length}</Text>
-      </View>
-      <View style={{ gap: 10 }}>
-        {skills.map(([name, h]) => (
-          <View key={name} style={{ flexDirection: "row", alignItems: "center", gap: 10 }} accessible accessibilityLabel={`${name} (${h ? "la tienes" : "te falta"})`}>
-            <View style={[styles.slot, h ? styles.slotOn : styles.slotOff]}>
-              {h ? (
-                <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={colors.ink} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round"><Path d="M5 12l5 5 9-10" /></Svg>
-              ) : null}
-            </View>
-            <Text style={[styles.skillName, h ? { fontFamily: fonts.semibold, color: colors.offWhite } : { fontFamily: fonts.light, color: colors.placeholder }]}>{name}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
 function PrimaryCta({ label, onPress, flex }: { label: string; onPress: () => void; flex?: boolean }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.primary, flex && { flex: 1 }, { backgroundColor: pressed ? colors.limeHover : colors.lime }]}>
@@ -413,7 +427,7 @@ const styles = StyleSheet.create({
   handle: { height: 28, alignItems: "center", justifyContent: "center" },
   handlePill: { width: 40, height: 5, borderRadius: 3, backgroundColor: "rgba(245,245,240,0.35)" },
 
-  avatar: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.offWhite, alignItems: "center", justifyContent: "center" },
+  avatar: { width: 36, height: 36, borderRadius: 10, overflow: "hidden", backgroundColor: colors.offWhite, alignItems: "center", justifyContent: "center" },
   avatarText: { fontFamily: fonts.black, fontSize: 15, color: colors.forest },
   companyLink: { fontFamily: fonts.light, fontSize: 15, color: colors.bodyOnForest, textDecorationLine: "underline", textDecorationColor: "rgba(212,221,212,0.35)" },
   match: { fontFamily: fonts.black, fontSize: 16, letterSpacing: -0.32, color: colors.offWhite },
@@ -451,12 +465,6 @@ const styles = StyleSheet.create({
 
   body: { fontFamily: fonts.regular, fontSize: 17, lineHeight: 26, color: colors.offWhite },
   num: { width: 36, fontFamily: fonts.black, fontSize: 22, letterSpacing: -0.66, color: colors.lime },
-  skillHead: { fontFamily: fonts.bold, fontSize: 15, color: colors.offWhite },
-  skillScore: { fontFamily: fonts.black, fontSize: 13, color: colors.lime },
-  slot: { width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center" },
-  slotOn: { backgroundColor: colors.lime },
-  slotOff: { backgroundColor: colors.fieldBg, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.fieldBorder },
-  skillName: { flex: 1, fontSize: 15, lineHeight: 19 },
   value: { fontFamily: fonts.black, fontSize: 24, lineHeight: 26, letterSpacing: -0.72, color: colors.offWhite },
   life: { marginTop: 36, padding: 20, borderRadius: 12, backgroundColor: colors.card },
   lifeTitle: { fontFamily: fonts.black, fontSize: 16, letterSpacing: -0.32, color: colors.offWhite },

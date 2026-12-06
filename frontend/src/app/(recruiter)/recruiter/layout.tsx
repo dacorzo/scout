@@ -105,7 +105,7 @@ export default function RecruiterLayout({ children }: { children: React.ReactNod
       <div key={pathname} data-page-root data-enter={enter}>
         {body}
       </div>
-      {ready && <NotifDrawer open={notifOpen} onClose={() => setNotifOpen(false)} onChanged={refreshUnread} />}
+      {ready && <NotifDrawer open={notifOpen} onClose={() => setNotifOpen(false)} onChanged={refreshUnread} unread={unreadCount} />}
     </div>
   );
 }

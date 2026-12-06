@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api, ApiError, errorMessage, fieldErrors } from "@/lib/api";
+import { api, apiAll, ApiError, errorMessage, fieldErrors } from "@/lib/api";
 import { useReady } from "@/lib/session";
-import { CAMPO_VACANTE, DOCUMENTO, fecha, hoyMx, iniciales, lugarYTipo, MODALIDAD, sueldo, TIPO_PUESTO } from "@/lib/format";
+import { CAMPO_VACANTE, DOCUMENTO, fecha, hoyMx, iniciales, MODALIDAD, sueldo, TIPO_PUESTO } from "@/lib/format";
 import type { Modalidad, TipoDocumento, TipoPregunta, TipoPuesto, Vacante } from "@/lib/types";
-import { Btn, C, CatalogPicker, ErrorBox, Field, inputStyle, Loading, Notice, type Opcion } from "@/components/ui";
+import { Btn, C, CatalogPicker, ErrorBox, Loading, Notice, type Opcion } from "@/components/ui";
+import { useSortable } from "@/components/useSortable";
 
 /**
  * Publicar / editar vacante (D9–D13, fallas 3, 16, 22, 26).
@@ -136,7 +138,7 @@ function listas(f: F): Record<string, unknown> {
     preguntas: {
       preguntas: f.preguntas
         .filter((q) => q.texto.trim())
-        .map((q) => ({ texto: q.texto.trim(), tipo: q.tipo, privada: q.privada, obligatoria: q.privada ? false : q.obligatoria, opciones: q.tipo === "opcion_multiple" ? q.opciones.map((o) => o.trim()).filter(Boolean) : [] })),
+        .map((q) => ({ texto: q.texto.trim(), tipo: q.tipo, privada: false, obligatoria: q.obligatoria, opciones: q.tipo === "opcion_multiple" ? q.opciones.map((o) => o.trim()).filter(Boolean) : [] })),
     },
     "documentos-requeridos": { documentos: f.documentos },
   };
@@ -152,18 +154,34 @@ function pasoDe(campo: string): Step {
   return 1;
 }
 
+// Estilos del diseño original del formulario (campos planos, etiquetas pequeñas, teléfono a la derecha)
 const CSS = `
-.vf-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; }
-.vf-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.vf-ta { height: auto !important; padding: 10px 12px !important; line-height: 1.55; resize: vertical; }
-.vf-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-@media (max-width: 1100px) { .vf-grid { grid-template-columns: 1fr; } .vf-preview { display: none !important; } }
+@keyframes fade { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+.fade { animation: fade 0.35s cubic-bezier(.16,1,.3,1) both; }
+.vf-grid { display: grid; grid-template-columns: minmax(0, 1fr) 410px; gap: 56px; align-items: start; }
+.vf-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.vf-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pv-in { width: 100%; box-sizing: border-box; height: 44px; padding: 0 14px; border: 1px solid #e8e8e3; border-radius: 6px; background: #ffffff; font-family: inherit; font-size: 14px; color: #0d0d0d; outline: none; transition: border-color 150ms; }
+.pv-in:focus, .pv-in:focus-within { border-color: #0d0d0d; }
+.pv-in::placeholder { color: #a3a39d; }
+.pv-in:disabled { background: #f0f0eb; color: #6b6b6b; }
+textarea.pv-in { height: auto; padding: 12px 14px; line-height: 1.5; resize: vertical; }
+select.pv-in { appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer; }
+.pv-num { -moz-appearance: textfield; }
+.pv-num::-webkit-outer-spin-button, .pv-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.pv-phone-scroll { scrollbar-width: none; }
+.pv-phone-scroll::-webkit-scrollbar { display: none; }
+.pv-link-btn:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pv-qtype { appearance: none; -webkit-appearance: none; border: 0; border-bottom: 1px solid #c9c9c3; border-radius: 0; background: transparent; padding: 4px 20px 4px 0; font-family: inherit; font-size: 13px; color: #6b6b6b; cursor: pointer; outline: none; }
+.pv-qtype:focus { border-bottom-color: #0d0d0d; color: #0d0d0d; }
+@media (max-width: 1180px) { .vf-grid { grid-template-columns: 1fr; } .vf-preview { display: none !important; } }
 @media (max-width: 760px) {
-  .vf-2 { grid-template-columns: 1fr; }
-  .vf-steps { grid-template-columns: repeat(5, minmax(56px, 1fr)); overflow-x: auto; }
-  .vf-steps span.vf-st { display: none; }
-  .vf-bar { flex-wrap: wrap; }
+  .vf-2, .vf-hs { grid-template-columns: 1fr !important; }
+  .vf-steps { grid-template-columns: repeat(5, minmax(48px, 1fr)); overflow-x: auto; }
+  .vf-st { display: none; }
+  .vf-bar { grid-template-columns: 1fr !important; justify-items: stretch; }
 }
+@media (prefers-reduced-motion: reduce) { .fade { animation: none; } }
 `;
 
 export default function VacancyForm({ id }: { id?: number }) {
@@ -356,333 +374,461 @@ export default function VacancyForm({ id }: { id?: number }) {
 
   const faltan = server?.faltan_para_publicar ?? [];
   const pasoActual = STEPS[step - 1];
+  const volver = server ? `/recruiter/vacancies/${server.id}` : "/recruiter/vacancies";
+  const linkBtn: CSSProperties = { border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 14, color: C.ink, cursor: "pointer" };
 
   return (
-    <div className="page-sheet m-pad" style={sheet}>
+    <main className="page-sheet m-pad vf-grid" style={{ ...sheet, padding: "40px 40px 56px" }}>
       <style>{CSS}</style>
-      <div className="m-wrap" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 20 }}>
-        <div style={{ minWidth: 0 }}>
-          <p style={{ margin: "0 0 8px", fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: C.muted }}>
-            {!server ? "Publicar vacante" : borrador ? "Borrador" : estado === "cerrada" ? "Vacante cerrada" : "Editar vacante publicada"}
+
+      {/* Izquierda: el formulario */}
+      <div style={{ minWidth: 0 }}>
+        <div style={{ marginBottom: 28 }}>
+          <Link href={volver} className="pv-link-btn" style={{ fontSize: 13, color: C.muted, textDecoration: "none" }}>
+            ← {server && !borrador ? "Volver a la vacante" : "Mis vacantes"}
+          </Link>
+          <p style={{ margin: "10px 0 0", fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: C.muted }}>
+            {!server ? `Publicar vacante · Paso ${step} de 5` : borrador ? `Borrador · Paso ${step} de 5` : estado === "cerrada" ? "Vacante cerrada" : "Editando vacante publicada"}
           </p>
-          <h1 style={{ margin: 0, fontSize: "clamp(28px, 4.5vw, 38px)", fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1.05, overflowWrap: "anywhere" }}>{f.titulo.trim() || "Vacante nueva"}</h1>
+          <p style={{ margin: "4px 0 0", fontSize: 32, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.1, overflowWrap: "anywhere" }}>{f.titulo.trim() || "Sin título"}</p>
         </div>
-        <Btn kind="ghost" onClick={() => router.push(server ? `/recruiter/vacancies/${server.id}` : "/recruiter/vacancies")}>
-          ← {server && !borrador ? "Volver a la vacante" : "Mis vacantes"}
-        </Btn>
-      </div>
 
-      {estado === "cerrada" ? (
-        <Notice tone="warn" title="Esta vacante está cerrada" action={<Btn small onClick={duplicar} disabled={!!busy}>Duplicar</Btn>}>
-          Una vacante cerrada ya no se cambia. Para volver a abrirla, duplícala: se crea un borrador con los mismos datos.
-        </Notice>
-      ) : (
-        <>
-          {!verificada && borrador && (
-            <div style={{ marginBottom: 16 }}>
-              <Notice tone="warn" title="Tu empresa está en revisión: todavía no puedes publicar">
-                Puedes llenar y guardar este borrador. Lo publicas en cuanto Scout verifique tu empresa.
-              </Notice>
-            </div>
-          )}
-          <ol aria-label="Pasos" className="vf-steps" style={{ margin: "0 0 24px", padding: 0, listStyle: "none" }}>
-            {STEPS.map((st, i) => {
-              const k = (i + 1) as Step;
-              const conError = Object.entries(campos).some(([c, m]) => m && pasoDe(c) === k);
-              return (
-                <li key={st.title}>
-                  <button
-                    type="button"
-                    onClick={() => setStep(k)}
-                    aria-current={k === step ? "step" : undefined}
-                    style={{ width: "100%", textAlign: "left", padding: "10px 0 0", border: 0, borderTop: `3px solid ${conError ? C.red : k <= step ? C.forest : C.border}`, background: "transparent", color: k === step ? C.ink : C.muted, cursor: "pointer" }}
-                  >
-                    <span style={{ fontSize: 12, fontWeight: 700 }}>{k}</span> <span className="vf-st" style={{ fontSize: 13, fontWeight: k === step ? 700 : 400 }}>{st.title}</span>
-                    {conError && <span style={{ color: C.red }}> •</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+        {estado === "cerrada" ? (
+          <Notice tone="warn" title="Esta vacante está cerrada" action={<Btn small onClick={duplicar} disabled={!!busy}>Duplicar</Btn>}>
+            Una vacante cerrada ya no se cambia. Para volver a abrirla, duplícala: se crea un borrador con los mismos datos.
+          </Notice>
+        ) : (
+          <>
+            {!verificada && borrador && (
+              <div style={{ marginBottom: 24 }}>
+                <Notice tone="warn" title="Tu empresa está en revisión: todavía no puedes publicar">
+                  Puedes llenar y guardar este borrador. Lo publicas en cuanto Scout verifique tu empresa.
+                </Notice>
+              </div>
+            )}
 
-          <div className="vf-grid">
-            <div style={{ minWidth: 0 }}>
-              <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em" }}>{pasoActual.title}</h2>
-              <p style={{ margin: "4px 0 20px", fontSize: 14, color: C.muted }}>{pasoActual.desc}</p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            {/* Pasos: círculos con ✓ (listos), lima (el actual) y rojo si el backend marcó algo ahí */}
+            <ol aria-label="Pasos" className="vf-steps" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+              {STEPS.map((st, i) => {
+                const k = (i + 1) as Step;
+                const current = k === step;
+                const done = k < step;
+                const conError = Object.entries(campos).some(([c, m]) => m && pasoDe(c) === k);
+                return (
+                  <li key={st.title} style={{ position: "relative" }} aria-current={current ? "step" : undefined}>
+                    {i < STEPS.length - 1 && <span aria-hidden style={{ position: "absolute", left: 32, right: 0, top: 15, height: 1, background: done ? C.ink : "#d4d4cd" }} />}
+                    <button type="button" onClick={() => setStep(k)} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", cursor: "pointer", textAlign: "left", display: "flex", flexDirection: "column", gap: 10 }}>
+                      <span style={{ position: "relative", width: 32, height: 32, boxSizing: "border-box", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, background: conError ? "#fdecea" : done ? C.ink : current ? C.lime : "transparent", color: conError ? C.red : done ? C.off : current ? C.ink : "#a3a39d", border: conError ? `1.5px solid ${C.red}` : done || current ? "none" : "1px solid #d4d4cd", transition: "background 200ms, color 200ms" }}>
+                        {conError ? "!" : done ? "✓" : k}
+                      </span>
+                      <span className="vf-st" style={{ fontSize: 13, fontWeight: current ? 600 : 400, color: conError ? C.red : current || done ? C.ink : "#8a8a84" }}>{st.title}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+
+            <div key={step} className="fade">
+              <h1 style={{ margin: "40px 0 0", fontSize: 28, fontWeight: 800, letterSpacing: "-0.035em" }}>{pasoActual.title}</h1>
+              <p style={{ margin: "6px 0 28px", fontSize: 14, color: C.muted }}>{pasoActual.desc}</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
                 {step === 1 && <Paso1 f={f} set={set} err={err} />}
                 {step === 2 && <Paso2 f={f} set={set} err={err} />}
                 {step === 3 && <Paso3 f={f} set={set} err={err} tipoNueva={tipoNueva} setTipoNueva={setTipoNueva} />}
-                {step === 4 && <Paso4 f={f} set={set} err={err} />}
+                {step === 4 && <Paso4 f={f} set={set} err={err} id={server?.id} />}
                 {step === 5 && <Paso5 f={f} set={set} err={err} bloqueadas={bloqueadas} />}
               </div>
+            </div>
 
-              {msg && (
-                <div role="alert" style={{ marginTop: 20 }}>
-                  <Notice tone={msg.tone}>{msg.text}</Notice>
-                </div>
-              )}
-              {borrador && faltan.length > 0 && step === 5 && !msg && (
-                <div style={{ marginTop: 20 }}>
-                  <Notice tone="info">Para publicar falta: {faltan.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}.</Notice>
-                </div>
-              )}
+            {msg && (
+              <div role="alert" style={{ marginTop: 24 }}>
+                <Notice tone={msg.tone}>{msg.text}</Notice>
+              </div>
+            )}
+            {borrador && faltan.length > 0 && step === 5 && !msg && (
+              <div style={{ marginTop: 24 }}>
+                <Notice tone="info">Para publicar falta: {faltan.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}.</Notice>
+              </div>
+            )}
 
-              <div className="vf-bar m-wrap" style={{ marginTop: 24, paddingTop: 18, borderTop: `1px solid ${C.border}`, display: "flex", gap: 10, alignItems: "center" }}>
-                {step > 1 && <Btn onClick={() => setStep((x) => (x - 1) as Step)} disabled={!!busy}>← Anterior</Btn>}
-                <span style={{ flex: 1 }} />
+            {/* Abajo: anterior · guardar · siguiente / publicar */}
+            <div className="vf-bar" style={{ marginTop: 40, paddingTop: 24, borderTop: `1px solid ${C.border}`, display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 12 }}>
+              <div>
+                {step > 1 && (
+                  <button type="button" className="pv-link-btn" onClick={() => setStep((x) => (x - 1) as Step)} disabled={!!busy} style={linkBtn}>
+                    ← Anterior
+                  </button>
+                )}
+              </div>
+              {borrador ? (
+                <button type="button" className="pv-link-btn" onClick={guardarBorrador} disabled={!!busy} style={{ ...linkBtn, fontSize: 13, color: C.muted }}>
+                  {busy === "borrador" ? "Guardando…" : "Guardar borrador y salir"}
+                </button>
+              ) : (
+                <Link href={volver} className="pv-link-btn" style={{ fontSize: 13, color: C.muted, textDecoration: "none" }}>
+                  Descartar cambios
+                </Link>
+              )}
+              <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 14 }}>
                 {borrador ? (
-                  <>
-                    <Btn onClick={guardarBorrador} disabled={!!busy}>{busy === "borrador" ? "Guardando…" : "Guardar borrador"}</Btn>
-                    {step < 5 ? (
-                      <Btn kind="dark" onClick={continuar} disabled={!!busy}>{busy === "continuar" ? "Guardando…" : "Continuar →"}</Btn>
-                    ) : (
-                      <Btn kind="primary" onClick={publicar} disabled={!!busy || !verificada} title={verificada ? undefined : "Tu empresa todavía está en revisión"}>
-                        {busy === "publicar" ? "Publicando…" : "Publicar vacante"}
-                      </Btn>
-                    )}
-                  </>
+                  step < 5 ? (
+                    <button type="button" onClick={continuar} disabled={!!busy} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 0, background: C.ink, color: C.off, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: busy ? "default" : "pointer" }}>
+                      {busy === "continuar" ? "Guardando…" : "Siguiente →"}
+                    </button>
+                  ) : (
+                    <button type="button" onClick={publicar} disabled={!!busy || !verificada} title={verificada ? undefined : "Tu empresa todavía está en revisión"} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 24, background: C.ink, color: C.lime, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: busy || !verificada ? "not-allowed" : "pointer", opacity: verificada ? 1 : 0.5 }}>
+                      {busy === "publicar" ? "Publicando…" : "Publicar vacante"}
+                    </button>
+                  )
                 ) : (
                   <>
-                    {step < 5 && <Btn onClick={() => setStep((x) => (x + 1) as Step)} disabled={!!busy}>Siguiente →</Btn>}
-                    <Btn kind="primary" onClick={guardarCambios} disabled={!!busy}>{busy === "cambios" ? "Guardando…" : "Guardar cambios"}</Btn>
+                    {step < 5 && (
+                      <button type="button" className="pv-link-btn" onClick={() => setStep((x) => (x + 1) as Step)} disabled={!!busy} style={{ ...linkBtn, padding: "0 6px" }}>
+                        Siguiente →
+                      </button>
+                    )}
+                    <button type="button" onClick={guardarCambios} disabled={!!busy} style={{ height: 48, padding: "0 24px", border: 0, borderRadius: 24, background: C.ink, color: C.lime, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: busy ? "default" : "pointer" }}>
+                      {busy === "cambios" ? "Guardando…" : "Guardar cambios"}
+                    </button>
                   </>
                 )}
               </div>
             </div>
+          </>
+        )}
+      </div>
 
-            <aside className="vf-preview" aria-label="Vista previa en la app de estudiantes" style={{ position: "sticky", top: 24 }}>
-              <p style={{ margin: "0 0 10px", fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: C.muted, textAlign: "center" }}>
-                {step === 5 ? "Lo que verá al aplicar" : "Así la verá el estudiante"}
-              </p>
-              <Preview f={f} step={step} empresa={{ nombre: s.empresa.nombre, logo: s.empresa.logo_url }} />
-            </aside>
-          </div>
-        </>
-      )}
-    </div>
+      {/* Derecha: el teléfono con la vista previa */}
+      <aside className="vf-preview" aria-label="Vista previa en la app de estudiantes" style={{ position: "sticky", top: 24, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+        <PhonePreview f={f} step={step} empresa={s.empresa} />
+        <p style={{ margin: 0, fontSize: 12, color: C.muted }}>{step === 5 ? "Lo que verá al aplicar" : "Así lo verán los estudiantes en Scout"}</p>
+      </aside>
+    </main>
   );
 }
 
 type PasoProps = { f: F; set: <K extends keyof F>(k: K, v: F[K]) => void; err: (...k: string[]) => string | undefined };
 
-function Toggle<T extends string>({ label, options, value, onChange, invalid }: { label: string; options: [T, string][]; value: T | null; onChange: (v: T) => void; invalid?: boolean }) {
+/* ─── Piezas del diseño original ─────────────────────────────────────────── */
+
+const labelStyle: CSSProperties = { display: "block", margin: "0 0 8px", fontSize: 11, fontWeight: 400, letterSpacing: ".14em", textTransform: "uppercase", color: C.muted };
+const helper: CSSProperties = { margin: "8px 0 0", fontSize: 11, color: C.muted, lineHeight: 1.45 };
+const xBtn: CSSProperties = { border: 0, background: "transparent", padding: 0, width: 20, height: 20, fontSize: 16, lineHeight: 1, cursor: "pointer", color: "inherit", opacity: 0.6, flex: "none" };
+
+/** Campo: etiqueta en mayúsculas pequeñas; abajo, el error del backend o la ayuda */
+function Campo({ label, htmlFor, error, hint, children, style }: { label: string; htmlFor?: string; error?: string; hint?: ReactNode; children: ReactNode; style?: CSSProperties }) {
   return (
-    <div role="radiogroup" aria-label={label} className="m-wrap" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {options.map(([v, text]) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={value === v}
-          onClick={() => onChange(v)}
-          style={{ height: 40, padding: "0 16px", borderRadius: 10, border: `1.5px solid ${value === v ? C.forest : invalid ? C.red : C.border}`, background: value === v ? C.forest : "#fff", color: value === v ? C.off : C.ink, fontSize: 14, fontWeight: 600, cursor: "pointer" }}
-        >
-          {text}
-        </button>
-      ))}
+    <div style={{ minWidth: 0, ...style }} className={error ? "ui-invalid" : undefined}>
+      {htmlFor ? <label htmlFor={htmlFor} style={labelStyle}>{label}</label> : <span style={labelStyle}>{label}</span>}
+      {children}
+      {error ? <p role="alert" style={{ ...helper, fontSize: 12, color: C.red }}>{error}</p> : hint ? <p style={helper}>{hint}</p> : null}
     </div>
   );
 }
 
-const inp = (invalid?: boolean): CSSProperties => ({ ...inputStyle, borderColor: invalid ? C.red : C.border });
+function Toggle<T extends string>({ label, options, value, onChange, invalid }: { label: string; options: [T, string][]; value: T | null; onChange: (v: T) => void; invalid?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="m-wrap" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {options.map(([v, text]) => {
+        const on = value === v;
+        return (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(v)}
+            style={{ flex: "1 1 120px", height: 52, border: `1px solid ${on ? C.ink : invalid ? C.red : C.border}`, borderRadius: 6, background: on ? C.ink : "#fff", color: on ? C.off : C.ink, fontFamily: "inherit", fontSize: 14, fontWeight: on ? 600 : 400, cursor: "pointer", transition: "background 150ms, color 150ms" }}
+          >
+            {text}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DotsHandle({ color = "currentColor" }: { color?: string }) {
+  return (
+    <svg width="10" height="16" viewBox="0 0 10 16" fill={color} aria-hidden="true" style={{ flex: "none" }}>
+      {[2, 8, 14].map((y) => (
+        <g key={y}>
+          <circle cx="2" cy={y} r="1.5" />
+          <circle cx="8" cy={y} r="1.5" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function SelectArrow() {
+  return (
+    <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6b6b6b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ position: "absolute", right: 14, top: 16, pointerEvents: "none" }}>
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
+const bad = (x?: string): CSSProperties | undefined => (x ? { borderColor: C.red } : undefined);
+
+/* ─── Paso 1 · Lo básico ─────────────────────────────────────────────────── */
 
 function Paso1({ f, set, err }: PasoProps) {
   return (
     <>
-      <Field label="Título del puesto" htmlFor="vf-titulo" error={err("titulo")}>
-        <input id="vf-titulo" className="ui-in" value={f.titulo} onChange={(e) => set("titulo", e.target.value)} placeholder="Ej. Analista de datos" style={inp(!!err("titulo"))} />
-      </Field>
+      <Campo label="Título del puesto" htmlFor="vf-titulo" error={err("titulo")}>
+        <input id="vf-titulo" className="pv-in" value={f.titulo} onChange={(e) => set("titulo", e.target.value)} placeholder="Ej. Practicante de Análisis de Datos" style={bad(err("titulo"))} />
+      </Campo>
       <div className="vf-2">
-        <Field label="Área / departamento" htmlFor="vf-depto" error={err("departamento")}>
-          <input id="vf-depto" className="ui-in" value={f.departamento} onChange={(e) => set("departamento", e.target.value)} placeholder="Ej. Inteligencia de negocio" style={inp(!!err("departamento"))} />
-        </Field>
-        <Field label="Área de interés" htmlFor="vf-area" error={err("area_interes_id")} hint="Con esto la vacante sale a quien le interesa esa área.">
+        <Campo label="Área / Departamento" htmlFor="vf-depto" error={err("departamento")}>
+          <input id="vf-depto" className="pv-in" value={f.departamento} onChange={(e) => set("departamento", e.target.value)} placeholder="Ej. Ingeniería de Software" style={bad(err("departamento"))} />
+        </Campo>
+        <Campo label="Área de interés" htmlFor="vf-area" error={err("area_interes_id")} hint="Con esto la vacante sale a quien le interesa esa área.">
           <CatalogPicker id="vf-area" catalogo="areas-interes" value={f.area} onChange={(v) => set("area", v)} placeholder="Busca un área" invalid={!!err("area_interes_id")} />
-        </Field>
+        </Campo>
       </div>
-      <Field label="Modalidad" error={err("modalidad")}>
+      <Campo label="Modalidad" error={err("modalidad")}>
         <Toggle label="Modalidad" options={Object.entries(MODALIDAD) as [Modalidad, string][]} value={f.modalidad} onChange={(v) => set("modalidad", v)} invalid={!!err("modalidad")} />
-      </Field>
+      </Campo>
       {f.modalidad !== "remoto" && (
-        <div className="vf-2">
-          <Field label="Ciudad" htmlFor="vf-ciudad" error={err("ciudad_id")}>
+        <div className="fade vf-2">
+          <Campo label="Ciudad" htmlFor="vf-ciudad" error={err("ciudad_id")}>
             <CatalogPicker id="vf-ciudad" catalogo="ciudades" value={f.ciudad} onChange={(v) => set("ciudad", v)} placeholder="Busca la ciudad" invalid={!!err("ciudad_id")} />
-          </Field>
-          <Field label="Colonia (opcional)" htmlFor="vf-colonia" error={err("colonia")}>
-            <input id="vf-colonia" className="ui-in" value={f.colonia} onChange={(e) => set("colonia", e.target.value)} placeholder="Ej. Roma Norte" style={inp(!!err("colonia"))} />
-          </Field>
+          </Campo>
+          <Campo label="Colonia (opcional)" htmlFor="vf-colonia" error={err("colonia")}>
+            <input id="vf-colonia" className="pv-in" value={f.colonia} onChange={(e) => set("colonia", e.target.value)} placeholder="Ej. Roma Norte" style={bad(err("colonia"))} />
+          </Campo>
         </div>
       )}
-      <Field label="Tipo de puesto" error={err("tipo")}>
+      <Campo label="Tipo de puesto" error={err("tipo")}>
         <Toggle label="Tipo de puesto" options={Object.entries(TIPO_PUESTO) as [TipoPuesto, string][]} value={f.tipo} onChange={(v) => set("tipo", v)} invalid={!!err("tipo")} />
-      </Field>
-      <div className="vf-2">
-        <Field label="Horas por semana" htmlFor="vf-horas" error={err("horas_por_semana")}>
-          <input id="vf-horas" className="ui-in" type="number" inputMode="numeric" min={1} max={60} value={f.horas} onChange={(e) => set("horas", e.target.value)} placeholder="Ej. 30" style={inp(!!err("horas_por_semana"))} />
-        </Field>
-        <Field label="Duración (meses)" htmlFor="vf-duracion" error={err("duracion_meses")}>
-          <input id="vf-duracion" className="ui-in" type="number" inputMode="numeric" min={1} max={60} value={f.duracion} onChange={(e) => set("duracion", e.target.value)} placeholder="Ej. 6" style={inp(!!err("duracion_meses"))} />
-        </Field>
+      </Campo>
+      <div className="vf-hs" style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
+        <Campo label="Horas por semana" htmlFor="vf-horas" error={err("horas_por_semana")}>
+          <div style={{ position: "relative" }}>
+            <input id="vf-horas" className="pv-in pv-num" type="number" inputMode="numeric" min={1} max={60} value={f.horas} onChange={(e) => set("horas", e.target.value)} placeholder="30" style={{ paddingRight: 90, ...bad(err("horas_por_semana")) }} />
+            <span aria-hidden style={{ position: "absolute", right: 14, top: 14, fontSize: 13, color: C.muted, pointerEvents: "none", lineHeight: 1.2 }}>hrs/semana</span>
+          </div>
+        </Campo>
+        <Campo label="Rango de sueldo · MXN/mes" error={err("sueldo_minimo", "sueldo_maximo")}>
+          <div className="vf-2" style={{ gap: 10 }}>
+            <input aria-label="Sueldo mínimo" className="pv-in pv-num" type="number" inputMode="numeric" min={0} step={500} value={f.smin} onChange={(e) => set("smin", e.target.value)} placeholder="Mínimo" style={bad(err("sueldo_minimo"))} />
+            <input aria-label="Sueldo máximo" className="pv-in pv-num" type="number" inputMode="numeric" min={0} step={500} value={f.smax} onChange={(e) => set("smax", e.target.value)} placeholder="Máximo" style={bad(err("sueldo_maximo"))} />
+          </div>
+          <label style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+            <input type="checkbox" checked={!f.svisible} onChange={(e) => set("svisible", !e.target.checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+            <span aria-hidden style={{ width: 16, height: 16, boxSizing: "border-box", borderRadius: 3, border: `1.5px solid ${!f.svisible ? C.forest : "#c9c9c3"}`, background: !f.svisible ? C.forest : "#fff", color: C.lime, fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {!f.svisible ? "✓" : ""}
+            </span>
+            No mostrar el sueldo a los estudiantes
+          </label>
+        </Campo>
       </div>
-      <div className="vf-2">
-        <Field label="Sueldo mínimo (MXN al mes)" htmlFor="vf-smin" error={err("sueldo_minimo")}>
-          <input id="vf-smin" className="ui-in" type="number" inputMode="numeric" min={0} step={500} value={f.smin} onChange={(e) => set("smin", e.target.value)} placeholder="Ej. 12000" style={inp(!!err("sueldo_minimo"))} />
-        </Field>
-        <Field label="Sueldo máximo (MXN al mes)" htmlFor="vf-smax" error={err("sueldo_maximo")}>
-          <input id="vf-smax" className="ui-in" type="number" inputMode="numeric" min={0} step={500} value={f.smax} onChange={(e) => set("smax", e.target.value)} placeholder="Ej. 15000" style={inp(!!err("sueldo_maximo"))} />
-        </Field>
+      <div className="vf-hs" style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
+        <Campo label="Duración" htmlFor="vf-duracion" error={err("duracion_meses")}>
+          <div style={{ position: "relative" }}>
+            <select id="vf-duracion" className="pv-in" value={f.duracion} onChange={(e) => set("duracion", e.target.value)} style={bad(err("duracion_meses"))}>
+              <option value="">Sin definir</option>
+              {Array.from(new Set([1, 2, 3, 4, 6, 9, 12, 18, 24, ...(f.duracion ? [Number(f.duracion)] : [])]))
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <option key={m} value={String(m)}>{m} {m === 1 ? "mes" : "meses"}</option>
+                ))}
+            </select>
+            <SelectArrow />
+          </div>
+        </Campo>
+        <Campo label="Fecha de inicio" htmlFor="vf-inicio" error={err("fecha_inicio")}>
+          <input id="vf-inicio" className="pv-in" type="date" value={f.inicio} onChange={(e) => set("inicio", e.target.value)} style={bad(err("fecha_inicio"))} />
+        </Campo>
       </div>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>
-        <input type="checkbox" checked={f.svisible} onChange={(e) => set("svisible", e.target.checked)} /> Mostrar el sueldo a los estudiantes
-      </label>
-      <div className="vf-2">
-        <Field label="Fecha de inicio" htmlFor="vf-inicio" error={err("fecha_inicio")}>
-          <input id="vf-inicio" className="ui-in" type="date" value={f.inicio} onChange={(e) => set("inicio", e.target.value)} style={inp(!!err("fecha_inicio"))} />
-        </Field>
-        <Field label="Fecha límite para aplicar" htmlFor="vf-limite" error={err("fecha_limite")} hint="Hora de la Ciudad de México.">
-          <input id="vf-limite" className="ui-in" type="date" min={hoyMx()} value={f.limite} onChange={(e) => set("limite", e.target.value)} style={inp(!!err("fecha_limite"))} />
-        </Field>
-      </div>
+      <Campo label="Fecha límite de aplicación" htmlFor="vf-limite" error={err("fecha_limite")} hint="Hora de la Ciudad de México.">
+        <input id="vf-limite" className="pv-in" type="date" min={hoyMx()} value={f.limite} onChange={(e) => set("limite", e.target.value)} style={bad(err("fecha_limite"))} />
+      </Campo>
     </>
   );
 }
 
+/* ─── Paso 2 · El candidato ──────────────────────────────────────────────── */
+
 function Paso2({ f, set, err }: PasoProps) {
+  const stepBtn: CSSProperties = { width: 36, height: 44, border: 0, background: "#fff", fontFamily: "inherit", fontSize: 18, color: C.ink, cursor: "pointer" };
   return (
     <>
-      <Field label="Candidato ideal" htmlFor="vf-ideal" error={err("candidato_ideal")}>
-        <textarea id="vf-ideal" className="ui-in vf-ta" rows={4} value={f.ideal} onChange={(e) => set("ideal", e.target.value)} placeholder="Qué tipo de persona buscas, en dos o tres frases." style={inp(!!err("candidato_ideal"))} />
-      </Field>
-      <Field label="Semestre mínimo" error={err("semestre_minimo")}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Btn small aria-label="Menos" onClick={() => set("semestre", f.semestre && f.semestre > 1 ? f.semestre - 1 : null)} disabled={f.semestre === null}>−</Btn>
-          <span style={{ minWidth: 110, textAlign: "center", fontSize: 15, fontWeight: 700 }} aria-live="polite">{f.semestre ? `${f.semestre}.º semestre` : "Cualquiera"}</span>
-          <Btn small aria-label="Más" onClick={() => set("semestre", Math.min(12, (f.semestre ?? 0) + 1))} disabled={(f.semestre ?? 0) >= 12}>+</Btn>
-        </div>
-      </Field>
-      <Field label="Carreras preferidas" htmlFor="vf-carreras" error={err("carreras")} hint="Vacío = cualquier carrera.">
-        <CatalogPicker id="vf-carreras" catalogo="carreras" multiple max={30} value={f.carreras} onChange={(v) => set("carreras", v)} placeholder="Busca una carrera" invalid={!!err("carreras")} />
-      </Field>
-      <Field label="Universidades preferidas" htmlFor="vf-unis" error={err("universidades")} hint="Vacío = cualquier universidad. Si no encuentras una, déjalo vacío: por ahora sólo Scout puede agregar universidades.">
+      <Campo label="Candidato ideal" htmlFor="vf-ideal" error={err("candidato_ideal")}>
+        <textarea id="vf-ideal" className="pv-in" rows={3} value={f.ideal} onChange={(e) => set("ideal", e.target.value)} placeholder="Ej. Buscamos a alguien curioso, con ganas de aprender y experiencia básica en Python" style={bad(err("candidato_ideal"))} />
+      </Campo>
+      <Campo label="Universidades preferidas" htmlFor="vf-unis" error={err("universidades")} hint="Dejar vacío para aceptar cualquier universidad. Si no encuentras una, déjalo vacío: por ahora sólo Scout puede agregar universidades.">
         <CatalogPicker id="vf-unis" catalogo="universidades" multiple max={30} value={f.universidades} onChange={(v) => set("universidades", v)} placeholder="Busca una universidad o sus siglas" invalid={!!err("universidades")} />
-      </Field>
+      </Campo>
+      <Campo label="Semestre mínimo" error={err("semestre_minimo")}>
+        <div style={{ display: "inline-flex", border: `1px solid ${C.border}`, borderRadius: 6, overflow: "hidden" }}>
+          <button type="button" aria-label="Menos" onClick={() => set("semestre", f.semestre && f.semestre > 1 ? f.semestre - 1 : null)} disabled={f.semestre === null} style={{ ...stepBtn, opacity: f.semestre === null ? 0.35 : 1 }}>−</button>
+          <span aria-live="polite" style={{ minWidth: 110, height: 44, boxSizing: "border-box", borderLeft: `1px solid ${C.border}`, borderRight: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 600, background: "#fff" }}>
+            {f.semestre ? `${f.semestre}.º semestre` : "Cualquiera"}
+          </span>
+          <button type="button" aria-label="Más" onClick={() => set("semestre", Math.min(12, (f.semestre ?? 0) + 1))} disabled={(f.semestre ?? 0) >= 12} style={{ ...stepBtn, opacity: (f.semestre ?? 0) >= 12 ? 0.35 : 1 }}>+</button>
+        </div>
+      </Campo>
+      <Campo label="Carreras preferidas" htmlFor="vf-carreras" error={err("carreras")} hint="Dejar vacío para aceptar cualquier carrera.">
+        <CatalogPicker id="vf-carreras" catalogo="carreras" multiple max={30} value={f.carreras} onChange={(v) => set("carreras", v)} placeholder="Busca una carrera" invalid={!!err("carreras")} />
+      </Campo>
     </>
   );
 }
+
+/* ─── Paso 3 · Habilidades: dos columnas que se ordenan arrastrando ──────── */
 
 function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva: "tecnica" | "blanda"; setTipoNueva: (t: "tecnica" | "blanda") => void }) {
   const proponer = async (nombre: string): Promise<Opcion> => {
     const h = await api<{ id: number; nombre: string; aprobada: boolean }>("/catalogos/habilidades", { method: "POST", body: { nombre, tipo: tipoNueva } });
     return { id: h.id, nombre: h.nombre, detalle: h.aprobada ? undefined : "propuesta, en revisión" };
   };
-  const otras = (l: Opcion[]) => l.map((o) => o.id);
+  const listas = { necesarias: f.necesarias, suman: f.suman };
+  type L = keyof typeof listas;
+  const sort = useSortable<L>({
+    lists: { necesarias: f.necesarias.map((h) => String(h.id)), suman: f.suman.map((h) => String(h.id)) },
+    axis: "xy",
+    gap: 6,
+    onDrop: (from, fi, to, ti) => {
+      const a = [...listas[from]];
+      const [item] = a.splice(fi, 1);
+      if (from === to) {
+        a.splice(ti, 0, item);
+        set(from, a);
+      } else {
+        const b = [...listas[to]];
+        b.splice(ti, 0, item);
+        set(from, a);
+        set(to, b);
+      }
+    },
+  });
+  const agregar = (lista: L) => (v: Opcion[]) => {
+    const o = v[0];
+    if (!o || [...f.necesarias, ...f.suman].some((h) => h.id === o.id)) return;
+    set(lista, [...listas[lista], o]);
+  };
+
+  const columna = (lista: L) => {
+    const dark = lista === "necesarias";
+    const items = listas[lista];
+    return (
+      <div style={{ background: dark ? C.ink : C.off, color: dark ? C.off : C.ink, border: `1px solid ${dark ? C.ink : C.border}`, borderRadius: 10, padding: 20, display: "flex", flexDirection: "column", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, letterSpacing: "-0.02em" }}>{dark ? "Indispensable" : "Deseable"}</h3>
+          <span style={{ fontSize: 12, opacity: 0.6 }}>{items.length}</span>
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <CatalogPicker id={`vf-${lista}`} catalogo="habilidades" value={[]} onChange={agregar(lista)} placeholder="Agregar skill" onCreate={proponer} dark={dark} invalid={dark && !!err("habilidades")} />
+        </div>
+        <ul ref={sort.listRef(lista)} style={{ margin: "12px 0 0", padding: `0 0 ${sort.listPad(lista)}px`, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, minHeight: 50, transition: "padding 200ms cubic-bezier(.2,.8,.2,1)" }}>
+          {items.map((h, i) => (
+            <li
+              key={h.id}
+              ref={sort.itemRef(lista, String(h.id))}
+              onPointerDown={(e) => sort.start(e, lista, i)}
+              style={{ height: 44, boxSizing: "border-box", padding: "0 12px", borderRadius: 6, display: "flex", alignItems: "center", gap: 12, background: dark ? "#262626" : "#fff", border: `1px solid ${dark ? "#333" : C.border}`, cursor: "grab", touchAction: "none", userSelect: "none", ...sort.itemStyle(lista, i) }}
+            >
+              <DotsHandle color={dark ? "rgba(245,245,240,0.45)" : "#a3a39d"} />
+              <span style={{ fontSize: 11, opacity: 0.6, width: 16, fontVariantNumeric: "tabular-nums" }}>{String(sort.projected(lista, i) + 1).padStart(2, "0")}</span>
+              <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {h.nombre}
+                {h.detalle && <span style={{ fontWeight: 400, opacity: 0.6 }}> · {h.detalle}</span>}
+              </span>
+              <button type="button" aria-label={`Quitar ${h.nombre}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => set(lista, items.filter((x) => x.id !== h.id))} style={xBtn}>
+                ×
+              </button>
+            </li>
+          ))}
+          {items.length === 0 && !sort.drag && (
+            <li style={{ height: 44, borderRadius: 6, border: `1px dashed ${dark ? "rgba(245,245,240,0.25)" : "#c9c9c3"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, opacity: 0.6 }}>Sin skills todavía</li>
+          )}
+        </ul>
+        <p style={{ ...helper, color: dark ? "rgba(245,245,240,0.55)" : C.muted, marginTop: 12 }}>Arrastra para ordenar por importancia (o de una columna a la otra)</p>
+      </div>
+    );
+  };
+
   return (
     <>
-      <Field label="Indispensables" htmlFor="vf-nec" error={err("habilidades")} hint="En orden de importancia: la primera que elijas es la más importante.">
-        <CatalogPicker id="vf-nec" catalogo="habilidades" multiple max={30} value={f.necesarias} onChange={(v) => set("necesarias", v.filter((h) => !otras(f.suman).includes(h.id)))} placeholder="Busca una habilidad" onCreate={proponer} invalid={!!err("habilidades")} />
-      </Field>
-      <Field label="Suman puntos" htmlFor="vf-suman" hint="Deseables: no son obligatorias, pero suben el match.">
-        <CatalogPicker id="vf-suman" catalogo="habilidades" multiple max={30} value={f.suman} onChange={(v) => set("suman", v.filter((h) => !otras(f.necesarias).includes(h.id)))} placeholder="Busca una habilidad" onCreate={proponer} />
-      </Field>
+      {err("habilidades") && <p role="alert" style={{ margin: 0, fontSize: 12, color: C.red }}>{err("habilidades")}</p>}
+      <div className="vf-2" style={{ gap: 24, alignItems: "start" }}>
+        {columna("necesarias")}
+        {columna("suman")}
+      </div>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend style={{ fontSize: 13, color: C.muted, marginBottom: 6 }}>Si agregas una habilidad que no está en la lista, es:</legend>
-        <label style={{ marginRight: 16, fontSize: 14 }}>
-          <input type="radio" checked={tipoNueva === "tecnica"} onChange={() => setTipoNueva("tecnica")} /> Técnica
-        </label>
-        <label style={{ fontSize: 14 }}>
-          <input type="radio" checked={tipoNueva === "blanda"} onChange={() => setTipoNueva("blanda")} /> Blanda
-        </label>
-        <p style={{ margin: "6px 0 0", fontSize: 12, color: C.muted }}>Las habilidades nuevas las revisa Scout; mientras, sólo las ve tu empresa.</p>
+        <legend style={labelStyle}>Si agregas una habilidad que no está en la lista, es</legend>
+        <Toggle label="Tipo de habilidad nueva" options={[["tecnica", "Técnica"], ["blanda", "Blanda"]]} value={tipoNueva} onChange={setTipoNueva} />
+        <p style={helper}>Las habilidades nuevas las revisa Scout; mientras, sólo las ve tu empresa.</p>
       </fieldset>
     </>
   );
 }
 
-function Paso4({ f, set, err }: PasoProps) {
-  return (
-    <>
-      <Field label="Descripción" htmlFor="vf-desc" error={err("descripcion")}>
-        <textarea id="vf-desc" className="ui-in vf-ta" rows={5} value={f.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="Qué hará el estudiante y con quién." style={inp(!!err("descripcion"))} />
-      </Field>
-      <Field label="Responsabilidades · una por línea" htmlFor="vf-resp" error={err("responsabilidades")}>
-        <textarea id="vf-resp" className="ui-in vf-ta" rows={4} value={f.responsabilidades} onChange={(e) => set("responsabilidades", e.target.value)} placeholder={"Construir tableros\nPresentar hallazgos al equipo"} style={inp(!!err("responsabilidades"))} />
-      </Field>
-      <Field label="Beneficios · uno por línea" htmlFor="vf-benef" error={err("beneficios")}>
-        <textarea id="vf-benef" className="ui-in vf-ta" rows={3} value={f.beneficios} onChange={(e) => set("beneficios", e.target.value)} placeholder={"Mentoría\nHome office los viernes"} style={inp(!!err("beneficios"))} />
-      </Field>
-      <Field label="Así es la vida aquí" htmlFor="vf-cultura" error={err("cultura")} hint="Empieza con lo que escribiste en el perfil de tu empresa; puedes ajustarlo para esta vacante.">
-        <textarea id="vf-cultura" className="ui-in vf-ta" rows={3} value={f.cultura} onChange={(e) => set("cultura", e.target.value)} style={inp(!!err("cultura"))} />
-      </Field>
-    </>
-  );
-}
+/* ─── Paso 4 · La vacante ────────────────────────────────────────────────── */
 
-function Paso5({ f, set, err, bloqueadas }: PasoProps & { bloqueadas: boolean }) {
-  const upd = (k: string, patch: Partial<Q>) => set("preguntas", f.preguntas.map((q) => (q.key === k ? { ...q, ...patch } : q)));
-  const docs = (Object.keys(DOCUMENTO) as TipoDocumento[]).filter((d) => d !== "cv");
+function Paso4({ f, set, err, id }: PasoProps & { id?: number }) {
+  // «Reusar de otra vacante»: la vida aquí que escribiste en tus otras vacantes
+  const [otras, setOtras] = useState<{ id: number; titulo: string; cultura: string }[]>([]);
+  const [abierto, setAbierto] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    apiAll<{ id: number; titulo: string; cultura: string | null }>("/reclutador/vacantes")
+      .then((vs) => setOtras(vs.filter((v) => v.id !== id && v.cultura?.trim()).map((v) => ({ id: v.id, titulo: v.titulo, cultura: v.cultura!.trim() }))))
+      .catch(() => setOtras([]));
+  }, [id]);
+  useEffect(() => {
+    if (!abierto) return;
+    const fuera = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setAbierto(false);
+    document.addEventListener("mousedown", fuera);
+    return () => document.removeEventListener("mousedown", fuera);
+  }, [abierto]);
   return (
     <>
-      {bloqueadas && <Notice tone="warn">Alguien ya aplicó a esta vacante: ya no se pueden cambiar las preguntas ni los documentos que pide.</Notice>}
-      <Field label="Documentos que pides" error={err("documentos")}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <label style={{ fontSize: 14, color: C.muted }}>
-            <input type="checkbox" checked disabled /> CV (siempre se pide)
-          </label>
-          {docs.map((d) => (
-            <label key={d} style={{ fontSize: 14 }}>
-              <input type="checkbox" disabled={bloqueadas} checked={f.documentos.includes(d)} onChange={(e) => set("documentos", e.target.checked ? [...f.documentos, d] : f.documentos.filter((x) => x !== d))} /> {DOCUMENTO[d]}
-            </label>
-          ))}
+      <Campo label="Descripción" htmlFor="vf-desc" error={err("descripcion")}>
+        <textarea id="vf-desc" className="pv-in" rows={4} value={f.descripcion} onChange={(e) => set("descripcion", e.target.value)} placeholder="De qué trata el puesto, en dos o tres frases." style={bad(err("descripcion"))} />
+      </Campo>
+      <Campo label="Responsabilidades" htmlFor="vf-resp" error={err("responsabilidades")} hint="Una por línea">
+        <textarea id="vf-resp" className="pv-in" rows={4} value={f.responsabilidades} onChange={(e) => set("responsabilidades", e.target.value)} placeholder="Ej. Apoyar al equipo de datos en la limpieza y visualización de datasets…" style={bad(err("responsabilidades"))} />
+      </Campo>
+      <Campo label="Beneficios · uno por línea" htmlFor="vf-benef" error={err("beneficios")}>
+        <textarea id="vf-benef" className="pv-in" rows={4} value={f.beneficios} onChange={(e) => set("beneficios", e.target.value)} placeholder="Ej. Apoyo para transporte" style={bad(err("beneficios"))} />
+      </Campo>
+
+      <div style={{ background: "#f0ece0", borderRadius: 10, padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, letterSpacing: "-0.02em" }}>Así es la vida aquí</h3>
+          <span style={{ background: "#e6f4d6", color: C.dark, padding: "4px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600 }}>Prellenado desde tu Perfil de empresa · puedes editarlo para esta vacante</span>
         </div>
-      </Field>
-      <div>
-        <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 600 }}>Preguntas para quien aplique (hasta 5)</p>
-        {err("preguntas") && <p role="alert" style={{ margin: "0 0 8px", fontSize: 12, color: C.red }}>{err("preguntas")}</p>}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {f.preguntas.map((q, i) => (
-            <div key={q.key} style={{ background: "#fff", border: `1px solid ${err(`preguntas.${i}`) ? C.red : C.border}`, borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-              <div className="m-wrap" style={{ display: "flex", gap: 8 }}>
-                <input aria-label={`Pregunta ${i + 1}`} className="ui-in" disabled={bloqueadas} value={q.texto} onChange={(e) => upd(q.key, { texto: e.target.value })} placeholder="Escribe la pregunta" style={{ ...inputStyle, flex: 1, minWidth: 200 }} />
-                <select aria-label={`Tipo de respuesta de la pregunta ${i + 1}`} className="ui-in" disabled={bloqueadas} value={q.tipo} onChange={(e) => upd(q.key, { tipo: e.target.value as TipoPregunta, opciones: e.target.value === "opcion_multiple" ? (q.opciones.length ? q.opciones : ["", ""]) : [] })} style={{ ...inputStyle, width: "auto" }}>
-                  <option value="texto_libre">Texto libre</option>
-                  <option value="si_no">Sí / No</option>
-                  <option value="opcion_multiple">Opción múltiple</option>
-                </select>
+        <Campo label="Cultura de la empresa" htmlFor="vf-cultura" error={err("cultura")}>
+          <textarea id="vf-cultura" className="pv-in" rows={4} value={f.cultura} onChange={(e) => set("cultura", e.target.value)} placeholder="Cómo es un día normal, cómo trabaja el equipo, qué celebran." style={bad(err("cultura"))} />
+        </Campo>
+        {otras.length > 0 && (
+          <div ref={ref} style={{ position: "relative", alignSelf: "flex-start" }}>
+            <button type="button" className="pv-link-btn" aria-haspopup="menu" aria-expanded={abierto} onClick={() => setAbierto((o) => !o)} style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: C.forest, cursor: "pointer" }}>
+              Reusar de otra vacante →
+            </button>
+            {abierto && (
+              <div role="menu" className="fade" style={{ position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 20, minWidth: 280, background: "#fff", border: `1px solid ${C.border}`, borderRadius: 10, boxShadow: "0 12px 32px rgba(0,0,0,0.12)", padding: 6 }}>
+                {otras.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    role="menuitem"
+                    className="ui-opt"
+                    onClick={() => {
+                      set("cultura", v.cultura);
+                      setAbierto(false);
+                    }}
+                    style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "transparent", borderRadius: 6, padding: "10px 12px", fontFamily: "inherit", cursor: "pointer" }}
+                  >
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 600, color: C.ink }}>{v.titulo}</span>
+                    <span style={{ display: "block", marginTop: 2, fontSize: 12, color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 360 }}>{v.cultura}</span>
+                  </button>
+                ))}
               </div>
-              {q.tipo === "opcion_multiple" && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingLeft: 12 }}>
-                  {q.opciones.map((o, j) => (
-                    <div key={j} style={{ display: "flex", gap: 6 }}>
-                      <input aria-label={`Opción ${j + 1} de la pregunta ${i + 1}`} className="ui-in" disabled={bloqueadas} value={o} onChange={(e) => upd(q.key, { opciones: q.opciones.map((x, k) => (k === j ? e.target.value : x)) })} placeholder={`Opción ${j + 1}`} style={{ ...inputStyle, height: 38 }} />
-                      {q.opciones.length > 2 && !bloqueadas && <Btn small aria-label={`Quitar opción ${j + 1}`} onClick={() => upd(q.key, { opciones: q.opciones.filter((_, k) => k !== j) })}>×</Btn>}
-                    </div>
-                  ))}
-                  {q.opciones.length < 10 && !bloqueadas && (
-                    <div>
-                      <Btn small kind="ghost" onClick={() => upd(q.key, { opciones: [...q.opciones, ""] })}>+ Opción</Btn>
-                    </div>
-                  )}
-                </div>
-              )}
-              <div className="m-wrap" style={{ display: "flex", gap: 18, alignItems: "center", fontSize: 13 }}>
-                <label>
-                  <input type="checkbox" disabled={bloqueadas} checked={q.privada} onChange={(e) => upd(q.key, { privada: e.target.checked, obligatoria: e.target.checked ? false : q.obligatoria })} /> Privada
-                </label>
-                <label style={{ color: q.privada ? C.muted : C.ink }}>
-                  <input type="checkbox" disabled={bloqueadas || q.privada} checked={!q.privada && q.obligatoria} onChange={(e) => upd(q.key, { obligatoria: e.target.checked })} /> Obligatoria
-                </label>
-                <span style={{ flex: 1 }} />
-                {!bloqueadas && <Btn small kind="danger" onClick={() => set("preguntas", f.preguntas.filter((x) => x.key !== q.key))}>Quitar</Btn>}
-              </div>
-              {q.privada && <p style={{ margin: 0, fontSize: 12, color: C.muted }}>Privada: no sale en la ficha de la vacante; el estudiante la ve al aplicar y puede dejarla en blanco.</p>}
-              {err(`preguntas.${i}`) && <p role="alert" style={{ margin: 0, fontSize: 12, color: C.red }}>{err(`preguntas.${i}`)}</p>}
-            </div>
-          ))}
-        </div>
-        {f.preguntas.length < 5 && !bloqueadas && (
-          <div style={{ marginTop: 10 }}>
-            <Btn onClick={() => set("preguntas", [...f.preguntas, nuevaQ()])}>+ Agregar pregunta</Btn>
+            )}
           </div>
         )}
       </div>
@@ -690,98 +836,334 @@ function Paso5({ f, set, err, bloqueadas }: PasoProps & { bloqueadas: boolean })
   );
 }
 
-/** Vista previa en un teléfono: la ficha (pasos 1–4) o lo que se pide al aplicar (paso 5, falla 22). */
-function Preview({ f, step, empresa }: { f: F; step: Step; empresa: { nombre: string; logo: string | null } }) {
-  const lugar = lugarYTipo({ ciudad: f.ciudad[0] ? { nombre: f.ciudad[0].nombre } : null, modalidad: f.modalidad, tipo: f.tipo });
-  const pago = sueldo(f.smin || null, f.smax || null, true);
-  const h3: CSSProperties = { margin: "14px 0 6px", fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: C.dark, fontWeight: 700 };
+/* ─── Paso 5 · Documentos y preguntas ────────────────────────────────────── */
+
+function Paso5({ f, set, err, bloqueadas }: PasoProps & { bloqueadas: boolean }) {
+  const upd = (k: string, patch: Partial<Q>) => set("preguntas", f.preguntas.map((q) => (q.key === k ? { ...q, ...patch } : q)));
+  const docs = (Object.keys(DOCUMENTO) as TipoDocumento[]).filter((d) => d !== "cv");
+  const qSort = useSortable<"q">({
+    lists: { q: f.preguntas.map((q) => q.key) },
+    axis: "y",
+    gap: 12,
+    onDrop: (_a, fi, _b, ti) => {
+      const qs = [...f.preguntas];
+      const [item] = qs.splice(fi, 1);
+      qs.splice(ti, 0, item);
+      set("preguntas", qs);
+    },
+  });
+  const docBtn = (label: string, on: boolean, onClick?: () => void) => (
+    <button
+      key={label}
+      type="button"
+      aria-pressed={on}
+      disabled={!onClick || bloqueadas}
+      onClick={onClick}
+      style={{ height: 36, padding: "0 14px", borderRadius: 18, border: `1px solid ${on ? C.forest : "#d6d6cf"}`, background: on ? C.forest : "#fff", color: on ? C.lime : C.ink, fontFamily: "inherit", fontSize: 13, fontWeight: on ? 700 : 400, cursor: !onClick || bloqueadas ? "default" : "pointer", transition: "background 150ms, color 150ms" }}
+    >
+      {label}
+    </button>
+  );
+  const puedeAgregar = f.preguntas.length < 5 && !bloqueadas;
   return (
-    <div style={{ width: 320, margin: "0 auto", height: 600, borderRadius: 40, border: "10px solid #0d0d0d", background: "#fff", overflow: "hidden", boxShadow: "0 24px 60px rgba(0,0,0,0.25)", display: "flex", flexDirection: "column" }}>
-      <div style={{ background: C.forest, color: C.off, padding: "22px 18px 16px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ width: 34, height: 34, borderRadius: 9, background: C.lime, color: C.forest, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13, overflow: "hidden" }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {empresa.logo ? <img src={empresa.logo} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : iniciales(empresa.nombre)}
-          </span>
-          <span style={{ fontSize: 13, opacity: 0.8 }}>{empresa.nombre}</span>
+    <>
+      {bloqueadas && <Notice tone="warn">Alguien ya aplicó a esta vacante: ya no se pueden cambiar las preguntas ni los documentos que pide.</Notice>}
+      <div style={{ background: "#f0ece0", borderRadius: 10, padding: 20 }}>
+        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, letterSpacing: "-0.02em" }}>Documentos que pedirás</h3>
+        <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>Los estudiantes subirán exactamente estos al postularse.</p>
+        {err("documentos") && <p role="alert" style={{ margin: "6px 0 0", fontSize: 12, color: C.red }}>{err("documentos")}</p>}
+        <div style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {docBtn("CV · siempre", true)}
+          {docs.map((d) => docBtn(DOCUMENTO[d], f.documentos.includes(d), () => set("documentos", f.documentos.includes(d) ? f.documentos.filter((x) => x !== d) : [...f.documentos, d])))}
         </div>
-        <p style={{ margin: "12px 0 4px", fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{f.titulo.trim() || "Título del puesto"}</p>
-        <p style={{ margin: 0, fontSize: 12, opacity: 0.75 }}>{lugar || "Lugar y tipo de puesto"}</p>
       </div>
-      <div style={{ flex: 1, overflowY: "auto", padding: "4px 18px 18px", fontSize: 13, lineHeight: 1.5, color: "#262626" }}>
-        {step === 5 ? (
-          <>
-            <p style={h3}>Documentos</p>
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {["CV", ...f.documentos.map((d) => DOCUMENTO[d])].map((d) => (
-                <li key={d}>{d}</li>
-              ))}
-            </ul>
-            <p style={h3}>Preguntas</p>
-            {f.preguntas.filter((q) => q.texto.trim()).length === 0 ? (
-              <p style={{ margin: 0, color: C.muted }}>Sin preguntas.</p>
-            ) : (
-              f.preguntas
-                .filter((q) => q.texto.trim())
-                .map((q, i) => (
-                  <div key={q.key} style={{ marginBottom: 10, padding: 10, borderRadius: 10, background: "#f5f5f0" }}>
-                    <p style={{ margin: 0, fontWeight: 700 }}>
-                      {i + 1}. {q.texto} {q.privada || !q.obligatoria ? <span style={{ fontWeight: 400, color: C.muted }}>(opcional)</span> : null}
-                    </p>
-                    <p style={{ margin: "4px 0 0", color: C.muted }}>
-                      {q.tipo === "si_no" ? "Sí · No" : q.tipo === "opcion_multiple" ? q.opciones.filter((o) => o.trim()).join(" · ") || "Opciones" : "Respuesta escrita"}
-                    </p>
+
+      <div>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
+          <span style={{ ...labelStyle, margin: 0 }}>Preguntas para el candidato</span>
+          <span style={{ fontSize: 12, color: C.muted }}>{f.preguntas.length} de 5</span>
+        </div>
+        <p style={{ margin: "0 0 14px", fontSize: 13, color: C.muted, lineHeight: 1.5 }}>
+          Los estudiantes ven las preguntas hasta que aplican, no en la ficha de la vacante. Marca «Obligatoria» en las que no pueden dejar en blanco.
+        </p>
+        {err("preguntas") && <p role="alert" style={{ margin: "0 0 8px", fontSize: 12, color: C.red }}>{err("preguntas")}</p>}
+        <ol ref={qSort.listRef("q")} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
+          {f.preguntas.map((q, i) => (
+            <li key={q.key} ref={qSort.itemRef("q", q.key)} style={{ background: "#fff", border: `1px solid ${err(`preguntas.${i}`) ? C.red : C.border}`, borderRadius: 8, padding: 20, display: "grid", gridTemplateColumns: "16px 1fr auto", gap: 14, alignItems: "start", ...qSort.itemStyle("q", i, false) }}>
+              <span role="button" aria-label={`Mover pregunta ${i + 1}`} onPointerDown={(e) => !bloqueadas && qSort.start(e, "q", i)} style={{ paddingTop: 14, cursor: bloqueadas ? "default" : "grab", touchAction: "none", color: "#a3a39d", display: "flex", justifyContent: "center", opacity: bloqueadas ? 0.4 : 1 }}>
+                <DotsHandle />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <input aria-label={`Pregunta ${i + 1}`} className="pv-in" disabled={bloqueadas} value={q.texto} onChange={(e) => upd(q.key, { texto: e.target.value })} placeholder="Ej. ¿Qué proyecto académico te ha retado más?" />
+                <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+                  <span style={{ position: "relative", display: "inline-block" }}>
+                    <select aria-label={`Tipo de respuesta de la pregunta ${i + 1}`} className="pv-qtype" disabled={bloqueadas} value={q.tipo} onChange={(e) => upd(q.key, { tipo: e.target.value as TipoPregunta, opciones: e.target.value === "opcion_multiple" ? (q.opciones.length ? q.opciones : ["", ""]) : [] })}>
+                      <option value="texto_libre">Texto libre</option>
+                      <option value="si_no">Sí / No</option>
+                      <option value="opcion_multiple">Opción múltiple</option>
+                    </select>
+                    <span aria-hidden style={{ position: "absolute", right: 2, top: 4, fontSize: 12, color: C.muted, pointerEvents: "none" }}>▾</span>
+                  </span>
+                  <label title="Si está marcada, el estudiante no puede enviar su postulación sin responderla." style={{ fontSize: 13, color: C.muted, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <input type="checkbox" disabled={bloqueadas} checked={q.obligatoria} onChange={(e) => upd(q.key, { obligatoria: e.target.checked, privada: false })} /> Obligatoria
+                  </label>
+                </div>
+                {q.tipo === "opcion_multiple" && (
+                  <div className="fade" style={{ marginTop: 14, borderLeft: `2px solid ${C.border}`, paddingLeft: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+                    {q.opciones.map((o, j) => (
+                      <div key={j} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flex: "none" }}><circle cx="7" cy="7" r="6" fill="none" stroke="#c9c9c3" strokeWidth="1.5" /></svg>
+                        <input aria-label={`Opción ${j + 1} de la pregunta ${i + 1}`} className="pv-in" disabled={bloqueadas} style={{ height: 38 }} value={o} onChange={(e) => upd(q.key, { opciones: q.opciones.map((x, k) => (k === j ? e.target.value : x)) })} placeholder={`Opción ${j + 1}`} />
+                        {q.opciones.length > 2 && !bloqueadas && (
+                          <button type="button" aria-label={`Quitar opción ${j + 1}`} onClick={() => upd(q.key, { opciones: q.opciones.filter((_, k) => k !== j) })} style={{ ...xBtn, color: C.muted }}>×</button>
+                        )}
+                      </div>
+                    ))}
+                    {q.opciones.length < 10 && !bloqueadas && (
+                      <button type="button" onClick={() => upd(q.key, { opciones: [...q.opciones, ""] })} style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: "4px 0", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: C.forest, cursor: "pointer" }}>
+                        + Agregar opción
+                      </button>
+                    )}
                   </div>
-                ))
-            )}
-          </>
-        ) : (
-          <>
-            {pago && <p style={{ margin: "12px 0 0", fontWeight: 700 }}>{pago}</p>}
-            {f.limite && <p style={{ margin: "2px 0 0", color: C.muted }}>Aplica antes del {fecha(f.limite)}</p>}
-            {f.descripcion.trim() && (
-              <>
-                <p style={h3}>La vacante</p>
-                <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{f.descripcion}</p>
-              </>
-            )}
-            {lineas(f.responsabilidades).length > 0 && (
-              <>
-                <p style={h3}>Qué harás</p>
-                <ul style={{ margin: 0, paddingLeft: 18 }}>{lineas(f.responsabilidades).map((r, i) => <li key={i}>{r}</li>)}</ul>
-              </>
-            )}
-            {(f.necesarias.length > 0 || f.suman.length > 0) && (
-              <>
-                <p style={h3}>Habilidades</p>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {[...f.necesarias, ...f.suman].map((h) => (
-                    <span key={h.id} style={{ padding: "3px 8px", borderRadius: 6, background: f.necesarias.includes(h) ? C.forest : "#ecece6", color: f.necesarias.includes(h) ? C.off : C.ink, fontSize: 12 }}>{h.nombre}</span>
+                )}
+                {err(`preguntas.${i}`) && <p role="alert" style={{ margin: "6px 0 0", fontSize: 12, color: C.red }}>{err(`preguntas.${i}`)}</p>}
+              </div>
+              {!bloqueadas && (
+                <button type="button" aria-label={`Eliminar pregunta ${i + 1}`} onClick={() => set("preguntas", f.preguntas.filter((x) => x.key !== q.key))} style={{ ...xBtn, color: C.muted, fontSize: 18, marginTop: 10 }}>
+                  ×
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
+        <button
+          type="button"
+          disabled={!puedeAgregar}
+          onClick={() => set("preguntas", [...f.preguntas, nuevaQ()])}
+          style={{ marginTop: 12, width: "100%", height: 48, border: "1px dashed #c9c9c3", borderRadius: 8, background: "transparent", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: puedeAgregar ? C.ink : "#a3a39d", cursor: puedeAgregar ? "pointer" : "not-allowed" }}
+        >
+          + Agregar pregunta
+        </button>
+        <p style={{ margin: "14px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.5 }}>
+          Las respuestas son visibles para todos los reclutadores de tu empresa. Si no agregas preguntas, los candidatos sólo enviarán su perfil y documentos.
+        </p>
+      </div>
+    </>
+  );
+}
+
+/* ─── Vista previa en el teléfono (diseño original, con los datos reales) ── */
+
+function FitTitle({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      let size = 58;
+      el.style.fontSize = `${size}px`;
+      while (el.scrollWidth > el.clientWidth + 1 && size > 28) {
+        size -= 2;
+        el.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    document.fonts?.ready.then(fit);
+  }, [text]);
+  const empty = !text.trim();
+  return (
+    <div ref={ref} style={{ width: "128%", transform: "scaleX(0.78)", transformOrigin: "0 0", fontSize: 58, fontWeight: 800, lineHeight: 0.86, letterSpacing: "-0.035em", textTransform: "uppercase", color: empty ? "rgba(245,245,240,0.3)" : C.off, wordBreak: "normal", overflowWrap: "normal" }}>
+      {empty ? "Título del puesto" : text}
+    </div>
+  );
+}
+
+const phLabel: CSSProperties = { margin: "28px 0 10px", fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase", color: "#b8c7b9" };
+
+function NumberedList({ items }: { items: string[] }) {
+  return (
+    <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
+      {items.map((t, i) => (
+        <li key={`${i}-${t}`} style={{ display: "grid", gridTemplateColumns: "36px 1fr", gap: 8, alignItems: "baseline" }}>
+          <span style={{ fontSize: 22, fontWeight: 800, color: C.lime, letterSpacing: "-0.03em" }}>{String(i + 1).padStart(2, "0")}</span>
+          <span style={{ fontSize: 15, lineHeight: 1.45 }}>{t}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+type EmpresaPreview = { nombre: string; logo_url: string | null; descripcion: string | null; industria: string | null; tamano: string | null; estado_verificacion: string };
+
+function PhonePreview({ f, step, empresa }: { f: F; step: Step; empresa: EmpresaPreview }) {
+  const verificada = empresa.estado_verificacion === "verificada";
+  const meta = [f.departamento.trim() || f.area[0]?.nombre, f.modalidad ? MODALIDAD[f.modalidad] : null, f.tipo ? TIPO_PUESTO[f.tipo] : null, f.horas && `${f.horas} hrs/semana`].filter(Boolean).join(" · ");
+  const lugar = f.modalidad === "remoto" ? "Remoto" : [f.colonia.trim(), f.ciudad[0]?.nombre].filter(Boolean).join(", ");
+  const pago = f.svisible ? sueldo(f.smin || null, f.smax || null, true) : "No visible";
+  const preguntas = f.preguntas.filter((q) => q.texto.trim());
+  const tiles = [
+    { label: "Sueldo", value: pago || "—", sub: pago && f.svisible ? "MXN / mes" : "" },
+    { label: "Horas", value: f.horas ? `${f.horas} h` : "—", sub: "por semana" },
+    { label: "Modalidad", value: f.modalidad ? MODALIDAD[f.modalidad] : "—", sub: f.modalidad === "remoto" ? "" : (f.ciudad[0]?.nombre ?? "") },
+    { label: "Cierra", value: f.limite ? fecha(f.limite) : "—", sub: "fecha límite" },
+  ];
+  const pill = (t: string, strong: boolean) => (
+    <li key={t} style={{ padding: "6px 10px", borderRadius: 6, fontSize: 13, fontWeight: strong ? 600 : 400, background: strong ? C.lime : "rgba(245,245,240,0.08)", color: strong ? C.ink : C.off }}>{t}</li>
+  );
+
+  return (
+    <div style={{ width: 410, height: 820, borderRadius: 46, background: C.ink, padding: 10, boxSizing: "border-box", boxShadow: "0 24px 56px rgba(0,0,0,0.22)", flex: "none" }}>
+      <div style={{ position: "relative", width: 390, height: 800, borderRadius: 36, overflow: "hidden", background: C.forest, color: C.off, display: "flex", flexDirection: "column" }}>
+        <div aria-hidden style={{ height: 28, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <span style={{ width: 40, height: 5, borderRadius: 3, background: "rgba(245,245,240,0.35)" }} />
+        </div>
+
+        <div className="pv-phone-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "8px 20px 140px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span aria-hidden style={{ width: 36, height: 36, borderRadius: 10, background: C.off, color: C.forest, fontSize: 15, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flex: "none", overflow: "hidden" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {empresa.logo_url ? <img src={empresa.logo_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : iniciales(empresa.nombre)}
+            </span>
+            <span style={{ fontSize: 14, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>{empresa.nombre}</span>
+            <span style={{ marginLeft: "auto", padding: "4px 10px", borderRadius: 999, background: "rgba(171,235,104,0.15)", color: C.lime, fontSize: 12, fontWeight: 600 }}>— match</span>
+          </div>
+
+          <div style={{ marginTop: 22 }}>
+            <FitTitle text={f.titulo} />
+          </div>
+
+          {verificada ? (
+            <p style={{ margin: "16px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: C.lime }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+              Empresa verificada
+            </p>
+          ) : (
+            <p style={{ margin: "16px 0 0", display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, color: "#b8c7b9" }}>
+              <span aria-hidden style={{ width: 7, height: 7, borderRadius: 4, background: C.amber }} />
+              En revisión
+            </p>
+          )}
+          {meta && <p style={{ margin: "8px 0 0", fontSize: 14, color: "#b8c7b9", lineHeight: 1.4 }}>{meta}</p>}
+          {lugar && (
+            <p style={{ margin: "4px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 14, color: "#b8c7b9" }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="9" r="2.5" /></svg>
+              {lugar}
+            </p>
+          )}
+
+          {step === 5 ? (
+            <>
+              {/* Paso 5: lo que verá al aplicar (falla 22) */}
+              <p style={phLabel}>Te pedirán</p>
+              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexWrap: "wrap", gap: 6 }}>{["CV", ...f.documentos.map((d) => DOCUMENTO[d])].map((d) => pill(d, d === "CV"))}</ul>
+              <p style={phLabel}>Preguntas del reclutador</p>
+              {preguntas.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 14, color: "rgba(245,245,240,0.4)" }}>Sin preguntas: sólo enviarán su perfil y documentos.</p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {preguntas.map((q, i) => (
+                    <div key={q.key} style={{ padding: "14px 16px", borderRadius: 16, background: "#1a4a1e" }}>
+                      <p style={{ margin: 0, fontSize: 15, fontWeight: 700, lineHeight: 1.35 }}>
+                        {i + 1}. {q.texto} {!q.obligatoria ? <span style={{ fontWeight: 400, color: "#b8c7b9" }}>(opcional)</span> : null}
+                      </p>
+                      <p style={{ margin: "6px 0 0", fontSize: 13, color: "#b8c7b9" }}>
+                        {q.tipo === "si_no" ? "Sí · No" : q.tipo === "opcion_multiple" ? q.opciones.filter((o) => o.trim()).join(" · ") || "Opciones" : "Respuesta escrita"}
+                      </p>
+                    </div>
                   ))}
                 </div>
-              </>
-            )}
-            {(f.carreras.length > 0 || f.semestre) && (
-              <>
-                <p style={h3}>Buscamos</p>
-                <p style={{ margin: 0 }}>{[f.carreras.map((c) => c.nombre).join(", "), f.semestre ? `desde ${f.semestre}.º semestre` : ""].filter(Boolean).join(" · ")}</p>
-              </>
-            )}
-            {lineas(f.beneficios).length > 0 && (
-              <>
-                <p style={h3}>Beneficios</p>
-                <ul style={{ margin: 0, paddingLeft: 18 }}>{lineas(f.beneficios).map((r, i) => <li key={i}>{r}</li>)}</ul>
-              </>
-            )}
-            {f.cultura.trim() && (
-              <>
-                <p style={h3}>Así es la vida aquí</p>
-                <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{f.cultura}</p>
-              </>
-            )}
-            {!f.descripcion.trim() && !pago && <p style={{ marginTop: 16, color: C.muted }}>Lo que escribas aparece aquí.</p>}
-          </>
-        )}
+              )}
+            </>
+          ) : (
+            <>
+              <div style={{ marginTop: 20, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {tiles.map((t) => (
+                  <div key={t.label} style={{ padding: "18px 16px", borderRadius: 16, background: "#1a4a1e", minWidth: 0 }}>
+                    <p style={{ margin: 0, fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: "#b8c7b9" }}>{t.label}</p>
+                    <p style={{ margin: "8px 0 0", fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.value}</p>
+                    {t.sub && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#b8c7b9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.sub}</p>}
+                  </div>
+                ))}
+              </div>
+              {(f.duracion || f.inicio) && (
+                <p style={{ margin: "12px 0 0", fontSize: 13, color: "#b8c7b9" }}>
+                  {[f.duracion && `Duración: ${f.duracion} ${f.duracion === "1" ? "mes" : "meses"}`, f.inicio && `Inicia el ${fecha(f.inicio)}`].filter(Boolean).join(" · ")}
+                </p>
+              )}
+
+              <p style={phLabel}>Tu postulación</p>
+              <p style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em" }}>Aún no te postulas</p>
+              <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+                {["Te interesa", "Aplicaste", "Entrevista", "Oferta"].map((x) => (
+                  <div key={x}>
+                    <span style={{ display: "block", height: 4, borderRadius: 2, background: "rgba(245,245,240,0.15)" }} />
+                    <span style={{ display: "block", marginTop: 6, fontSize: 11, color: "#b8c7b9" }}>{x}</span>
+                  </div>
+                ))}
+              </div>
+              <p style={{ margin: "14px 0 0", fontSize: 13, color: "#d4ddd4", lineHeight: 1.45 }}>
+                Te pedirán: {["CV", ...f.documentos.map((d) => DOCUMENTO[d])].join(", ")}
+                {preguntas.length > 0 && ` · ${preguntas.length} ${preguntas.length === 1 ? "pregunta" : "preguntas"} del reclutador`}
+              </p>
+
+              <p style={phLabel}>Descripción</p>
+              {f.descripcion.trim() ? (
+                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{f.descripcion}</p>
+              ) : (
+                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "rgba(245,245,240,0.4)" }}>Aquí aparecerá la descripción del puesto (paso 4).</p>
+              )}
+
+              {lineas(f.responsabilidades).length > 0 && (
+                <>
+                  <p style={phLabel}>Responsabilidades</p>
+                  <NumberedList items={lineas(f.responsabilidades)} />
+                </>
+              )}
+
+              {f.ideal.trim() && (
+                <>
+                  <p style={phLabel}>Buscamos a alguien</p>
+                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55 }}>{f.ideal}</p>
+                </>
+              )}
+
+              {lineas(f.beneficios).length > 0 && (
+                <>
+                  <p style={phLabel}>Beneficios</p>
+                  <NumberedList items={lineas(f.beneficios)} />
+                </>
+              )}
+
+              <p style={phLabel}>Para quién</p>
+              <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{f.semestre ? `Desde ${f.semestre}.º semestre` : "Cualquier semestre"}</p>
+              {f.carreras.length > 0 && <p style={{ margin: "4px 0 0", fontSize: 14, color: "#d4ddd4", lineHeight: 1.45 }}>{f.carreras.map((c) => c.nombre).join(" · ")}</p>}
+              <p style={{ margin: "4px 0 0", fontSize: 13, color: "#b8c7b9", lineHeight: 1.45 }}>{f.universidades.length ? `Preferencia: ${f.universidades.map((u) => u.detalle || u.nombre).join(", ")}` : "Cualquier universidad"}</p>
+
+              <p style={phLabel}>Sobre la empresa</p>
+              <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{empresa.nombre}</p>
+              {empresa.descripcion && <p style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.55, color: "#d4ddd4" }}>{empresa.descripcion}</p>}
+              <p style={{ margin: "6px 0 0", fontSize: 13, color: "#b8c7b9" }}>{[empresa.industria, empresa.tamano].filter(Boolean).join(" · ")}</p>
+
+              {f.cultura.trim() && (
+                <div style={{ marginTop: 24, background: "#1a4a1e", borderRadius: 12, padding: 20 }}>
+                  <p style={{ ...phLabel, margin: "0 0 10px" }}>Así es la vida aquí</p>
+                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{f.cultura}</p>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "14px 20px 30px", background: C.forest, borderTop: "1px solid rgba(245,245,240,0.10)", display: "flex", alignItems: "center", gap: 12 }}>
+          {step === 5 ? (
+            <span style={{ flex: 1, height: 52, borderRadius: 16, background: C.lime, color: C.ink, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 700 }}>Enviar postulación</span>
+          ) : (
+            <>
+              <span style={{ height: 52, padding: "0 16px", border: `1.5px solid ${C.off}`, borderRadius: 16, display: "inline-flex", alignItems: "center", fontSize: 15, fontWeight: 600, boxSizing: "border-box" }}>Guardar</span>
+              <span style={{ flex: 1, height: 52, borderRadius: 16, background: C.lime, color: C.ink, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 700 }}>Me interesa</span>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

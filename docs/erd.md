@@ -24,7 +24,7 @@ erDiagram
     ESTUDIANTE ||--o{ ESTUDIANTE_MODALIDAD : "prefiere"
     ESTUDIANTE ||--o{ ESTUDIANTE_CIUDAD_DESEADA : "quiere trabajar en"
     CIUDAD ||--o{ ESTUDIANTE_CIUDAD_DESEADA : ""
-    ESTUDIANTE ||--o{ ESTUDIANTE_HABILIDAD : "domina o conoce"
+    ESTUDIANTE ||--o{ ESTUDIANTE_HABILIDAD : "domina, conoce o básico"
     HABILIDAD ||--o{ ESTUDIANTE_HABILIDAD : ""
     ESTUDIANTE ||--o{ ESTUDIANTE_IDIOMA : "habla"
     IDIOMA ||--o{ ESTUDIANTE_IDIOMA : ""
@@ -180,7 +180,7 @@ erDiagram
     ESTUDIANTE_HABILIDAD {
         uuid estudiante_id PK, FK
         int habilidad_id PK, FK
-        enum nivel "domina, conoce"
+        enum nivel "domina, conoce, basico"
     }
     ESTUDIANTE_IDIOMA {
         uuid estudiante_id PK, FK

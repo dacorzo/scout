@@ -37,7 +37,7 @@ CREATE TYPE papel_reclutador     AS ENUM ('administrador', 'miembro');
 CREATE TYPE tipo_puesto          AS ENUM ('practicas_profesionales', 'medio_tiempo', 'tiempo_completo', 'proyecto');
 CREATE TYPE modalidad_trabajo    AS ENUM ('hibrido', 'remoto', 'presencial');
 CREATE TYPE tipo_habilidad       AS ENUM ('tecnica', 'blanda');
-CREATE TYPE nivel_habilidad      AS ENUM ('domina', 'conoce');
+CREATE TYPE nivel_habilidad      AS ENUM ('domina', 'conoce', 'basico');  -- versión 6: 'basico' (Básico · conoce = Intermedio · domina = Avanzado)
 CREATE TYPE nivel_idioma         AS ENUM ('nativo', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2');
 CREATE TYPE tipo_documento       AS ENUM ('cv', 'carta_recomendacion', 'carta_motivacion', 'kardex',
                                           'portafolio', 'comprobante_inscripcion');
@@ -581,6 +581,9 @@ CREATE TABLE entrevista (
     duracion_min    SMALLINT NOT NULL DEFAULT 30 CHECK (duracion_min > 0),
     modalidad       modalidad_entrevista NOT NULL DEFAULT 'videollamada',
     enlace          TEXT,                                    -- liga de la videollamada
+    mensaje         VARCHAR(1000),                           -- versión 7: lo que la empresa le escribe al estudiante
+    preparacion     VARCHAR(1000),                           -- versión 7: cómo prepararse (una idea por renglón)
+    estudiante_agendo_en TIMESTAMPTZ,                        -- versión 7: avisó «Ya agendé» (la hora la pone la empresa)
     estado          estado_entrevista NOT NULL DEFAULT 'por_agendar',
     creada_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (estado <> 'por_agendar' OR enlace_agenda IS NOT NULL),

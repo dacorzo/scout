@@ -1,14 +1,16 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 
+import { RefreshScroll } from "@/components/RefreshScroll";
 import { StudentJobSheet } from "@/components/StudentJobSheet";
 import { colors, fonts } from "@/constants/theme";
 import { applicationStatus, type AppStatus } from "@/lib/application-status";
+import { refreshAll } from "@/lib/auth";
 import { findJob, type Job } from "@/lib/jobs";
 import { rise, tabIn } from "@/lib/motion";
 import { isPriority, savedIds, store, useStudent } from "@/lib/student-store";
@@ -71,7 +73,7 @@ export default function Saved() {
         </View>
       </Animated.View>
 
-      <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+      <RefreshScroll key={tab} onRefresh={() => refreshAll({ feed: false })} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
         {filtered.length === 0 ? (
           <Animated.View entering={rise(0, 300)} style={styles.empty}>
             <View style={styles.emptyArt} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Text style={{ fontSize: 36 }}>🔖</Text></View>
@@ -99,7 +101,7 @@ export default function Saved() {
             )}
           </>
         )}
-      </ScrollView>
+      </RefreshScroll>
 
       <StudentJobSheet jobId={openId} onClose={() => setOpenId(null)} onOpenJob={setOpenId} closeOnRemove />
     </View>

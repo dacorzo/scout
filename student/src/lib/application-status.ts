@@ -9,7 +9,7 @@ import type { StudentState } from "@/lib/student-store";
  * its label, colour, how far along the 4-step bar it is, and which screen it opens.
  */
 
-export type AppKind = "interest" | "applied" | "interview" | "booked" | "offer" | "accepted" | "declined" | "closed";
+export type AppKind = "invited" | "interest" | "applied" | "interview" | "booked" | "offer" | "accepted" | "declined" | "closed";
 
 export type AppStatus = {
   jobId: string;
@@ -35,12 +35,14 @@ export function applicationStatus(s: StudentState, jobId: string): AppStatus | n
     return s.interviews[jobId] === "booked"
       ? { jobId, kind: "booked", label: "Agendada", color: YELLOW, stage: 3, at }
       : { jobId, kind: "interview", label: "Entrevista", color: YELLOW, stage: 3, at };
-  if (app.stage === 2) return { jobId, kind: "applied", label: "Postulada", color: colors.textMuted, stage: 2, at };
+  if (app.stage === 2) return { jobId, kind: "applied", label: "Aplicaste", color: colors.textMuted, stage: 2, at };
+  // The company invited the student: it waits for "Confirmar aplicación"
+  if (s.invites[jobId]) return { jobId, kind: "invited", label: "Te invitaron", color: colors.lime, stage: 1, at };
   return { jobId, kind: "interest", label: "Te interesa", color: colors.textMuted, stage: 1, at };
 }
 
 // What needs the student first: an offer to answer, an interview to book, then the rest
-const PRIORITY: Record<AppKind, number> = { offer: 0, interview: 1, booked: 2, accepted: 3, applied: 4, interest: 5, declined: 6, closed: 7 };
+const PRIORITY: Record<AppKind, number> = { offer: 0, invited: 1, interview: 2, booked: 3, accepted: 4, applied: 5, interest: 6, declined: 7, closed: 8 };
 
 /** Every application (incl. closed ones), most urgent first */
 export function applications(s: StudentState): AppStatus[] {
@@ -55,10 +57,12 @@ export function applications(s: StudentState): AppStatus[] {
 export const isActive = (a: AppStatus) => a.kind !== "closed" && a.kind !== "declined";
 
 /** The screen an application opens, if it has its own (otherwise the vacancy detail) */
-export function statusScreen(a: AppStatus): { pathname: "/interview" | "/offer" | "/closed"; params: { id: string } } | null {
+export function statusScreen(a: AppStatus, s?: StudentState): { pathname: "/interview" | "/offer" | "/closed"; params: { id: string } } | null {
   const params = { id: a.jobId };
-  if ((a.kind === "interview" || a.kind === "booked") && INTERVIEWS[a.jobId]) return { pathname: "/interview", params };
-  if ((a.kind === "offer" || a.kind === "accepted" || a.kind === "declined") && OFFERS[a.jobId]) return { pathname: "/offer", params };
+  // Real accounts: every application with a postulación has its interview and offer in the backend
+  const live = s?.account === "live" && !!s.pids[a.jobId];
+  if ((a.kind === "interview" || a.kind === "booked") && (INTERVIEWS[a.jobId] || live)) return { pathname: "/interview", params };
+  if ((a.kind === "offer" || a.kind === "accepted" || a.kind === "declined") && (OFFERS[a.jobId] || live)) return { pathname: "/offer", params };
   if (a.kind === "closed" && CLOSURES[a.jobId]) return { pathname: "/closed", params };
   return null;
 }

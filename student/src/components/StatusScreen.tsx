@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -29,15 +30,24 @@ export function StatusHeader({ onBack, label, bg, color }: { onBack: () => void;
   );
 }
 
-export function CompanyRow({ company, role, bg, color }: { company: string; role: string; bg: string; color: string }) {
-  return (
-    <View style={styles.companyRow}>
-      <View style={[styles.avatar, { backgroundColor: bg }]}><Text style={[styles.avatarText, { color }]}>{company[0]}</Text></View>
+/** Company logo (or its initial) + name + role. With `onPress`, it opens the company's profile. */
+export function CompanyRow({ company, role, bg, color, logo, onPress }: { company: string; role: string; bg: string; color: string; logo?: string | null; onPress?: () => void }) {
+  const body = (
+    <>
+      <View style={[styles.avatar, { backgroundColor: bg, overflow: "hidden" }]}>
+        {logo ? <Image source={{ uri: logo }} contentFit="cover" style={StyleSheet.absoluteFill} /> : <Text style={[styles.avatarText, { color }]}>{company[0]}</Text>}
+      </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={styles.company}>{company}</Text>
+        <Text style={[styles.company, onPress && { color: colors.lime }]}>{company}{onPress ? " ›" : ""}</Text>
         <Text style={styles.role}>{role}</Text>
       </View>
-    </View>
+    </>
+  );
+  if (!onPress) return <View style={styles.companyRow}>{body}</View>;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={`Ver perfil de ${company}`} style={({ pressed }) => [styles.companyRow, pressed && { opacity: 0.7 }]}>
+      {body}
+    </Pressable>
   );
 }
 

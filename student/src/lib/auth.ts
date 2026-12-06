@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/api";
-import { fetchActivity, fetchDocuments, profileFromYo, signOut, whereTo, type Yo } from "@/lib/live";
+import { fetchActivity, fetchDocuments, fetchFeed, fetchNotifications, fetchViews, profileFromYo, signOut, whereTo, type Yo } from "@/lib/live";
 import { store } from "@/lib/student-store";
 
 /**
@@ -15,8 +15,36 @@ export async function enterLive(): Promise<"home" | "register" | "signed_out"> {
 
 export async function startLiveFrom(yo: Yo) {
   const profile = profileFromYo(yo);
-  profile.documents = await fetchDocuments().catch(() => []);
-  store.startLive(profile, yo.foto_url);
+  profile.documents = [...(await fetchDocuments().catch(() => [])), ...profile.documents]; // files, then links
+  store.startLive(profile, yo.foto_url, yo.portada_url);
+  await refreshAll({ feed: false });
+}
+
+/**
+ * Pull to refresh, sign in and coming back to the app: what the student did and what companies
+ * did since (invitations, interviews, notifications). `feed: true` also reloads Descubrir.
+ * The example account has nothing to load, so it only waits a moment.
+ */
+export async function refreshAll({ feed = true }: { feed?: boolean } = {}) {
+  if (store.get().account !== "live") return new Promise((r) => setTimeout(r, 600));
+  const [activity, notifs, jobs, views] = await Promise.all([
+    fetchActivity().catch(() => null),
+    fetchNotifications().catch(() => null),
+    feed ? fetchFeed().catch(() => null) : Promise.resolve(null),
+    fetchViews().catch(() => null),
+  ]);
+  if (activity) store.setActivity(activity);
+  if (views) store.setViews(views);
+  if (notifs) store.setNotifs(notifs.notifs, notifs.read);
+  if (jobs) store.setFeed(jobs);
+}
+
+/**
+ * After the profile changes, the match of every vacancy can change: Descubrir loads its feed
+ * again and saved vacancies / applications come back with their new match.
+ */
+export async function refreshMatches() {
+  store.setFeed(null);
   const activity = await fetchActivity().catch(() => null);
   if (activity) store.setActivity(activity);
 }

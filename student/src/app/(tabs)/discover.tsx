@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,12 +12,26 @@ import { InterestModal } from "@/components/InterestModal";
 import { JobDetailSheet } from "@/components/JobDetailSheet";
 import { ScoutMark } from "@/components/ScoutMark";
 import { colors, fonts } from "@/constants/theme";
-import { JOBS, NO_FILTERS, filterCount, filterJobs, type Filters, type Job } from "@/lib/jobs";
+import { JOBS, NO_FILTERS, filterCount, filterJobs, findJob, type Filters, type Job } from "@/lib/jobs";
 import { EASE_OUT, tabIn } from "@/lib/motion";
+import { refreshAll } from "@/lib/auth";
+import { exito } from "@/lib/haptics";
 import { fetchFeed } from "@/lib/live";
-import { isPriority, savedIds, store, useStudent } from "@/lib/student-store";
+import { SUPER_LIKES_PER_WEEK, isPriority, store, superLikesLeft, useStudent, type StudentState } from "@/lib/student-store";
 
 type ViewMode = "stack" | "grid";
+const NO_JOBS: Job[] = []; // live feed still loading
+const TABS = ["Para ti", "Guardadas", "Aplicadas", "Descartadas"] as const;
+type Tab = (typeof TABS)[number];
+const EMPTY: Record<Tab, { title: string; body: string }> = {
+  "Para ti": { title: "Viste todas las vacantes", body: "Ajusta tus filtros para ver más." },
+  Guardadas: { title: "Nada guardado", body: "Desliza una vacante a la derecha para guardarla." },
+  Aplicadas: { title: "Aún no aplicas", body: "Toca la estrella o «Me interesa» en una vacante." },
+  Descartadas: { title: "Nada descartado", body: "Las vacantes que descartes con la X quedan aquí." },
+};
+
+/** Already acted on: saved, applied to, declined, closed or discarded (none of these go in the deck or «Para ti») */
+const handled = (s: StudentState, id: string) => !!s.saved[id] || !!s.apps[id] || s.declined.includes(id) || s.closed.includes(id) || s.discarded.includes(id);
 type Action = "discard" | "save" | "sent";
 const ACTION: Record<SwipeDir, Action> = { left: "discard", right: "save", up: "sent" };
 
@@ -54,23 +68,10 @@ export default function Discover() {
     if (career) router.setParams({ career: undefined });
   }, [career]);
 
-  // The deck skips vacancies already saved, applied to or declined. Taken as a snapshot (when the
-  // screen opens or the deck restarts) so saving a card doesn't pull it out from under the index.
-  const [skip, setSkip] = useState(() => new Set([...savedIds(student), ...student.declined, ...student.closed]));
-  // Live accounts: the backend's feed (already personal: no saved, applied or declined ones)
+  // Live accounts: the backend's feed (no applied or discarded ones; saved ones are left out here)
   const isLive = student.account === "live";
-  const source = isLive ? (student.feed ?? []) : JOBS;
-  const load = () => {
-    if (!isLive) return;
-    fetchFeed()
-      .then((feed) => {
-        store.setFeed(feed);
-        setIndex(0);
-        setHistory([]);
-        setUndoUntil(0);
-      })
-      .catch(() => null);
-  };
+  // NO_JOBS, not a new [] each render: the deck rebuilds whenever `source` changes
+  const source = isLive ? (student.feed ?? NO_JOBS) : JOBS;
   const needsFeed = isLive && student.feed === null;
   useEffect(() => {
     if (!needsFeed) return;
@@ -78,7 +79,54 @@ export default function Discover() {
       .then(store.setFeed)
       .catch(() => null);
   }, [needsFeed]);
-  const jobs = filterJobs(source, filters).filter((j) => !skip.has(j.id) && !student.declined.includes(j.id));
+
+  // The deck's order, taken when the screen opens, the feed arrives, filters change or it restarts,
+  // without what the student already acted on. A snapshot, so saving a card doesn't pull it out
+  // from under the index.
+  const build = () => filterJobs(source, filters).filter((j) => !handled(student, j.id)).map((j) => j.id);
+  const [order, setOrder] = useState<string[]>(build);
+  const [epoch, setEpoch] = useState(0);
+  const [builtFrom, setBuiltFrom] = useState({ source, filters, epoch });
+  if (builtFrom.source !== source || builtFrom.filters !== filters || builtFrom.epoch !== epoch) {
+    setBuiltFrom({ source, filters, epoch });
+    setOrder(build());
+    setIndex(0);
+    setHistory([]);
+    setUndoUntil(0);
+  }
+
+  // Taken out of Guardadas (here or in Guardadas): back on the stack, as the next card
+  const [savedBefore, setSavedBefore] = useState(student.saved);
+  if (savedBefore !== student.saved) {
+    setSavedBefore(student.saved);
+    const gone = Object.keys(savedBefore).filter((id) => !student.saved[id] && !handled(student, id));
+    const ahead = new Set(order.slice(index));
+    const back = gone.filter((id) => !ahead.has(id));
+    if (back.length) setOrder([...order.slice(0, index), ...back, ...order.slice(index)]);
+  }
+
+  const byId = new Map(source.map((j) => [j.id, j]));
+  const jobOf = (id: string) => byId.get(id) ?? findJob(id);
+  const jobs = order.map(jobOf).filter((j): j is Job => !!j && !student.declined.includes(j.id));
+
+  // Grid: the same vacancies split in tabs. «Para ti» leaves out everything already acted on.
+  const [tab, setTab] = useState<Tab>("Para ti");
+  const byNewest = (ids: string[], at: (id: string) => number) => [...ids].sort((a, b) => at(b) - at(a));
+  const lists: Record<Tab, Job[]> = {
+    "Para ti": filterJobs(source, filters).filter((j) => !handled(student, j.id)),
+    Guardadas: filterJobs(
+      byNewest(Object.keys(student.saved).filter((id) => !student.apps[id]), (id) => student.saved[id].at).map(jobOf).filter((j): j is Job => !!j),
+      filters,
+    ),
+    Aplicadas: filterJobs(
+      byNewest(Object.keys(student.apps).filter((id) => !student.declined.includes(id)), (id) => student.apps[id].at).map(jobOf).filter((j): j is Job => !!j),
+      filters,
+    ),
+    Descartadas: filterJobs(
+      student.discarded.filter((id) => !student.saved[id] && !student.apps[id]).map(jobOf).filter((j): j is Job => !!j),
+      filters,
+    ),
+  };
   const badge = filterCount(filters);
   const last = history[history.length - 1];
 
@@ -91,7 +139,12 @@ export default function Discover() {
     if (!exiting) return;
     const job = jobs[index];
     setHistory((h) => [...h, { id: job.id, action: ACTION[exiting] }]);
-    if (exiting === "right") store.save(job.id); // "sent" was already recorded by "Me interesa"
+    if (exiting === "right") store.save(job.id);
+    // Swiped up: a Super like, sent now (from ★ / "Me interesa" it was already sent with its text)
+    if (exiting === "up" && !store.get().apps[job.id]) {
+      store.apply(job.id, "", true);
+      exito();
+    }
     if (exiting === "left") store.discard(job.id);
     setIndex((i) => i + 1);
     setExiting(null);
@@ -107,11 +160,12 @@ export default function Discover() {
     setUndoUntil(0);
   };
   const restart = () => {
-    if (isLive) load();
-    setSkip(new Set([...savedIds(student), ...student.declined, ...student.closed]));
-    setIndex(0);
-    setHistory([]);
-    setUndoUntil(0);
+    // Live: a fresh feed (the deck rebuilds when it arrives); either way, start over now
+    if (isLive)
+      fetchFeed()
+        .then(store.setFeed)
+        .catch(() => null);
+    setEpoch((e) => e + 1);
   };
 
   // ── View switch: content fades down out (150ms), swaps, fades back in (300ms) ──
@@ -193,13 +247,32 @@ export default function Discover() {
       <Animated.View entering={tabIn(550, 80)} style={{ flex: 1 }}>
         <Animated.View style={[{ flex: 1, paddingTop: 0 }, contentStyle]}>
           {grid ? (
-            <JobGrid jobs={jobs} onOpen={openJob} />
+            <>
+              <View style={styles.tabs} accessibilityRole="tablist">
+                {TABS.map((t) => {
+                  const on = t === tab;
+                  const n = lists[t].length;
+                  return (
+                    <Pressable key={t} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={`${t}, ${n}`} style={styles.tab}>
+                      <Text style={[styles.tabText, on && { color: colors.offWhite }]} numberOfLines={1}>
+                        {t}
+                        {t !== "Para ti" && n > 0 ? <Text style={styles.tabCount}> {n}</Text> : null}
+                      </Text>
+                      {on && <View style={styles.underline} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <JobGrid key={tab} jobs={lists[tab]} onOpen={openJob} onRefresh={() => refreshAll()} empty={EMPTY[tab]} featureBest={tab === "Para ti"} />
+            </>
           ) : (
             <Deck
               jobs={jobs}
               index={index}
               exiting={exiting}
               onSwipe={swipe}
+              canSuperLike={superLikesLeft(student) > 0}
+              onNoSuperLikes={() => Alert.alert("Sin Super likes esta semana", `Ya usaste tus ${SUPER_LIKES_PER_WEEK} Super likes de esta semana. Puedes guardar la vacante o mostrar interés sin prioridad.`)}
               onSuperLike={() => jobs[index] && setStarJob(jobs[index])}
               onExited={exited}
               onOpen={openJob}
@@ -225,6 +298,10 @@ export default function Discover() {
         onRemove={() => sheetJob && store.remove(sheetJob.id)}
         onTogglePriority={() => sheetJob && store.togglePriority(sheetJob.id)}
         onApplied={() => sheetJob && leaveDeck(sheetJob, "up")}
+        onCompleteApplication={(j) => {
+          setSheetJob(null);
+          router.push({ pathname: "/apply", params: { id: j.id } });
+        }}
         onDecline={(job) => {
           store.decline(job.id);
           setSheetJob(null);
@@ -263,4 +340,9 @@ const styles = StyleSheet.create({
   filtersText: { fontFamily: fonts.bold, fontSize: 15, color: colors.offWhite },
   badge: { position: "absolute", top: -7, right: -5, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: colors.lime, alignItems: "center", justifyContent: "center" },
   badgeText: { fontFamily: fonts.black, fontSize: 12, color: colors.ink },
+  tabs: { marginTop: 12, paddingHorizontal: 20, flexDirection: "row", gap: 18, borderBottomWidth: 1, borderColor: "rgba(245,245,240,0.12)" },
+  tab: { paddingTop: 6, paddingBottom: 10 },
+  tabText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.textMuted },
+  tabCount: { fontFamily: fonts.regular, fontSize: 13, color: colors.textMuted },
+  underline: { position: "absolute", left: 0, right: 0, bottom: -1, height: 2, borderRadius: 1, backgroundColor: colors.lime },
 });

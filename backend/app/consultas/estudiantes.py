@@ -188,7 +188,18 @@ def resumen(conexion: Connection, estudiante_id: UUID) -> dict:
         text("""SELECT vistas_semana, empresas_semana, postulaciones_activas, entrevistas, vacantes_guardadas,
                        prioridades_disponibles, horas_tipicas_respuesta
                   FROM resumen_estudiante WHERE estudiante_id = :e"""), {"e": estudiante_id}).mappings().one()
-    return dict(fila)
+    return {**dict(fila), "vistas_por_dia": vistas_por_dia(conexion, estudiante_id)}
+
+
+def vistas_por_dia(conexion: Connection, estudiante_id: UUID) -> list[int]:
+    """Vistas al perfil de los últimos 7 días (hora de la Ciudad de México), del más viejo a hoy."""
+    return list(conexion.execute(
+        text("""SELECT count(vp.id) FROM generate_series(
+                         (now() AT TIME ZONE 'America/Mexico_City')::date - 6,
+                         (now() AT TIME ZONE 'America/Mexico_City')::date, INTERVAL '1 day') AS d
+                  LEFT JOIN vista_perfil vp ON vp.estudiante_id = :e
+                       AND (vp.vista_en AT TIME ZONE 'America/Mexico_City')::date = d::date
+                 GROUP BY d ORDER BY d"""), {"e": estudiante_id}).scalars())
 
 
 # --- Documentos ------------------------------------------------------------------------

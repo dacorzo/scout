@@ -11,13 +11,40 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { DocsEditor } from "@/components/DocsEditor";
 import { useDocumentPreview } from "@/components/DocumentPreview";
 import { EditProfileSheet } from "@/components/EditProfileSheet";
+import { RefreshScroll } from "@/components/RefreshScroll";
+import { StudentJobSheet } from "@/components/StudentJobSheet";
 import { colors, fonts } from "@/constants/theme";
 import { rise } from "@/lib/motion";
-import { LEVELS, profileCompletion, type SkillLevel } from "@/lib/profile-data";
+import { LEVELS, profileCompletion, rangeLabel, type Profile, type ProfileDoc, type SkillLevel } from "@/lib/profile-data";
 import { errorMessage } from "@/lib/api";
-import { logOut } from "@/lib/auth";
-import { uploadProfileImage } from "@/lib/live";
-import { savedIds, store, superLikesLeft, useStudent } from "@/lib/student-store";
+import { logOut, refreshAll, refreshMatches } from "@/lib/auth";
+import { findJob } from "@/lib/jobs";
+import { saveProfile, uploadProfileImage } from "@/lib/live";
+import { SUPER_LIKES_PER_WEEK, isPriority, savedIds, store, superLikesLeft, useStudent, type StudentState } from "@/lib/student-store";
+
+/** Vacancies the student marked as prioridad (Super like), newest first */
+const priorityIds = (s: StudentState) =>
+  [...new Set([...Object.keys(s.saved), ...Object.keys(s.apps)])]
+    .filter((id) => isPriority(s, id) && !s.declined.includes(id) && !s.closed.includes(id))
+    .sort((a, b) => (s.apps[b]?.at ?? s.saved[b]?.at ?? 0) - (s.apps[a]?.at ?? s.saved[a]?.at ?? 0));
+
+// Real accounts: one save at a time, so quick edits reach the backend in order
+let saving: Promise<unknown> = Promise.resolve();
+
+/** Saves the profile to the backend (the screen already shows it) and brings back what the backend kept */
+function persist(prev: Profile, next: Profile) {
+  saving = saving
+    .then(() => saveProfile(prev, next))
+    .then(({ profile, warnings }) => {
+      store.setProfile({ profile });
+      if (warnings.length) Alert.alert("Guardamos tu perfil, con un detalle", warnings.join("\n"));
+      void refreshMatches(); // a new skill or modalidad changes every match
+    })
+    .catch((e) => {
+      store.setProfile({ profile: prev });
+      Alert.alert("No pudimos guardar tus cambios", errorMessage(e));
+    });
+}
 
 const COVER_H = 340; // cover photo / gradient behind the hero
 const GUTTER = 16;
@@ -33,6 +60,10 @@ export default function ProfileScreen() {
   const [docsOpen, setDocsOpen] = useState(false); // "Editar" on Documentos
   const { preview, viewer } = useDocumentPreview();
   const [editOpen, setEditOpen] = useState(false);
+  const [prioritiesOpen, setPrioritiesOpen] = useState(false);
+  const [openJob, setOpenJob] = useState<string | null>(null);
+  // Opening a vacancy from the Prioridades sheet waits until the sheet has closed
+  const afterPriorities = useRef<(() => void) | null>(null);
   // "Completar" on Inicio lands here with ?edit=1, which also opens Editar perfil
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const editing = editOpen || edit === "1";
@@ -63,7 +94,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+      <RefreshScroll onRefresh={() => refreshAll({ feed: false })} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
         {/* ── Cover ── */}
         <View style={[StyleSheet.absoluteFill, { height: COVER_H }]} pointerEvents="none">
           {cover && <Image source={{ uri: cover }} contentFit="cover" style={StyleSheet.absoluteFill} />}
@@ -92,9 +123,11 @@ export default function ProfileScreen() {
 
         {/* ── Hero ── */}
         <Animated.View entering={enter()} style={styles.hero}>
-          <View style={styles.sticker}>
-            <Text style={styles.stickerText}>Perfil {completion}% completo</Text>
-          </View>
+          {completion < 100 && (
+            <View style={styles.sticker}>
+              <Text style={styles.stickerText}>Perfil {completion}% completo</Text>
+            </View>
+          )}
           <View style={styles.ring}>
             <View style={styles.avatar}>
               {photo ? <Image source={{ uri: photo }} contentFit="cover" style={StyleSheet.absoluteFill} /> : <Text style={styles.initials}>{p.initials}</Text>}
@@ -111,7 +144,7 @@ export default function ProfileScreen() {
           <Tile value={active} label="Postulaciones activas" lime />
           <Tile value={saved} label="Vacantes guardadas" />
           <Tile value={`${completion}%`} label="Perfil completo" />
-          <Tile value={superLikesLeft(student)} label="Prioridades esta semana" />
+          <Tile value={superLikesLeft(student)} label="Prioridades disponibles esta semana" onPress={() => setPrioritiesOpen(true)} />
         </Animated.View>
 
         {/* ── Sobre mí ── */}
@@ -173,7 +206,7 @@ export default function ProfileScreen() {
                 <View style={{ flex: 1, minWidth: 0, paddingBottom: last ? 0 : 22 }}>
                   {e.period ? <Text style={[styles.period, { color: e.current ? colors.lime : colors.offWhite }]}>{e.period}</Text> : null}
                   <Text style={[styles.expCompany, !e.period && { marginTop: 4 }]}>{e.company}</Text>
-                  <Text style={styles.expRole}>{e.role}</Text>
+                  <Text style={styles.expRole}>{[e.role, rangeLabel(e.start, e.end, e.current)].filter(Boolean).join(" · ")}</Text>
                   {e.desc ? <Text style={styles.expDesc}>{e.desc}</Text> : null}
                 </View>
               </View>
@@ -214,12 +247,19 @@ export default function ProfileScreen() {
           {p.skills.blandas.length > 0 && <Text style={[styles.skillGroup, { marginTop: 20 }]}>Blandas</Text>}
           {p.skills.blandas.map((s) => <SkillRow key={s.name} {...s} />)}
         </Animated.View>
-      </ScrollView>
+      </RefreshScroll>
 
       <BottomSheet open={docsOpen} onClose={() => setDocsOpen(false)} label="Documentos">
         <View style={{ paddingBottom: 8, gap: 14 }}>
           <Text style={styles.sheetTitle} accessibilityRole="header">Documentos</Text>
-          <DocsEditor docs={p.documents} onChange={(documents) => store.setProfile({ profile: { ...p, documents } })} />
+          <DocsEditor
+            docs={p.documents}
+            onChange={(documents: ProfileDoc[]) => {
+              const next = { ...p, documents };
+              store.setProfile({ profile: next });
+              if (student.account === "live") persist(p, next);
+            }}
+          />
         </View>
       </BottomSheet>
       {viewer}
@@ -249,6 +289,50 @@ export default function ProfileScreen() {
         </View>
       </BottomSheet>
 
+      <BottomSheet
+        open={prioritiesOpen}
+        onClose={() => setPrioritiesOpen(false)}
+        onClosed={() => {
+          afterPriorities.current?.();
+          afterPriorities.current = null;
+        }}
+        label="Prioridades"
+      >
+        <View style={{ paddingBottom: 8, gap: 6 }}>
+          <Text style={styles.sheetTitle} accessibilityRole="header">Prioridades</Text>
+          <Text style={styles.sheetNote}>
+            Te quedan {superLikesLeft(student)} de {SUPER_LIKES_PER_WEEK} esta semana. Una prioridad (Super like) pone tu interés hasta arriba para la empresa.
+          </Text>
+          {priorityIds(student).length === 0 ? (
+            <Text style={[styles.sheetNote, { marginTop: 10 }]}>Aún no marcas ninguna vacante como prioridad. Toca la estrella en Descubrir para hacerlo.</Text>
+          ) : (
+            priorityIds(student).map((id) => {
+              const job = findJob(id);
+              if (!job) return null;
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => {
+                    afterPriorities.current = () => setOpenJob(id);
+                    setPrioritiesOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${job.title}, ${job.company}, ${job.match}% de match`}
+                  style={({ pressed }) => [styles.priorityRow, pressed && { opacity: 0.6 }]}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.priorityTitle} numberOfLines={2}>{job.title}</Text>
+                    <Text style={styles.priorityMeta} numberOfLines={1}>{job.company}</Text>
+                  </View>
+                  <Text style={styles.priorityMatch}>{job.match}%</Text>
+                </Pressable>
+              );
+            })
+          )}
+        </View>
+      </BottomSheet>
+      <StudentJobSheet jobId={openJob} onClose={() => setOpenJob(null)} onOpenJob={setOpenJob} />
+
       {editing && (
         <EditProfileSheet
           value={{ profile: p, photo, cover }}
@@ -256,6 +340,7 @@ export default function ProfileScreen() {
           onSave={(v) => {
             store.setProfile(v);
             setEditing(false);
+            if (student.account === "live") persist(p, v.profile);
             // Real accounts: a newly picked photo or cover (a local file) goes to the backend
             if (student.account === "live") {
               const changed = ([["foto", v.photo, photo], ["portada", v.cover, cover]] as const).filter(([, next, prev]) => next && next !== prev && next.startsWith("file:"));
@@ -291,12 +376,31 @@ function Label({ children }: { children: string }) {
   return <Text style={styles.label} accessibilityRole="header">{children}</Text>;
 }
 
-function Tile({ value, label, lime }: { value: number | string; label: string; lime?: boolean }) {
-  return (
-    <View style={[styles.tile, { backgroundColor: lime ? colors.lime : colors.card }]} accessible accessibilityLabel={`${value} ${label}`}>
+function Tile({ value, label, lime, onPress }: { value: number | string; label: string; lime?: boolean; onPress?: () => void }) {
+  const body = (
+    <>
       <Text style={[styles.tileValue, { color: lime ? colors.ink : colors.offWhite }]}>{value}</Text>
-      <Text style={[styles.tileLabel, { color: lime ? colors.ink : colors.textMuted }]}>{label}</Text>
-    </View>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 8 }}>
+        <Text style={[styles.tileLabel, { flex: 1, color: lime ? colors.ink : colors.textMuted }]}>{label}</Text>
+        {onPress && <Text style={styles.tileMore}>Ver</Text>}
+      </View>
+    </>
+  );
+  if (!onPress)
+    return (
+      <View style={[styles.tile, { backgroundColor: lime ? colors.lime : colors.card }]} accessible accessibilityLabel={`${value} ${label}`}>
+        {body}
+      </View>
+    );
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${value} ${label}. Ver cuáles`}
+      style={({ pressed }) => [styles.tile, { backgroundColor: pressed ? colors.cardPressed : colors.card }]}
+    >
+      {body}
+    </Pressable>
   );
 }
 
@@ -402,6 +506,12 @@ const styles = StyleSheet.create({
 
   labelRow: { paddingHorizontal: GUTTER, flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
   labelLink: { fontFamily: fonts.bold, fontSize: 14, color: colors.lime },
+  sheetNote: { fontFamily: fonts.light, fontSize: 14, lineHeight: 20, color: colors.textMuted },
+  priorityRow: { paddingVertical: 14, borderBottomWidth: 1, borderColor: colors.hairline, flexDirection: "row", alignItems: "center", gap: 12 },
+  priorityTitle: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.offWhite },
+  priorityMeta: { marginTop: 2, fontFamily: fonts.regular, fontSize: 13, color: colors.textMuted },
+  priorityMatch: { fontFamily: fonts.black, fontSize: 16, color: colors.lime },
+  tileMore: { fontFamily: fonts.bold, fontSize: 13, color: colors.lime },
   sheetTitle: { fontFamily: fonts.black, fontSize: 26, letterSpacing: -0.78, color: colors.offWhite },
   prompt: { flex: 1, minWidth: 280, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.fieldBorder, flexDirection: "row", alignItems: "center", gap: 12 },
   promptCard: { flex: 0, minWidth: 0, width: 150, flexDirection: "column", alignItems: "flex-start", justifyContent: "space-between" },

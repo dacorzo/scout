@@ -1,9 +1,10 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CompanySheet } from "@/components/CompanySheet";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Confetti } from "@/components/Confetti";
 import { BackArrow, CompanyRow, Headline, MessageCard, StatusButton, StatusHeader, statusStyles } from "@/components/StatusScreen";
@@ -11,6 +12,10 @@ import { SuccessScreen } from "@/components/SuccessScreen";
 import { colors, fonts } from "@/constants/theme";
 import { findJob, money } from "@/lib/jobs";
 import { rise } from "@/lib/motion";
+import { errorMessage } from "@/lib/api";
+import { refreshAll } from "@/lib/auth";
+import { exito } from "@/lib/haptics";
+import { answerOffer, fetchOffer, type LiveOffer } from "@/lib/live";
 import { OFFERS, UNDO_ACCEPT_MS } from "@/lib/offers";
 import { store, useStudent } from "@/lib/student-store";
 
@@ -22,6 +27,12 @@ const YELLOW = "#ffd666"; // deadline
  * Accept → confirm → summit success with confetti and a 10 s "Deshacer". Reject → confirm → back.
  */
 export default function OfferScreen() {
+  const student = useStudent();
+  // Real accounts: the offer the company sent through the backend
+  return student.account === "live" ? <LiveOfferScreen /> : <DemoOfferScreen />;
+}
+
+function DemoOfferScreen() {
   const insets = useSafeAreaInsets();
   const student = useStudent();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -148,6 +159,7 @@ export default function OfferScreen() {
         onCancel={() => setAsking(null)}
         onConfirm={() => {
           setAsking(null);
+          exito();
           store.respondOffer(job.id, "accepted");
           setJustAccepted(true);
         }}
@@ -165,6 +177,165 @@ export default function OfferScreen() {
           store.respondOffer(job.id, "declined");
         }}
       />
+    </View>
+  );
+}
+
+function LiveOfferScreen() {
+  const insets = useSafeAreaInsets();
+  const student = useStudent();
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const pid = id ? student.pids[id] : undefined;
+  const job = id ? findJob(id) : undefined;
+  const firstName = student.profile.name.trim().split(/\s+/)[0] ?? "";
+  const [offer, setOffer] = useState<LiveOffer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<null | "accept" | "decline">(null);
+  const [justAccepted, setJustAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [companyOpen, setCompanyOpen] = useState(false);
+
+  const load = useCallback(() => {
+    if (!pid) return;
+    fetchOffer(pid)
+      .then((o) => (o ? setOffer(o) : setError("Esta oferta ya no está disponible.")))
+      .catch((e) => setError(errorMessage(e)));
+  }, [pid]);
+  useEffect(load, [load]);
+
+  const back = () => (router.canGoBack() ? router.back() : router.replace("/home"));
+  const home = () => router.navigate("/home");
+
+  if (!pid || error || !offer) {
+    return (
+      <View style={[statusStyles.screen, { paddingTop: Math.max(54, insets.top + 10), paddingHorizontal: 24 }]}>
+        <BackArrow onPress={back} />
+        {pid && !error ? <ActivityIndicator color={colors.lime} style={{ marginTop: 80 }} accessibilityLabel="Cargando tu oferta" /> : <Headline title="Esta oferta ya no está disponible" sub={error ?? ""} />}
+      </View>
+    );
+  }
+
+  if (justAccepted) {
+    return (
+      <SuccessScreen
+        title="¡Felicidades!"
+        message={`Aceptaste la oferta de ${offer.company}. Se pondrán en contacto contigo para los siguientes pasos.`}
+        primary={{ label: "Volver al inicio", onPress: home }}
+        overlay={<Confetti />}
+      />
+    );
+  }
+
+  const responder = async (r: "aceptar" | "rechazar") => {
+    setAsking(null);
+    setBusy(true);
+    try {
+      await answerOffer(offer.pid, r);
+      if (id) store.respondOffer(id, r === "aceptar" ? "accepted" : "declined");
+      void refreshAll({ feed: false });
+      if (r === "aceptar") {
+        exito();
+        setJustAccepted(true);
+      }
+      else load();
+    } catch (e) {
+      Alert.alert("No pudimos mandar tu respuesta", errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const response = offer.state === "aceptada" ? "accepted" : offer.state === "rechazada" ? "declined" : null;
+  const avatar = job?.avatar ?? { bg: colors.cardRaised, color: colors.lime };
+  const tiles: [string, string][] = [
+    ["Inicio", offer.start],
+    ["Duración", offer.duration],
+    ["Horario", offer.hours],
+    ["Modalidad", offer.modality],
+  ];
+
+  return (
+    <View style={statusStyles.screen}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: Math.max(54, insets.top + 10), paddingHorizontal: 24, paddingBottom: Math.max(32, insets.bottom + 12) }} showsVerticalScrollIndicator={false}>
+        <Animated.View entering={rise(0, 450)}>
+          <StatusHeader onBack={back} label="Oferta" bg={colors.lime} color={colors.ink} />
+          <CompanyRow company={offer.company} role={offer.role} bg={avatar.bg} color={avatar.color} logo={offer.logo} onPress={() => setCompanyOpen(true)} />
+          <Headline
+            title={response === "accepted" ? "¡Oferta aceptada!" : response === "declined" ? "Oferta rechazada" : offer.state === "vencida" ? "La oferta venció" : `¡Tienes una oferta${firstName ? `, ${firstName}` : ""}!`}
+          />
+
+          <View style={styles.pay} accessible accessibilityLabel={`Apoyo mensual: ${money(offer.pay)} ${offer.payNote}`}>
+            <Text style={styles.payLabel}>Apoyo mensual</Text>
+            <Text style={styles.payValue}>{money(offer.pay)}</Text>
+            <Text style={styles.payNote}>{offer.payNote}</Text>
+          </View>
+
+          <View style={styles.tiles}>
+            {tiles.map(([label, value]) => (
+              <View key={label} style={styles.tile} accessible accessibilityLabel={`${label}: ${value}`}>
+                <Text style={styles.tileLabel}>{label}</Text>
+                <Text style={styles.tileValue}>{value}</Text>
+              </View>
+            ))}
+          </View>
+
+          {offer.state === "pendiente" && (
+            <View style={styles.deadline}>
+              <Text style={styles.days}>{offer.daysLeft}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.deadlineTitle}>{offer.daysLeft === 1 ? "día para responder" : "días para responder"}</Text>
+                <Text style={styles.deadlineSub}>Fecha límite: {offer.deadline}</Text>
+              </View>
+            </View>
+          )}
+
+          {response && (
+            <View style={[styles.answered, response === "accepted" ? { backgroundColor: colors.lime } : { backgroundColor: "rgba(245,245,240,0.08)" }]}>
+              <Text style={[styles.answeredText, { color: response === "accepted" ? colors.ink : colors.textMuted }]}>
+                {response === "accepted" ? `Aceptaste esta oferta. ${offer.company} se pondrá en contacto contigo.` : "Rechazaste esta oferta."}
+              </Text>
+            </View>
+          )}
+
+          <MessageCard message={offer.message} />
+        </Animated.View>
+
+        <View style={{ flex: 1, minHeight: 28 }} />
+
+        <Animated.View entering={rise(150, 450)} style={{ gap: 10 }}>
+          {offer.state === "pendiente" ? (
+            <>
+              <StatusButton lime label={busy ? "Enviando…" : "Aceptar oferta"} onPress={() => !busy && setAsking("accept")} />
+              <Pressable onPress={() => !busy && setAsking("decline")} accessibilityRole="button" style={({ pressed }) => [styles.reject, pressed && { backgroundColor: "rgba(255,155,133,0.08)" }]}>
+                <Text style={styles.rejectText}>Rechazar oferta</Text>
+              </Pressable>
+            </>
+          ) : (
+            <StatusButton label="Volver al inicio" onPress={home} />
+          )}
+        </Animated.View>
+      </ScrollView>
+
+      <ConfirmDialog
+        visible={asking === "accept"}
+        title="¿Aceptar la oferta?"
+        body={`Le confirmaremos a ${offer.company} que aceptas ${offer.role}. Ya no podrás cambiar tu respuesta.`}
+        confirmLabel="Sí, aceptar oferta"
+        cancelLabel="Todavía no"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => responder("aceptar")}
+      />
+      <ConfirmDialog
+        visible={asking === "decline"}
+        tone="danger"
+        title="¿Rechazar la oferta?"
+        body={`${offer.company} ya no te tendrá en cuenta para ${offer.role}. No podrás deshacerlo.`}
+        confirmLabel="Sí, rechazar oferta"
+        cancelLabel="Mejor no"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => responder("rechazar")}
+      />
+      {companyOpen && <CompanySheet company={offer.company} companyId={offer.companyId} standalone onClose={() => setCompanyOpen(false)} />}
     </View>
   );
 }
