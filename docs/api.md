@@ -81,6 +81,7 @@ Todo bajo `/v1/reclutador`. Cualquier reclutador de la empresa maneja vacantes y
 
 Cosas que hay que saber:
 
+- **Perfil completo sólo después de aplicar:** mientras el estudiante no haya aplicado (a esa vacante si llega `vacante_id`; si no, a ninguna de la empresa), `GET /candidatos/{id}` es la vista previa (`perfil_completo_visible: false`: sin promedio, idiomas, proyectos ni ligas; sí experiencia, habilidades y «Sobre mí») y `GET /candidatos/{id}/cv?vacante_id=` contesta 403 `sin_aplicar`.
 - **Publicar, reanudar, invitar, sugeridos, buscar estudiantes y el CV predeterminado piden la empresa verificada** (403 `empresa_en_revision`). Los borradores se pueden hacer antes.
 - **Publicar con datos faltantes** contesta 422 `validacion` con **todos** los que faltan en `campos` (`descripcion`, `modalidad`, `tipo`, `ciudad_id`, `fecha_limite`). `faltan_para_publicar` en `GET /vacantes/{id}` dice lo mismo antes de intentar.
 - **Si alguien ya aplicó**, las preguntas y los documentos que pide la vacante ya no se cambian (422). `ya_aplicaron` lo dice.
@@ -98,13 +99,13 @@ Todo bajo `/v1/estudiante`.
 |---|---|
 | Registro | `POST /registro` (`nombre_completo`, `es_mayor_de_edad`, `acepto_terminos`) → llamadas del perfil → `POST /registro/terminar` (pide universidad, carrera, semestre y al menos un área; si falta algo, todo en `campos`) |
 | Al iniciar sesión | `GET /yo`: 409 `registro_incompleto` → al registro; `registro_terminado_en: null` → a terminarlo; si no, a Inicio |
-| Inicio | `GET /inicio`: `resumen`, `perfil_completo`, `proximas_entrevistas`, `invitaciones`, `ofertas`, `notificaciones_no_leidas` |
+| Inicio | `GET /inicio`: `resumen` (con `vistas_por_dia`: las vistas al perfil de los últimos 7 días, hora de CDMX, de la más vieja a hoy), `perfil_completo`, `proximas_entrevistas`, `invitaciones`, `ofertas`, `notificaciones_no_leidas` |
 | Perfil | `GET /yo` · `PATCH /perfil` · `PUT /perfil/areas-interes`, `/tipos-puesto`, `/modalidades`, `/ciudades-deseadas`, `/habilidades`, `/idiomas` · `PUT /perfil/imagen/{foto\|portada}` · `GET`/`POST /experiencias`, `PATCH`/`DELETE /experiencias/{id}` (igual `actividades` y `proyectos`, más `PUT /proyectos/{id}/imagen`) |
 | Documentos | `GET /documentos` · `POST /documentos` (multipart: `archivo` y `tipo`) · `PATCH /documentos/{id}` (`{"es_predeterminado": true}`) · `DELETE /documentos/{id}` · `GET /documentos/{id}/liga` |
 | Descubrir | `GET /descubrir?modalidad=&tipo=&ciudad_id=&area_interes_id=` · al abrir una tarjeta `POST /vacantes/{id}/vista` · X: `PUT /vacantes/{id}/descartada` · corazón o estrella: `PUT /vacantes/{id}/interes` (`{"super_like": true, "motivo": "…"}`) · «Deshacer»: `DELETE /vacantes/{id}/descartada` o `DELETE /vacantes/{id}/interes` |
 | Ficha de vacante | `GET /vacantes/{id}` · `PUT`/`DELETE /vacantes/{id}/guardada` |
 | Perfil de empresa | `GET /empresas/{id}` · `PUT`/`DELETE /empresas/{id}/guardada` |
-| Guardadas | `GET /guardadas` (`vacantes`, `prioridades`, `prioridades_disponibles`) |
+| Guardadas | `GET /guardadas` (`vacantes`, `prioridades`, `prioridades_disponibles`) · `GET /descartadas` (las que tienen X y siguen a la vista) |
 | Postulaciones | `GET /postulaciones?estado=` · `GET /postulaciones/{id}` |
 | Confirmar aplicación | `GET /postulaciones/{id}/aplicar` (qué le piden y qué documentos tiene) · `POST /postulaciones/{id}/aplicar` |
 | Invitación, entrevista, oferta | `POST /postulaciones/{id}/declinar` · `POST /postulaciones/{id}/retirarse` · `POST /postulaciones/{id}/entrevista/agendar` (`{"inicia_en": "2026-12-03T17:00:00-06:00"}`) · `POST /postulaciones/{id}/oferta/aceptar` o `/rechazar` |

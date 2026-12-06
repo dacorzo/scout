@@ -205,6 +205,24 @@ def guardadas(conexion: Connection, estudiante_id: UUID) -> list[dict]:
     return [dict(f) for f in filas]
 
 
+def descartadas(conexion: Connection, estudiante_id: UUID) -> list[dict]:
+    """Las vacantes a las que les dio X y que siguen a la vista, de la más reciente a la más vieja."""
+    filas = conexion.execute(
+        text(f"""
+            WITH m AS (SELECT vacante_id, porcentaje_match, compatibilidad
+                         FROM match_estudiante_vacante WHERE estudiante_id = :est)
+            SELECT {TARJETA}, d.descartada_en
+              FROM vacante_descartada d
+              JOIN vacante v ON v.id = d.vacante_id
+              JOIN empresa e ON e.id = v.empresa_id
+              LEFT JOIN ciudad c ON c.id = v.ciudad_id
+              LEFT JOIN m ON m.vacante_id = v.id
+             WHERE d.estudiante_id = :est AND {A_LA_VISTA}
+             ORDER BY d.descartada_en DESC, v.id DESC
+        """), {"est": estudiante_id}).mappings().all()
+    return [dict(f) for f in filas]
+
+
 def prioridades(conexion: Connection, estudiante_id: UUID) -> list[dict]:
     """Sus super likes que siguen en «interesado» (Guardadas › Prioridades)."""
     filas = conexion.execute(

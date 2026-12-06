@@ -1,9 +1,10 @@
 import { Tabs } from "expo-router";
 import { useEffect } from "react";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 
 import { BottomNav, type Tab } from "@/components/BottomNav";
 import { colors } from "@/constants/theme";
+import { refreshAll } from "@/lib/auth";
 import { store, useStudent } from "@/lib/student-store";
 
 const ROUTE: Record<Tab, string> = { inicio: "home", descubrir: "discover", guardadas: "saved", perfil: "profile" };
@@ -18,6 +19,15 @@ export default function TabsLayout() {
     Alert.alert("No se pudo enviar", error);
     store.clearError();
   }, [error]);
+
+  // Back in the app: whatever companies did meanwhile (invitations, notifications). Descubrir's
+  // deck stays as it is; pulling down on a screen reloads it too.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") void refreshAll({ feed: false });
+    });
+    return () => sub.remove();
+  }, []);
 
   return (
     <Tabs

@@ -8,6 +8,7 @@ import { useReady } from "@/lib/session";
 import { CAMPO_VACANTE, DOCUMENTO, ESTADO_VACANTE, fecha, lugarYTipo, sueldo } from "@/lib/format";
 import type { Vacante, VacanteEnLista } from "@/lib/types";
 import { Badge, BtnLink, C, ErrorBox, H2, Loading, Notice, Page } from "@/components/ui";
+import { goBack } from "@/lib/nav-history";
 import { VacancyActions } from "@/components/VacancyActions";
 import Candidatos from "./Candidatos";
 
@@ -76,17 +77,47 @@ function Detail({ id }: { id: number }) {
     cerrada: <>Cerrada el {fecha(v.cerrada_en)}: ya no recibe interesados. Para reabrirla, duplícala.</>,
   };
 
+  // Las cinco métricas del diseño original, con los números del backend
+  const metricas: { label: string; value: number | string; note?: string; highlight?: boolean }[] = r
+    ? [
+        { label: "Postulaciones", value: r.postulaciones, note: r.por_revisar ? `${r.por_revisar} por revisar` : undefined },
+        { label: "Visualizaciones", value: r.visualizaciones, note: r.visualizaciones_semana ? `+${r.visualizaciones_semana} esta semana` : undefined },
+        { label: "Tasa de interés", value: r.tasa_interes == null ? "—" : `${Math.round(r.tasa_interes)}%`, note: r.tasa_interes == null ? "aún sin datos" : "vieron → mostraron interés", highlight: r.tasa_interes != null },
+        v.estado === "cerrada"
+          ? { label: "Estado", value: "Cerrada", note: v.cerrada_en ? `el ${fecha(v.cerrada_en)}` : undefined }
+          : { label: "Días restantes", value: r.dias_restantes ?? "—", note: v.fecha_limite ? `hasta el ${fecha(v.fecha_limite)}` : "sin fecha límite" },
+        { label: "Match promedio", value: r.match_promedio == null ? "—" : `${Math.round(r.match_promedio)}%`, note: r.super_likes ? `${r.super_likes} super likes` : undefined },
+      ]
+    : [];
+
   return (
-    <Page
-      eyebrow={
-        <span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}>
-          <Link href="/recruiter/vacancies" style={{ color: C.muted, textDecoration: "none" }}>← Mis vacantes</Link>
-          <Badge tone={v.estado === "activa" ? "ok" : v.estado === "pausada" ? "warn" : "neutral"}>{ESTADO_VACANTE[v.estado]}</Badge>
-        </span>
-      }
-      title={v.titulo}
-      actions={
-        <>
+    <div className="page-sheet m-pad" style={{ flex: 1, background: C.off, borderRadius: "24px 24px 0 0", boxShadow: "0 -12px 40px rgba(0,0,0,0.28)", color: C.ink, padding: "32px 40px 64px", boxSizing: "border-box", minWidth: 0 }}>
+      {/* Regresar */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <Link
+          href="/recruiter/vacancies"
+          aria-label="Volver a Mis vacantes"
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            goBack(router, "/recruiter/vacancies");
+          }}
+          style={{ width: 40, height: 40, borderRadius: 20, border: "1px solid #d4d4cd", color: C.ink, display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5" /><path d="M11 6l-6 6 6 6" />
+          </svg>
+        </Link>
+        <Badge tone={v.estado === "activa" ? "ok" : v.estado === "pausada" ? "warn" : "neutral"}>{ESTADO_VACANTE[v.estado]}</Badge>
+      </div>
+
+      {/* Título y acciones */}
+      <div className="m-wrap" style={{ marginTop: 14, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 24 }}>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ margin: 0, fontSize: 32, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.1, overflowWrap: "anywhere" }}>{v.titulo}</h1>
+          {sub && <p style={{ margin: "6px 0 0", fontSize: 13, color: C.muted }}>{sub}</p>}
+        </div>
+        <div className="m-wrap" style={{ display: "flex", gap: 10, flexWrap: "wrap", flexShrink: 0 }}>
           {v.estado === "borrador" && <BtnLink kind="primary" href={`/recruiter/vacancies/${v.id}/edit`}>Seguir editando</BtnLink>}
           <VacancyActions
             small={false}
@@ -106,11 +137,25 @@ function Detail({ id }: { id: number }) {
               }
             }}
           />
-        </>
-      }
-      below={sub && <p style={{ margin: "-12px 0 20px", fontSize: 15, color: C.muted }}>{sub}</p>}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 }}>
+        </div>
+      </div>
+
+      {/* Métricas (las del backend) */}
+      {metricas.length > 0 && v.estado !== "borrador" && (
+        <dl className="m-2col" style={{ margin: "28px 0 0", display: "grid", gridTemplateColumns: `repeat(${metricas.length}, minmax(0, 1fr))` }}>
+          {metricas.map((m, i) => (
+            <div key={m.label} style={{ padding: "4px 24px", paddingLeft: i === 0 ? 0 : 24, borderLeft: i === 0 ? "none" : `1px solid ${C.border}`, display: "flex", flexDirection: "column-reverse", gap: 8 }}>
+              <dd style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 36, fontWeight: 700, letterSpacing: "-0.035em", lineHeight: 1, color: m.highlight ? C.dark : C.ink }}>{m.value}</span>
+                {m.note && <span style={{ fontSize: 12, color: C.muted }}>{m.note}</span>}
+              </dd>
+              <dt style={{ fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: C.muted }}>{m.label}</dt>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 24 }}>
         <Notice tone={v.estado === "activa" ? "ok" : "info"}>{estadoTexto[v.estado]}</Notice>
         {!verificada && (v.estado === "borrador" || v.estado === "pausada") && (
           <Notice tone="warn" title="Tu empresa está en revisión">
@@ -120,42 +165,25 @@ function Detail({ id }: { id: number }) {
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       </div>
 
-      {r && v.estado !== "borrador" && (
-        <dl className="m-2col" style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 12, margin: "0 0 24px" }}>
-          {(
-            [
-              ["Interesados", r.interesados],
-              ["Aplicaron", r.aplicaron],
-              ["Por revisar", r.por_revisar],
-              ["Super likes", r.super_likes],
-              ["Vistas esta semana", r.visualizaciones_semana],
-              [v.estado === "cerrada" ? "Vistas en total" : "Días para cerrar", v.estado === "cerrada" ? r.visualizaciones : r.dias_restantes ?? "—"],
-            ] as [string, number | string][]
-          ).map(([l, n]) => (
-            <div key={l} style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px" }}>
-              <dt style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted }}>{l}</dt>
-              <dd style={{ margin: "6px 0 0", fontSize: 26, fontWeight: 800, letterSpacing: "-0.03em" }}>{n}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <hr style={{ margin: "28px 0 20px", border: 0, borderTop: `1px solid ${C.border}` }} />
 
-      <div role="tablist" style={{ display: "flex", gap: 24, borderBottom: `1px solid ${C.border}`, marginBottom: 24 }}>
+      <div role="tablist" style={{ display: "flex", gap: 28, marginBottom: 24 }}>
         {(["candidatos", "detalles"] as const).map((k) => (
           <button
             key={k}
             role="tab"
             type="button"
             aria-selected={tab === k}
+            className="vd-tab"
             onClick={() => setTab(k)}
-            style={{ padding: "0 0 10px", border: 0, borderBottom: `3px solid ${tab === k ? C.forest : "transparent"}`, background: "transparent", fontSize: 15, fontWeight: tab === k ? 800 : 500, color: tab === k ? C.ink : C.muted, cursor: "pointer" }}
+            style={{ border: 0, background: "transparent", padding: "4px 0", fontFamily: "inherit", fontSize: 16, fontWeight: tab === k ? 800 : 400, color: tab === k ? C.ink : C.muted, cursor: "pointer", textDecorationLine: tab === k ? "underline" : "none", textDecorationThickness: 2, textUnderlineOffset: 8 }}
           >
             {k === "candidatos" ? "Candidatos" : "Detalles de la vacante"}
           </button>
         ))}
       </div>
       {tab === "candidatos" ? <Candidatos vacante={v} onChanged={load} /> : <Detalles v={v} />}
-    </Page>
+    </div>
   );
 }
 

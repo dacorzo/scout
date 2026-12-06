@@ -1,14 +1,16 @@
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ArrowRight, Bell, Briefcase, Close, Sparkles } from "@/components/icons";
 import { MatchRing } from "@/components/MatchRing";
+import { RefreshScroll } from "@/components/RefreshScroll";
 import { StudentJobSheet } from "@/components/StudentJobSheet";
 import { colors, fonts } from "@/constants/theme";
 import { applications, isActive, statusScreen, type AppStatus } from "@/lib/application-status";
+import { refreshAll } from "@/lib/auth";
 import { DEMO_HOME, EMPTY_HOME, type HomeData, type HomeInvitation } from "@/lib/home-data";
 import { INTERVIEWS } from "@/lib/interviews";
 import { JOBS, findJob, type Job } from "@/lib/jobs";
@@ -25,25 +27,38 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const student = useStudent();
   const demo = student.account === "demo";
-  // Profile views and the invitation banner have no source yet: demo numbers for Ana, empty otherwise
-  const data: HomeData = demo ? DEMO_HOME : EMPTY_HOME;
+  // Demo numbers for Ana; real accounts read their profile views from the backend
+  // Real accounts: the invitation banner is the next invitation that's still waiting
+  const pending = Object.entries(student.invites)
+    .filter(([id]) => !student.declined.includes(id) && (student.apps[id]?.stage ?? 1) < 2)
+    .sort(([, a], [, b]) => (a.until ?? "9999").localeCompare(b.until ?? "9999"));
+  const inviteJob = pending.length ? findJob(pending[0][0]) : undefined;
+  const data: HomeData = demo
+    ? DEMO_HOME
+    : {
+        ...EMPTY_HOME,
+        views: viewsOf(student.views),
+        invitation: inviteJob ? { jobId: inviteJob.id, title: inviteJob.title, company: inviteJob.company, deadline: pending[0][1].deadline ? `Hasta el ${pending[0][1].deadline}` : "Te invitaron" } : null,
+      };
   const [openJob, setOpenJob] = useState<string | null>(null);
 
   // Applications, interviews and matches come from the student's real activity
   const apps = applications(student);
   const active = apps.filter(isActive);
   const interviews = active.filter((a) => a.kind === "interview" || a.kind === "booked");
-  const toBook = interviews.filter((a) => a.kind === "interview" && INTERVIEWS[a.jobId]).length;
+  const toBook = interviews.filter((a) => a.kind === "interview" && (INTERVIEWS[a.jobId] || student.pids[a.jobId])).length;
   const handled = new Set([...savedIds(student), ...student.declined, ...student.closed]);
   const matches = (student.account === "live" ? (student.feed ?? []) : JOBS).filter((j) => !handled.has(j.id)).sort((a, b) => b.match - a.match).slice(0, 2);
 
   // An application opens its status page when it has one; otherwise the vacancy detail
   const openApplication = (a: AppStatus) => {
-    const screen = statusScreen(a);
+    // In the interview stage, the job card first ("Ver entrevista" there opens the scheduling screen)
+    if (a.kind === "interview" || a.kind === "booked") return setOpenJob(a.jobId);
+    const screen = statusScreen(a, student);
     if (screen) router.push(screen);
     else setOpenJob(a.jobId);
   };
-  const unread = demo ? unreadCount(DEMO_NOTIFS, student.readNotifs) : 0;
+  const unread = unreadCount(demo ? DEMO_NOTIFS : student.notifs, student.readNotifs);
   // Real completion of the student's profile; the card goes away at 100% or once closed
   const completion = profileCompletion(student.profile, student.photo, student.cover);
   const showCompletion = completion.pct < 100 && !student.completionCardClosed;
@@ -76,7 +91,7 @@ export default function Home() {
       </Animated.View>
 
       <Animated.View entering={tabIn(550, 80)} style={{ flex: 1 }}>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <RefreshScroll onRefresh={() => refreshAll()} style={{ flex: 1 }} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           {showCompletion && <ProfileCard pct={completion.pct} hint={completion.hint} />}
           {data.invitation && <InvitationBanner {...data.invitation} />}
           <Stats data={data} applicationCount={active.length} interviews={interviews.length} toBook={toBook} />
@@ -106,7 +121,7 @@ export default function Home() {
           <Pressable onPress={() => router.navigate("/discover")} accessibilityRole="button" style={({ pressed }) => [styles.discover, pressed && { backgroundColor: "rgba(245,245,240,0.06)" }]}>
             <Text style={styles.discoverText}>Ir a descubrir vacantes</Text>
           </Pressable>
-        </ScrollView>
+        </RefreshScroll>
       </Animated.View>
 
       <StudentJobSheet jobId={openJob} onClose={() => setOpenJob(null)} onOpenJob={setOpenJob} />
@@ -184,6 +199,13 @@ function InvitationBanner({ jobId, title, company, deadline }: HomeInvitation) {
       </Pressable>
     </View>
   );
+}
+
+/** Real profile views: the bars are each day's share of the busiest day; today is the last bar */
+function viewsOf(days: number[] | null): HomeData["views"] {
+  const d = days ?? [0, 0, 0, 0, 0, 0, 0];
+  const top = Math.max(...d);
+  return { total: d.reduce((a, b) => a + b, 0), byDay: d.map((v) => (top ? (v ? Math.max(8, Math.round((v / top) * 100)) : 4) : 0)), today: d.length - 1 };
 }
 
 /* ── Stats ──────────────────────────────────────────────────────── */

@@ -13,7 +13,7 @@ from app.base_de_datos import DependenciaDeConexion
 from app.consultas import candidatos as consultas
 from app.consultas import descubrir as consultas_descubrir
 from app import archivos
-from app.errores import no_encontrado
+from app.errores import ErrorDeAPI, no_encontrado
 from app.modelos.errores import con_ejemplo, respuestas
 from app.modelos.vacante import Modalidad
 from app.paginas import PedidoDePagina, armar_pagina, pedido_de_pagina
@@ -70,13 +70,23 @@ def guardados(request: Request, pedido: PedidoDePagina = Depends(pedido_de_pagin
 
 _PRIVADO = {"perfil_visible", "registro_terminado_en", "sueldo_minimo_deseado", "perfil_completo", "resumen"}
 
+# Lo que la empresa sólo ve cuando el estudiante ya le aplicó (antes: la vista previa del perfil)
+_DESPUES_DE_APLICAR = {"promedio": None, "linkedin_url": None, "github_url": None, "portafolio_url": None,
+                       "idiomas": [], "proyectos": []}
+
+
+def _sin_aplicar() -> ErrorDeAPI:
+    return ErrorDeAPI(403, "sin_aplicar", "Podrás ver su CV cuando aplique a una de tus vacantes.")
+
 
 @router.get(
     "/{estudiante_id}",
     summary="Perfil del candidato",
     description=(
         "El perfil del estudiante como lo ve una empresa (sin su sueldo deseado ni sus números privados), sus "
-        "postulaciones en vacantes de esta empresa y si está guardado. Con `vacante_id` (de esta empresa), trae "
+        "postulaciones en vacantes de esta empresa y si está guardado. Mientras no haya aplicado (a esa vacante si "
+        "llega `vacante_id`; si no, a ninguna de la empresa) es la vista previa (`perfil_completo_visible: false`): sin promedio, idiomas, proyectos ni ligas "
+        "(LinkedIn, GitHub, portafolio); la experiencia, las habilidades y «Sobre mí» sí van. Con `vacante_id` (de esta empresa), trae "
         "además el match con esa vacante. Guarda la vista (`vista_perfil`), salvo que el mismo reclutador ya lo "
         "haya visto en la última hora (G5). Un estudiante que no puede ver: 404."
     ),
@@ -93,6 +103,9 @@ def perfil(estudiante_id: UUID, request: Request, vacante_id: int | None = Query
     d = datos_del_estudiante(conexion, request, estudiante_id, con_privado=False)
     d["postulaciones"] = consultas.postulaciones_en_empresa(conexion, estudiante_id, reclutador.empresa_id)
     d["guardado"] = consultas.esta_guardado(conexion, reclutador.empresa_id, estudiante_id)
+    d["perfil_completo_visible"] = consultas.aplico_en_empresa(conexion, estudiante_id, reclutador.empresa_id, vacante_id)
+    if not d["perfil_completo_visible"]:
+        d.update(_DESPUES_DE_APLICAR)
     d["match"] = consultas_descubrir.match(conexion, estudiante_id, vacante_id) if vacante_id else None
     consultas.anotar_vista_de_perfil(conexion, estudiante_id, reclutador.empresa_id, reclutador.usuario_id)
     return d
@@ -102,16 +115,21 @@ def perfil(estudiante_id: UUID, request: Request, vacante_id: int | None = Query
     "/{estudiante_id}/cv",
     summary="CV del candidato",
     description=(
-        "G8: una liga temporal (10 minutos) al CV predeterminado, sólo si el estudiante tiene el perfil visible. Si no "
-        "lo tiene, o no tiene CV, o no lo puede ver: 404 (los CV enviados a sus vacantes están en la postulación)."
+        "G8: una liga temporal (10 minutos) al CV predeterminado, sólo si el estudiante tiene el perfil visible y ya "
+        "aplicó (a esa vacante si llega `vacante_id`; si no, a alguna de la empresa). Si no ha aplicado: 403 `sin_aplicar`. Si no tiene el perfil visible, "
+        "o no tiene CV, o no lo puede ver: 404 (los CV enviados a sus vacantes están en la postulación)."
     ),
     responses=con_ejemplo({"nombre_archivo": "CV Ana.pdf", "paginas": 1,
                            "liga": {"url": "https://…/object/sign/documentos/…", "caduca_en": "2026-11-30T16:20:00Z"}},
                           401, 403, 404, 409, 503),
 )
-def cv(estudiante_id: UUID, request: Request, reclutador: ReclutadorActual = Depends(reclutador_actual),
-       conexion: Connection = DependenciaDeConexion):
+def cv(estudiante_id: UUID, request: Request, vacante_id: int | None = Query(None, ge=1),
+       reclutador: ReclutadorActual = Depends(reclutador_actual), conexion: Connection = DependenciaDeConexion):
     estudiante_para_mi_empresa(conexion, reclutador, estudiante_id)
+    if vacante_id is not None:
+        vacante_de_mi_empresa(conexion, reclutador, vacante_id)
+    if not consultas.aplico_en_empresa(conexion, estudiante_id, reclutador.empresa_id, vacante_id):
+        raise _sin_aplicar()
     if not consultas.perfil_visible(conexion, estudiante_id):
         raise no_encontrado()
     doc = consultas.cv_predeterminado(conexion, estudiante_id)

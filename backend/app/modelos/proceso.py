@@ -36,6 +36,8 @@ class NuevaEntrevista(Entrada):
     duracion_min: Duracion = 30
     modalidad: ModalidadDeEntrevista = "videollamada"
     enlace: Url | None = None
+    mensaje: Texto(largos.ENTREVISTA_MENSAJE) | None = None          # lo que la empresa le escribe al estudiante
+    preparacion: Texto(largos.ENTREVISTA_PREPARACION) | None = None  # cómo prepararse, una idea por renglón
 
     @model_validator(mode="after")
     def _algo(self):
@@ -54,6 +56,8 @@ class CambiosDeEntrevista(Entrada):
     modalidad: ModalidadDeEntrevista | None = None
     enlace: Url | None = None
     enlace_agenda: Url | None = None
+    mensaje: Texto(largos.ENTREVISTA_MENSAJE) | None = None
+    preparacion: Texto(largos.ENTREVISTA_PREPARACION) | None = None
     estado: Literal["realizada", "cancelada"] | None = None
 
     @model_validator(mode="after")
@@ -64,12 +68,12 @@ class CambiosDeEntrevista(Entrada):
 
 
 class Agendar(Entrada):
-    inicia_en: datetime
+    inicia_en: datetime | None = None    # sin hora: sólo avisa que ya agendó en la liga de la empresa
     entrevista_id: int | None = None
 
     @model_validator(mode="after")
     def _zona(self):
-        if self.inicia_en.tzinfo is None:
+        if self.inicia_en is not None and self.inicia_en.tzinfo is None:
             raise ValueError("La hora tiene que llevar zona horaria.")
         return self
 

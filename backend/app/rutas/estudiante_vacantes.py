@@ -338,6 +338,21 @@ def guardadas(request: Request, estudiante: EstudianteActual = Depends(estudiant
             "prioridades_disponibles": consultas_estudiantes.resumen(conexion, estudiante.usuario_id)["prioridades_disponibles"]}
 
 
+@router.get(
+    "/descartadas",
+    summary="Descartadas",
+    description=(
+        "Las vacantes a las que les dio X en Descubrir y que siguen a la vista (activas, no vencidas, de empresa "
+        "verificada), con `descartada_en`, de la más reciente a la más vieja."
+    ),
+    responses=con_ejemplo([{**EJEMPLO_TARJETA, "descartada_en": "2026-11-30T16:00:00Z"}], 401, 403, 409),
+)
+def descartadas(request: Request, estudiante: EstudianteActual = Depends(estudiante_actual),
+                conexion: Connection = DependenciaDeConexion):
+    liga = ligas_publicas(request)
+    return [tarjeta(f, liga) for f in consultas.descartadas(conexion, estudiante.usuario_id)]
+
+
 # --- Empresas ---------------------------------------------------------------------------
 
 EJEMPLO_EMPRESA = {

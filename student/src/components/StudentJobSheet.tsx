@@ -24,7 +24,7 @@ export function StudentJobSheet({ jobId, onClose, onOpenJob, closeOnRemove }: { 
       onClose={onClose}
       onOpenJob={(j) => onOpenJob(j.id)}
       onViewInterview={
-        jobId && INTERVIEWS[jobId]
+        jobId && (INTERVIEWS[jobId] || (student.account === "live" && student.pids[jobId]))
           ? (j) => {
               onClose();
               router.push({ pathname: "/interview", params: { id: j.id } });
@@ -32,7 +32,7 @@ export function StudentJobSheet({ jobId, onClose, onOpenJob, closeOnRemove }: { 
           : undefined
       }
       onViewOffer={
-        jobId && OFFERS[jobId]
+        jobId && (OFFERS[jobId] || (student.account === "live" && student.pids[jobId]))
           ? (j) => {
               onClose();
               router.push({ pathname: "/offer", params: { id: j.id } });

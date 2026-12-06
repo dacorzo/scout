@@ -7,7 +7,7 @@ import { setEmpresa, useReady } from "@/lib/session";
 import { COMPANY_SIZES } from "@/lib/company-defaults";
 import { iniciales, lugarYTipo } from "@/lib/format";
 import type { Empresa, Page as Pagina, Panel, VacanteEnLista } from "@/lib/types";
-import { Badge, Btn, C, CatalogPicker, ErrorBox, inputStyle, Loading, Notice, type Opcion } from "@/components/ui";
+import { Btn, C, CatalogPicker, ErrorBox, inputStyle, Loading, Notice, type Opcion } from "@/components/ui";
 
 /**
  * Perfil de empresa (fallas 12, 13, 19, 24): todo sale de GET /reclutador/empresa y se guarda con
@@ -64,6 +64,7 @@ const CSS = `
 @media (max-width: 760px) {
   .cp-hero { height: 150px !important; }
   .cp-name { font-size: 28px !important; }
+  .cp-strip { grid-template-columns: 1fr !important; row-gap: 12px; }
   .cp-metrics { grid-template-columns: 1fr 1fr !important; gap: 14px !important; }
   .cp-metrics > div { border-left: 0 !important; padding: 0 !important; }
   .cp-bar { padding: 12px 16px !important; flex-wrap: wrap; }
@@ -229,14 +230,23 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
       <input ref={coverInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pickImage("portada")} />
 
       <div className="cp-hero" style={{ position: "relative", height: 220, background: C.forest, overflow: "hidden" }}>
-        {empresa.portada_url && (
+        {empresa.portada_url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={empresa.portada_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        ) : (
+          <svg viewBox="0 0 1440 220" preserveAspectRatio="xMidYMid slice" width="100%" height="220" aria-hidden="true" style={{ display: "block", opacity: 0.55 }}>
+            <rect width="1440" height="220" fill="#bfe0c8" />
+            <circle cx="200" cy="60" r="28" fill="#f5f5f0" />
+            <polygon points="0,165 200,80 400,120 600,70 800,110 1000,60 1200,100 1440,75 1440,165" fill="#7fae8a" />
+            <polygon points="0,165 180,110 350,140 550,100 750,130 950,90 1150,120 1350,95 1440,105 1440,165" fill="#3f6b43" />
+            <rect x="0" y="165" width="1440" height="60" fill="#103713" />
+          </svg>
         )}
-        <div aria-hidden style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(16,55,19,0.6) 0%, rgba(16,55,19,0) 60%)" }} />
+        <div aria-hidden style={{ position: "absolute", inset: 0, background: empresa.portada_url ? "linear-gradient(90deg, rgba(16,55,19,0.55) 0%, rgba(16,55,19,0) 60%)" : "linear-gradient(90deg, #103713 0%, rgba(16,55,19,0.85) 35%, rgba(16,55,19,0.15) 100%)" }} />
         {admin && (
           <div style={{ position: "absolute", right: 20, bottom: 16 }}>
             <button type="button" className="ui-btn" onClick={() => coverInput.current?.click()} style={imgButton}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z" /><circle cx="12" cy="13" r="4" /></svg>
               {empresa.portada_url ? "Cambiar portada" : "Subir portada"}
             </button>
           </div>
@@ -254,23 +264,24 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
             )}
           </div>
           {admin && (
-            <button type="button" className="ui-btn" onClick={() => logoInput.current?.click()} aria-label="Cambiar logo" title="Cambiar logo" style={{ ...imgButton, position: "absolute", right: -8, bottom: -8, width: 34, padding: 0, background: C.ink }}>
-              ✎
+            <button type="button" className="ui-btn" onClick={() => logoInput.current?.click()} aria-label="Cambiar logo" title="Cambiar logo" style={{ ...imgButton, position: "absolute", right: -8, bottom: -8, width: 34, padding: 0, justifyContent: "center", background: C.ink }}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
             </button>
           )}
         </div>
         <div style={{ paddingTop: 18, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <h1 className="cp-name" style={{ margin: 0, fontSize: 38, fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 1.1, overflowWrap: "anywhere" }}>{empresa.nombre}</h1>
-            <Badge tone={verif.tone}>{verif.text}</Badge>
+            <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: verif.tone === "ok" ? C.dark : verif.tone === "warn" ? "#b7791f" : verif.tone === "bad" ? "#c0392b" : C.muted }}>{verif.text}</span>
           </div>
           <p style={{ margin: "6px 0 0", fontSize: 16, color: "#4d4d4d" }}>{[empresa.industria, empresa.tamano, empresa.ciudad?.nombre].filter(Boolean).join(" · ") || "Completa tu información general"}</p>
         </div>
         <div style={{ paddingBottom: 6 }}>
           {admin && !editing && (
-            <Btn kind="dark" onClick={startEditing}>
-              ✎ Editar perfil
-            </Btn>
+            <button type="button" onClick={startEditing} style={{ height: 44, padding: "0 20px", border: 0, borderRadius: 15, background: C.ink, color: C.off, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+              Editar perfil
+            </button>
           )}
         </div>
       </div>
@@ -296,11 +307,14 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
         </div>
       )}
 
-      <div className="m-pad" style={{ marginTop: 24, background: "#f0ece0", padding: "20px 40px" }}>
-        <p style={{ margin: "0 0 12px", fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted }}>Sólo tu equipo ve esto</p>
+      <div className="m-pad cp-strip" style={{ marginTop: 28, background: "#f0ece0", padding: "20px 40px", display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "center", opacity: editing ? 0.6 : 1, transition: "opacity 200ms" }}>
+        <p style={{ margin: 0, paddingRight: 28, display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6b6b6b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3.2 3.7" /><path d="M6.6 6.6C4.4 8 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4-1" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>
+          Sólo tu equipo ve esto
+        </p>
         <div className="cp-metrics" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0,1fr))" }}>
           {metrics.map((m, i) => (
-            <div key={m.label} data-testid={`metrica-${i}`} style={{ padding: "2px 20px", borderLeft: i ? "1px solid #ddd8c8" : 0, paddingLeft: i ? 20 : 0 }}>
+            <div key={m.label} data-testid={`metrica-${i}`} style={{ padding: "2px 24px", borderLeft: "1px solid #ddd8c8" }}>
               <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "#4d4d4d" }}>{m.label}</p>
               <p style={{ margin: "4px 0 0", display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>{m.value ?? "—"}</span>

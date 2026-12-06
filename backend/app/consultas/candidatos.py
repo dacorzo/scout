@@ -95,6 +95,16 @@ def postulaciones_en_empresa(conexion: Connection, estudiante_id, empresa_id: in
         {"est": estudiante_id, "e": empresa_id}).mappings()]
 
 
+def aplico_en_empresa(conexion: Connection, estudiante_id, empresa_id: int, vacante_id: int | None = None) -> bool:
+    """Si ya mandó su aplicación (aunque después lo hayan rechazado): a esa vacante si llega `vacante_id`;
+    si no, a cualquier vacante de la empresa."""
+    return conexion.execute(
+        text("""SELECT EXISTS (SELECT 1 FROM postulacion p JOIN vacante v ON v.id = p.vacante_id
+                                WHERE p.estudiante_id = :est AND v.empresa_id = :e AND p.aplico_en IS NOT NULL
+                                  AND (CAST(:v AS integer) IS NULL OR p.vacante_id = :v))"""),
+        {"est": estudiante_id, "e": empresa_id, "v": vacante_id}).scalar_one()
+
+
 def anotar_vista_de_perfil(conexion: Connection, estudiante_id, empresa_id: int, reclutador_id) -> bool:
     """G5: la misma vista del mismo reclutador al mismo estudiante dentro de 1 hora no se vuelve a guardar."""
     return conexion.execute(

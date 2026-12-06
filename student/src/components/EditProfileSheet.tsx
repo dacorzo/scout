@@ -12,7 +12,9 @@ import { DocsEditor } from "@/components/DocsEditor";
 import { Field, OptionSheet, SelectField } from "@/components/ui";
 import { colors, fonts } from "@/constants/theme";
 import { EASE_OUT } from "@/lib/motion";
-import { LEVELS, type Profile, type SkillLevel } from "@/lib/profile-data";
+import { fetchAreas } from "@/lib/live";
+import { LEVELS, MONTH_NAMES, periodOf, rangeLabel, type Experience, type Profile, type SkillLevel } from "@/lib/profile-data";
+import { useStudent } from "@/lib/student-store";
 
 const AREAS = ["Finanzas", "Tecnología", "Marketing", "Consultoría", "Sostenibilidad", "Datos y analítica", "Diseño", "Operaciones"];
 const MODES = ["Híbrido", "Remoto", "Presencial"];
@@ -60,6 +62,17 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
   const [photo, setPhoto] = useState(value.photo);
   const [cover, setCover] = useState(value.cover);
   const [picker, setPicker] = useState<null | { title: string; options: string[]; value: string; onSelect: (v: string) => void }>(null);
+
+  // Real accounts pick from the backend's areas (their names are what the profile holds)
+  const live = useStudent().account === "live";
+  const [areaOptions, setAreaOptions] = useState<string[]>(AREAS);
+  useEffect(() => {
+    if (!live) return;
+    fetchAreas()
+      .then((list) => list.length && setAreaOptions(list))
+      .catch(() => null);
+  }, [live]);
+  const shownAreas = [...areaOptions, ...areas.filter((a) => !areaOptions.includes(a))];
 
   // ── Sheet motion: slide up, smooth ease (no spring), drag the handle to dismiss ──
   const shown = useSharedValue(0);
@@ -200,7 +213,7 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
                 <SectionLabel>Intereses</SectionLabel>
                 <Text style={styles.fieldLabel}>Áreas (hasta {MAX_AREAS})</Text>
                 <View style={styles.areas}>
-                  {AREAS.map((a) => {
+                  {shownAreas.map((a) => {
                     const on = areas.includes(a);
                     const disabled = !on && areas.length >= MAX_AREAS;
                     return <CheckRow key={a} label={a} checked={on} disabled={disabled} onPress={() => setAreas(toggle(areas, a))} style={{ width: "50%" }} />;
@@ -231,7 +244,7 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
               {/* ── Experiencia ── */}
               <View>
                 <SectionLabel>Experiencia</SectionLabel>
-                <ExperienceEditor items={experience} onChange={setExperience} />
+                <ExperienceEditor items={experience} onChange={setExperience} openPicker={setPicker} />
               </View>
 
               {/* ── Habilidades ── */}
@@ -330,72 +343,147 @@ function CheckRow({ label, checked, disabled, onPress, style }: { label: string;
 
 /* ── Experiencia ── */
 
-type Experience = Profile["experience"][number];
+const YEARS = (() => {
+  const now = new Date().getFullYear();
+  return Array.from({ length: 16 }, (_, i) => String(now + 1 - i));
+})();
 
-function ExperienceEditor({ items, onChange }: { items: Experience[]; onChange: (e: Experience[]) => void }) {
-  const [adding, setAdding] = useState(false);
+/** Month + year, each from a list */
+function MonthYear({ label, value, disabled, onChange, openPicker }: { label: string; value: { m: string; y: string }; disabled?: boolean; onChange: (v: { m: string; y: string }) => void; openPicker: (p: Picker) => void }) {
+  const field = { height: 44, borderRadius: 10, paddingHorizontal: 14 };
+  return (
+    <View style={{ opacity: disabled ? 0.4 : 1 }} pointerEvents={disabled ? "none" : "auto"}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <View style={{ flex: 1.3 }}>
+          <SelectField value={value.m} placeholder="Mes" accessibilityLabel={`${label}: mes`} style={field} onPress={() => openPicker({ title: `${label}: mes`, options: MONTH_NAMES, value: value.m, onSelect: (m) => onChange({ ...value, m }) })} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <SelectField value={value.y} placeholder="Año" accessibilityLabel={`${label}: año`} style={field} onPress={() => openPicker({ title: `${label}: año`, options: YEARS, value: value.y, onSelect: (y) => onChange({ ...value, y }) })} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** { m: "Agosto", y: "2024" } ⇄ "2024-08" */
+const toYm = (v: { m: string; y: string }) => (v.m && v.y ? `${v.y}-${String(MONTH_NAMES.indexOf(v.m) + 1).padStart(2, "0")}` : "");
+const fromYm = (ym?: string) => (ym ? { y: ym.slice(0, 4), m: MONTH_NAMES[Number(ym.slice(5, 7)) - 1] ?? "" } : { m: "", y: "" });
+const EMPTY_DATE = { m: "", y: "" };
+
+/** The list of experiences: tap one to edit it, "Quitar" to remove it, "+ Agregar experiencia" for a new one */
+function ExperienceEditor({ items, onChange, openPicker }: { items: Experience[]; onChange: (e: Experience[]) => void; openPicker: (p: Picker) => void }) {
+  const [editing, setEditing] = useState<string | null>(null); // an entry's id, "new", or null
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
-  const [period, setPeriod] = useState("");
+  const [start, setStart] = useState(EMPTY_DATE);
+  const [end, setEnd] = useState(EMPTY_DATE);
   const [desc, setDesc] = useState("");
   const [current, setCurrent] = useState(false);
-  const ready = !!company.trim() && !!role.trim();
+  const [tried, setTried] = useState(false);
 
-  const reset = () => {
-    setCompany("");
-    setRole("");
-    setPeriod("");
-    setDesc("");
-    setCurrent(false);
-    setAdding(false);
+  const editingItem = items.find((x) => x.id === editing);
+  // Activities from registration may have no dates; experiences need when they started
+  const datesOptional = editingItem?.kind === "actividad";
+  const startYm = toYm(start);
+  const endYm = toYm(end);
+  const dateError =
+    (start.m || start.y) && !startYm
+      ? "Completa el mes y el año de inicio."
+      : !datesOptional && !startYm
+        ? "Elige el mes y el año en que empezaste."
+        : !current && (end.m || end.y) && !endYm
+          ? "Completa el mes y el año de fin."
+          : !current && startYm && !endYm && !datesOptional
+            ? "Elige cuándo terminaste, o marca «Es mi experiencia actual»."
+            : !current && startYm && endYm && endYm < startYm
+              ? "La fecha de fin no puede ser antes de la de inicio."
+              : null;
+  const ready = (!!company.trim() || datesOptional) && !!role.trim() && !dateError;
+
+  const open = (e: Experience | null) => {
+    setEditing(e ? e.id : "new");
+    setCompany(e?.company ?? "");
+    setRole(e?.role ?? "");
+    setStart(fromYm(e?.start));
+    setEnd(fromYm(e?.end));
+    setDesc(e?.desc ?? "");
+    setCurrent(e?.current ?? false);
+    setTried(false);
   };
-  const add = () => {
+  const reset = () => setEditing(null);
+  const commit = () => {
+    setTried(true);
     if (!ready) return;
-    const entry: Experience = { id: `e${Date.now()}`, current, period: period.trim(), company: company.trim(), role: role.trim(), desc: desc.trim() };
-    // Current experience goes first, like the timeline on Perfil
-    onChange(current ? [entry, ...items.map((x) => ({ ...x, current: false }))] : [...items, entry]);
+    const s = startYm || undefined;
+    const e = current ? undefined : endYm || undefined;
+    const entry: Experience = {
+      ...(editingItem ?? { id: `e${Date.now()}` }),
+      company: company.trim(),
+      role: role.trim(),
+      desc: desc.trim(),
+      start: s,
+      end: e,
+      current: current && !!s,
+      period: periodOf(s, e, current),
+    };
+    // Newest first, like the timeline on Perfil (current ones on top)
+    const key = (x: Experience) => (x.current ? "9999" : (x.end ?? x.start ?? ""));
+    onChange([...items.filter((x) => x.id !== entry.id), entry].sort((a, b) => key(b).localeCompare(key(a))));
     reset();
   };
 
+  const form = (
+    <View style={[styles.entry, { flexDirection: "column", alignItems: "stretch", gap: 10 }]}>
+      <Labeled label="Empresa u organización"><Input value={company} onChangeText={setCompany} placeholder="Ej. Nopal Analytics" /></Labeled>
+      <Labeled label="Puesto"><Input value={role} onChangeText={setRole} placeholder="Ej. Analista de datos" /></Labeled>
+      <MonthYear label="Inicio" value={start} onChange={setStart} openPicker={openPicker} />
+      <MonthYear label="Fin" value={end} disabled={current} onChange={setEnd} openPicker={openPicker} />
+      <CheckRow label="Es mi experiencia actual" checked={current} onPress={() => setCurrent(!current)} />
+      {tried && dateError ? <Text style={styles.formError} accessibilityLiveRegion="polite">{dateError}</Text> : null}
+      <Labeled label="¿Qué hiciste?"><Input value={desc} onChangeText={setDesc} multiline height={84} maxLength={200} placeholder="Una o dos líneas" /></Labeled>
+      <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+        <Pressable onPress={reset} accessibilityRole="button" style={{ height: 40, paddingHorizontal: 8, justifyContent: "center" }}>
+          <Text style={styles.cancelSmall}>Cancelar</Text>
+        </Pressable>
+        <Pressable
+          onPress={commit}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !ready }}
+          style={({ pressed }) => [styles.smallCta, { backgroundColor: !ready ? colors.disabledBg : pressed ? colors.limeHover : colors.lime }]}
+        >
+          <Text style={[styles.smallCtaText, !ready && { color: colors.disabledText }]}>{editingItem ? "Guardar experiencia" : "Agregar experiencia"}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
   return (
     <View style={{ gap: 10 }}>
-      {items.length === 0 && !adding && <Text style={styles.emptyNote}>Agrega prácticas, trabajos, proyectos o voluntariados.</Text>}
-      {items.map((e) => (
-        <View key={e.id} style={styles.entry}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.entryTitle} numberOfLines={1}>{e.company}</Text>
-            <Text style={styles.entrySub} numberOfLines={2}>{[e.role, e.period, e.current ? "Actual" : ""].filter(Boolean).join(" · ")}</Text>
-          </View>
-          <Pressable onPress={() => onChange(items.filter((x) => x.id !== e.id))} accessibilityRole="button" accessibilityLabel={`Quitar ${e.company}`} hitSlop={8}>
-            {({ pressed }) => <Text style={[styles.remove, pressed && { opacity: 0.6 }]}>Quitar</Text>}
-          </Pressable>
-        </View>
-      ))}
-      {adding ? (
-        <View style={[styles.entry, { flexDirection: "column", alignItems: "stretch", gap: 10 }]}>
-          <Labeled label="Empresa u organización"><Input value={company} onChangeText={setCompany} placeholder="Ej. Nopal Analytics" /></Labeled>
-          <Labeled label="Puesto"><Input value={role} onChangeText={setRole} placeholder="Ej. Analista de datos" /></Labeled>
-          <Labeled label="Periodo"><Input value={period} onChangeText={setPeriod} placeholder="Ej. 2024—hoy" /></Labeled>
-          <Labeled label="¿Qué hiciste?"><Input value={desc} onChangeText={setDesc} multiline height={84} maxLength={200} placeholder="Una o dos líneas" /></Labeled>
-          <CheckRow label="Es mi experiencia actual" checked={current} onPress={() => setCurrent(!current)} />
-          <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-            <Pressable onPress={reset} accessibilityRole="button" style={{ height: 40, paddingHorizontal: 8, justifyContent: "center" }}>
-              <Text style={styles.cancelSmall}>Cancelar</Text>
-            </Pressable>
+      {items.length === 0 && !editing && <Text style={styles.emptyNote}>Agrega prácticas, trabajos, proyectos o voluntariados.</Text>}
+      {items.map((e) =>
+        e.id === editing ? (
+          <View key={e.id}>{form}</View>
+        ) : (
+          <View key={e.id} style={styles.entry}>
             <Pressable
-              onPress={add}
-              disabled={!ready}
+              onPress={() => open(e)}
+              disabled={!!editing}
               accessibilityRole="button"
-              accessibilityState={{ disabled: !ready }}
-              style={({ pressed }) => [styles.smallCta, { backgroundColor: !ready ? colors.disabledBg : pressed ? colors.limeHover : colors.lime }]}
+              accessibilityLabel={`Editar ${e.company || e.role}`}
+              style={({ pressed }) => [{ flex: 1, minWidth: 0 }, pressed && { opacity: 0.6 }]}
             >
-              <Text style={[styles.smallCtaText, !ready && { color: colors.disabledText }]}>Agregar experiencia</Text>
+              <Text style={styles.entryTitle} numberOfLines={1}>{e.company || e.role}</Text>
+              <Text style={styles.entrySub} numberOfLines={2}>{[e.company ? e.role : "", rangeLabel(e.start, e.end, e.current) || e.period].filter(Boolean).join(" · ")}</Text>
+              <Text style={styles.editLink}>Editar</Text>
+            </Pressable>
+            <Pressable onPress={() => onChange(items.filter((x) => x.id !== e.id))} accessibilityRole="button" accessibilityLabel={`Quitar ${e.company || e.role}`} hitSlop={8}>
+              {({ pressed }) => <Text style={[styles.remove, pressed && { opacity: 0.6 }]}>Quitar</Text>}
             </Pressable>
           </View>
-        </View>
-      ) : (
-        <AddRow label="Agregar experiencia" onPress={() => setAdding(true)} />
+        ),
       )}
+      {editing === "new" ? form : !editing && <AddRow label="Agregar experiencia" onPress={() => open(null)} />}
     </View>
   );
 }
@@ -491,6 +579,8 @@ const styles = StyleSheet.create({
   entry: { paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: colors.card, flexDirection: "row", alignItems: "center", gap: 12 },
   entryTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.offWhite },
   entrySub: { marginTop: 2, fontFamily: fonts.light, fontSize: 13, color: colors.textMuted },
+  editLink: { marginTop: 6, fontFamily: fonts.semibold, fontSize: 13, color: colors.lime },
+  formError: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: "#ff9b85" },
   addRow: { height: 44, borderRadius: 10, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.fieldBorder, alignItems: "center", justifyContent: "center" },
   addRowText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.lime },
   cancelSmall: { fontFamily: fonts.semibold, fontSize: 14, color: colors.offWhite },

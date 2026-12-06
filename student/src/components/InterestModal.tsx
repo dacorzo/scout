@@ -18,6 +18,7 @@ import { SuccessScreen } from "@/components/SuccessScreen";
 import { colors, fonts } from "@/constants/theme";
 import { EASE_OUT } from "@/lib/motion";
 import { SUPER_LIKES_PER_WEEK, store, superLikesLeft } from "@/lib/student-store";
+import { exito } from "@/lib/haptics";
 
 const MIN = 100;
 const MAX = 500;
@@ -125,6 +126,7 @@ function InterestContent({
   const send = () => {
     if (!ready) return setError(`Escribe al menos ${MIN} caracteres para continuar`);
     const nowLeft = store.apply(job.id, text, priority);
+    exito();
     setSentPriority(priority);
     setLeft(nowLeft);
     setPhase("success");

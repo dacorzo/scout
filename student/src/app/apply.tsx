@@ -1,7 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
@@ -9,13 +9,29 @@ import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { ChevronLeft } from "@/components/icons";
 import { SuccessScreen } from "@/components/SuccessScreen";
 import { colors, fonts } from "@/constants/theme";
-import { APPLICATION_FORMS, DOC_LABELS, MIN_TEXT, type DocKind, type Question } from "@/lib/applications";
+import { errorMessage } from "@/lib/api";
+import { APPLICATION_FORMS, DOC_LABELS, MIN_TEXT, type Question } from "@/lib/applications";
+import { refreshAll } from "@/lib/auth";
+import { exito } from "@/lib/haptics";
+import { fetchApplyForm, sendApplication, uploadDocument, type LiveForm } from "@/lib/live";
 import { findJob } from "@/lib/jobs";
 import { rise } from "@/lib/motion";
 import { store, useStudent } from "@/lib/student-store";
 
 
-type Doc = null | "busy" | { name: string; size: string };
+type Doc = null | "busy" | { name: string; size: string; id?: number }; // id: the document in the backend (real accounts)
+type FormQuestion = Question & { required: boolean };
+type Form = { questions: FormQuestion[]; docs: { key: string; label: string }[] };
+
+/** The backend's questions and documents in the shape this screen draws */
+const fromLive = (f: LiveForm): Form => ({
+  questions: f.questions.map((q): FormQuestion =>
+    q.tipo === "texto_libre"
+      ? { id: String(q.id), kind: "text", label: q.label, max: 2000, required: q.required }
+      : { id: String(q.id), kind: "choice", label: q.label, options: q.options.map((o) => o.label), stretch: q.tipo === "si_no", required: q.required },
+  ),
+  docs: f.docs.map((d) => ({ key: d.tipo, label: d.label })),
+});
 
 const fmtSize = (bytes?: number) => (bytes ? (bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.round(bytes / 1e3)} KB`) : "");
 
@@ -30,22 +46,65 @@ export default function ApplyScreen() {
   const demo = student.account === "demo";
   const { id } = useLocalSearchParams<{ id?: string }>();
   const job = id ? findJob(id) : undefined;
-  const form = id ? APPLICATION_FORMS[id] : undefined;
-
-  const [view, setView] = useState<"form" | "sent">("form");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [focused, setFocused] = useState<string | null>(null);
 
   // The CV comes from the profile when there is one
   const profileCv = student.profile.documents.find((d) => d.type === "cv");
-  const [docs, setDocs] = useState<Record<DocKind, Doc>>({
+  const [docs, setDocs] = useState<Record<string, Doc>>({
     cv: profileCv ? { name: profileCv.name, size: "" } : null,
     carta: null,
     kardex: null,
   });
 
+  // Real accounts: what this company asks for comes from the backend (the invitation's postulación)
+  const live = student.account === "live";
+  const invite = id ? student.invites[id] : undefined;
+  const [liveForm, setLiveForm] = useState<LiveForm | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const pid = invite?.pid;
+  useEffect(() => {
+    if (!live || !pid) return;
+    fetchApplyForm(pid)
+      .then((f) => {
+        setLiveForm(f);
+        // Each document starts as the student's default one of that type, if they have it
+        setDocs(Object.fromEntries(f.docs.map((d) => {
+          const mine = d.mine.find((m) => m.id === d.defaultId) ?? d.mine[0];
+          return [d.tipo, mine ? { name: mine.name, size: "", id: mine.id } : null];
+        })));
+      })
+      .catch((e) => setLoadError(errorMessage(e)));
+  }, [live, pid]);
+  const demoForm = id ? APPLICATION_FORMS[id] : undefined;
+  const form: Form | undefined = live
+    ? liveForm
+      ? fromLive(liveForm)
+      : undefined
+    : demoForm && { questions: demoForm.questions.map((q) => ({ ...q, required: true })), docs: demoForm.docs.map((d) => ({ key: d, label: DOC_LABELS[d] })) };
+
+  const [view, setView] = useState<"form" | "sent">("form");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [focused, setFocused] = useState<string | null>(null);
+
   const back = () => (router.canGoBack() ? router.back() : router.replace("/home"));
 
+  if (live && invite && !liveForm) {
+    return (
+      <View style={[styles.screen, { paddingTop: Math.max(54, insets.top + 10), paddingHorizontal: 24 }]}>
+        <BackArrow onPress={back} />
+        {loadError ? <Text style={[styles.sub, { marginTop: 40 }]}>{loadError}</Text> : <ActivityIndicator color={colors.lime} style={{ marginTop: 80 }} accessibilityLabel="Cargando lo que pide la empresa" />}
+      </View>
+    );
+  }
+  if (live && liveForm && !liveForm.canApply) {
+    return (
+      <View style={[styles.screen, { paddingTop: Math.max(54, insets.top + 10), paddingHorizontal: 24 }]}>
+        <BackArrow onPress={back} />
+        <Text style={[styles.title, { marginTop: 40 }]}>Ya no puedes aplicar</Text>
+        <Text style={styles.sub}>La invitación venció o la vacante ya no recibe aplicaciones.</Text>
+      </View>
+    );
+  }
   if (!job || !form) {
     return (
       <View style={[styles.screen, { paddingTop: Math.max(54, insets.top + 10), paddingHorizontal: 24 }]}>
@@ -57,19 +116,36 @@ export default function ApplyScreen() {
 
   const answered = (q: Question) => {
     const a = answers[q.id] ?? "";
-    return q.kind === "text" ? a.trim().length >= MIN_TEXT : !!a;
+    // The example asks for a few words; real questions only need an answer
+    return q.kind === "text" ? a.trim().length >= (live ? 1 : MIN_TEXT) : !!a;
   };
-  const checks = [...form.questions.map(answered), ...form.docs.map((d) => !!docs[d] && docs[d] !== "busy")];
+  const checks = [...form.questions.filter((q) => q.required).map(answered), ...form.docs.map((d) => !!docs[d.key] && docs[d.key] !== "busy")];
   const done = checks.filter(Boolean).length;
   const total = checks.length;
   const ready = done === total;
 
   // File names without accents: "Carta_AnaGarcia.pdf"
   const nameParts = student.profile.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().split(/\s+/);
-  const fileFor = (d: DocKind) => `${d === "carta" ? "Carta" : "Kardex"}_${nameParts[0] ?? ""}${nameParts[nameParts.length - 1] ?? ""}.pdf`;
+  const fileFor = (d: string) => `${d === "carta" ? "Carta" : "Kardex"}_${nameParts[0] ?? ""}${nameParts[nameParts.length - 1] ?? ""}.pdf`;
 
-  const upload = async (d: DocKind) => {
+  const upload = async (d: string) => {
     if (docs[d] === "busy") return;
+    if (live) {
+      // Into the student's documents, then used for this application
+      const res = await DocumentPicker.getDocumentAsync({ type: "application/pdf", copyToCacheDirectory: true });
+      if (res.canceled) return;
+      const f = res.assets[0];
+      const before = docs[d];
+      setDocs((s) => ({ ...s, [d]: "busy" }));
+      try {
+        const newId = await uploadDocument(d, { uri: f.uri, name: f.name });
+        setDocs((s) => ({ ...s, [d]: { name: f.name, size: fmtSize(f.size), id: newId } }));
+      } catch (e) {
+        setDocs((s) => ({ ...s, [d]: before }));
+        Alert.alert("No pudimos subir tu documento", errorMessage(e));
+      }
+      return;
+    }
     if (demo && d !== "cv") {
       if (docs[d]) return; // already uploaded (demo)
       setDocs((s) => ({ ...s, [d]: "busy" }));
@@ -81,8 +157,32 @@ export default function ApplyScreen() {
     if (!res.canceled) setDocs((s) => ({ ...s, [d]: { name: res.assets[0].name, size: fmtSize(res.assets[0].size) } })); // TODO: upload to Supabase Storage
   };
 
-  const send = () => {
-    if (!ready) return;
+  const send = async () => {
+    if (!ready || sending) return;
+    if (live && liveForm && invite) {
+      // Choices go back as the option's id (sí / no as 1 / 0)
+      const byId: Record<number, string> = {};
+      for (const q of liveForm.questions) {
+        const a = answers[String(q.id)] ?? "";
+        byId[q.id] = q.tipo === "texto_libre" ? a : String(q.options.find((o) => o.label === a)?.id ?? "");
+      }
+      const ids = Object.fromEntries(Object.entries(docs).flatMap(([k, v]) => (v && v !== "busy" && v.id ? [[k, v.id]] : [])));
+      setSending(true);
+      try {
+        await sendApplication(invite.pid, liveForm, byId, ids);
+      } catch (e) {
+        setSending(false);
+        Alert.alert("No pudimos enviar tu postulación", errorMessage(e));
+        return;
+      }
+      setSending(false);
+      exito();
+      store.submitApplication(job.id, answers);
+      void refreshAll({ feed: false });
+      setView("sent");
+      return;
+    }
+    exito();
     store.submitApplication(job.id, answers);
     setView("sent");
   };
@@ -123,7 +223,7 @@ export default function ApplyScreen() {
             <View style={{ gap: 10 }}>
               {form.questions.map((q, i) => (
                 <View key={q.id} style={styles.qCard}>
-                  <Text style={styles.qLabel} nativeID={`q-${q.id}`}>{i + 1}. {q.label}</Text>
+                  <Text style={styles.qLabel} nativeID={`q-${q.id}`}>{i + 1}. {q.label}{!q.required ? " (opcional)" : ""}</Text>
                   {q.kind === "text" ? (
                     <>
                       <TextInput
@@ -168,7 +268,7 @@ export default function ApplyScreen() {
 
             <Text style={styles.section}>Documentos requeridos</Text>
             <View style={{ gap: 10 }}>
-              {form.docs.map((d) => {
+              {form.docs.map(({ key: d, label }) => {
                 const doc = docs[d];
                 const isDone = !!doc && doc !== "busy";
                 const meta =
@@ -185,7 +285,7 @@ export default function ApplyScreen() {
                     key={d}
                     onPress={() => upload(d)}
                     accessibilityRole="button"
-                    accessibilityLabel={`${DOC_LABELS[d]}. ${meta}. ${cta.replace(" ✓", "")}`}
+                    accessibilityLabel={`${label}. ${meta}. ${cta.replace(" ✓", "")}`}
                     style={({ pressed }) => [styles.doc, isDone ? styles.docDone : styles.docEmpty, pressed && { opacity: 0.85 }]}
                   >
                     <View style={[styles.docIcon, isDone && { backgroundColor: colors.lime }]}>
@@ -194,7 +294,7 @@ export default function ApplyScreen() {
                       </Svg>
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.docName}>{DOC_LABELS[d]}</Text>
+                      <Text style={styles.docName}>{label}</Text>
                       <Text style={styles.docMeta}>{meta}</Text>
                     </View>
                     <Text style={[styles.docCta, isDone && { color: colors.lime }]}>{cta}</Text>
@@ -225,7 +325,7 @@ export default function ApplyScreen() {
           accessibilityState={{ disabled: !ready }}
           style={({ pressed }) => [styles.submit, { backgroundColor: pressed ? colors.limeHover : colors.lime }, !ready && { opacity: 0.4 }]}
         >
-          <Text style={styles.submitText}>{ready ? "Enviar postulación" : `Faltan ${total - done} por completar`}</Text>
+          <Text style={styles.submitText}>{sending ? "Enviando…" : ready ? "Enviar postulación" : `Faltan ${total - done} por completar`}</Text>
         </Pressable>
       </View>
     </View>

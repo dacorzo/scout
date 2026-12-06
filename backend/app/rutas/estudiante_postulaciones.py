@@ -79,7 +79,7 @@ EJEMPLO_DETALLE = {
         "ofertas pendientes y cuántas notificaciones no ha leído."
     ),
     responses=con_ejemplo({
-        "resumen": {"vistas_semana": 12, "empresas_semana": 4, "postulaciones_activas": 3, "entrevistas": 1,
+        "resumen": {"vistas_semana": 12, "vistas_por_dia": [1, 0, 3, 2, 0, 4, 2], "empresas_semana": 4, "postulaciones_activas": 3, "entrevistas": 1,
                     "vacantes_guardadas": 5, "prioridades_disponibles": 4, "horas_tipicas_respuesta": 20},
         "perfil_completo": 70,
         "proximas_entrevistas": [{"id": 4, "postulacion_id": 12, "enlace_agenda": "https://calendly.com/nopal/30min",
@@ -335,8 +335,10 @@ def retirarse(postulacion_id: int, request: Request, estudiante: EstudianteActua
     "/postulaciones/{postulacion_id}/entrevista/agendar",
     summary="Ya agendé mi entrevista",
     description=(
-        "E5. Después de agendar en la liga de la empresa, el estudiante confirma la hora aquí (`inicia_en`, con zona "
-        "horaria; tiene que ser futura) y la entrevista pasa a `agendada`. Sin `entrevista_id` se usa la que está por "
+        "E5. Después de agendar en la liga de la empresa, el estudiante avisa aquí. Sin `inicia_en` sólo queda "
+        "`estudiante_agendo_en` (la entrevista sigue por agendar hasta que la empresa ponga la hora); con `inicia_en` "
+        "(con zona horaria; tiene que ser futura) la entrevista pasa a `agendada`. En los dos casos a los "
+        "reclutadores les llega `sistema`. Sin `entrevista_id` se usa la que está por "
         "agendar (o la agendada, para cambiarle la hora). Sólo con la postulación en `entrevista` (422 si no). Le "
         "llega `entrevista_agendada` con la hora. Contesta con la postulación."
     ),
@@ -351,12 +353,22 @@ def agendar(postulacion_id: int, datos: Agendar, request: Request,
     en = consultas_proceso.entrevista_por_agendar(conexion, postulacion_id, datos.entrevista_id)
     if en is None:
         raise no_encontrado()
-    if datos.inicia_en <= conexion.execute(text("SELECT now()")).scalar_one():
+    ahora = conexion.execute(text("SELECT now()")).scalar_one()
+    if datos.inicia_en is None:
+        # Sólo avisa que ya agendó en la liga de la empresa: la empresa ve la hora en su calendario y la pone
+        consultas_proceso.cambiar_entrevista(conexion, en["id"], {"estudiante_agendo_en": ahora})
+        a_la_empresa(conexion, p, "sistema", f"{p['estudiante_nombre']} ya agendó su entrevista",
+                     f"{p['vacante_titulo']} · pon la hora que eligió en su ficha")
+        return detalle(conexion, request, estudiante, postulacion_id)
+    if datos.inicia_en <= ahora:
         raise ErrorDeAPI(422, "validacion", "Revisa los datos marcados.",
                          [CampoConError("inicia_en", "La hora tiene que ser en el futuro.")])
-    consultas_proceso.cambiar_entrevista(conexion, en["id"], {"inicia_en": datos.inicia_en, "estado": "agendada"})
+    consultas_proceso.cambiar_entrevista(conexion, en["id"], {"inicia_en": datos.inicia_en, "estado": "agendada",
+                                                               "estudiante_agendo_en": ahora})
     al_estudiante(conexion, p, "entrevista_agendada", f"Tu entrevista con {p['empresa_nombre']} quedó agendada",
                   f"{p['vacante_titulo']} · {datos.inicia_en.isoformat()}", entrevista_id=en["id"])
+    a_la_empresa(conexion, p, "sistema", f"{p['estudiante_nombre']} agendó su entrevista",
+                 f"{p['vacante_titulo']} · {datos.inicia_en.isoformat()}")
     return detalle(conexion, request, estudiante, postulacion_id)
 
 

@@ -4,11 +4,12 @@
  */
 
 export type Notif =
-  | { id: string; type: "entrevista"; period: Period; jobId: string; company: string; role: string; dayName: string; dayNum: number; month: string; format: string; deadline: string }
+  | { id: string; type: "entrevista"; period: Period; jobId: string; company: string; role: string; dayName: string; dayNum: number; month: string; format: string; deadline: string; title?: string }
   | { id: string; type: "views"; period: Period; viewCount: number; viewDelta: string }
   | { id: string; type: "oferta"; period: Period; jobId: string; company: string; role: string; respDeadline: string }
   | { id: string; type: "invitacion"; period: Period; jobId: string; text: string; dueDate: string; ago: string }
-  | { id: string; type: "para-ti"; period: Period; vacantCount: number; category: string; matchFrom: number; ago: string; careers: string[] }; // careers → Descubrir filters
+  | { id: string; type: "para-ti"; period: Period; vacantCount: number; category: string; matchFrom: number; ago: string; careers: string[] } // careers → Descubrir filters
+  | { id: string; type: "aviso"; period: Period; jobId?: string; kicker: string; title: string; body: string; ago: string }; // anything else from the backend
 
 export type Period = "hoy" | "semana" | "antes";
 export const PERIODS: { key: Period; label: string }[] = [

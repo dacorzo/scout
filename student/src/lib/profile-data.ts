@@ -17,16 +17,66 @@ export type Profile = {
   bioLong: string; // "Sobre mí"
   intereses: string[];
   preferences: { tipoPuesto: string; modalidad: string; ciudad: string; disponible: string };
-  experience: { id: string; current: boolean; period: string; company: string; role: string; desc: string }[];
+  experience: Experience[];
   skills: { tecnicas: { name: string; level: SkillLevel }[]; blandas: { name: string; level: SkillLevel }[] };
   documents: ProfileDoc[];
+};
+
+/**
+ * A job, internship or activity. `start` / `end` are "YYYY-MM" (no `end` and `current` = still there).
+ * `kind`: real accounts keep experiencias and actividades in different tables.
+ */
+export type Experience = {
+  id: string;
+  current: boolean;
+  period: string;
+  company: string;
+  role: string;
+  desc: string;
+  start?: string;
+  end?: string;
+  kind?: "experiencia" | "actividad";
+};
+
+const MONTHS_SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+export const MONTH_NAMES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+/** "2024-08" → "Ago 2024" */
+export const monthLabel = (ym?: string) => {
+  if (!ym) return "";
+  const [y, m] = ym.split("-");
+  return `${MONTHS_SHORT[Number(m) - 1] ?? ""} ${y}`.trim();
+};
+
+/** The big year on Perfil's timeline: "2024—hoy", "2023–2025" or "2025" */
+export const periodOf = (start?: string, end?: string, current?: boolean) => {
+  if (!start) return "";
+  const a = start.slice(0, 4);
+  if (current || !end) return `${a}—hoy`;
+  const b = end.slice(0, 4);
+  return a === b ? a : `${a}–${b}`;
+};
+
+/** Ago 2024 – hoy · Ene 2025 – Jun 2025 */
+export const rangeLabel = (start?: string, end?: string, current?: boolean) =>
+  start ? `${monthLabel(start)} – ${current || !end ? "hoy" : monthLabel(end)}` : "";
+
+export type LinkKind = "linkedin" | "github" | "portafolio";
+export const LINK_TAGS: Record<LinkKind, string> = { linkedin: "LinkedIn", github: "GitHub", portafolio: "Portafolio" };
+
+/** What a link is, from its address */
+export const linkKind = (url: string): LinkKind => {
+  const host = url.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "");
+  if (/^([a-z]{2,3}\.)?linkedin\.com/.test(host) || host.startsWith("lnkd.in")) return "linkedin";
+  if (host.startsWith("github.com")) return "github";
+  return "portafolio";
 };
 
 /**
  * A file (CV, carta…) or a link (portafolio, LinkedIn). Files picked on the phone have a `uri`;
  * the demo's files are bundled PDFs (`asset`). Links have a `url`.
  */
-export type ProfileDoc = { id: string; name: string; tag: string; type: "cv" | "doc" | "link"; isDefault?: boolean; uri?: string; asset?: number; url?: string };
+export type ProfileDoc = { id: string; name: string; tag: string; type: "cv" | "doc" | "link"; isDefault?: boolean; uri?: string; asset?: number; url?: string; link?: LinkKind };
 
 export const EMPTY_PROFILE: Profile = {
   name: "",
@@ -60,8 +110,8 @@ export const DEMO_PROFILE: Profile = {
   intereses: ["Finanzas", "Sostenibilidad", "Datos y analítica"],
   preferences: { tipoPuesto: "Prácticas", modalidad: "Híbrido", ciudad: "Ciudad de México", disponible: "20–30 h/sem" },
   experience: [
-    { id: "e1", current: true, period: "2024—hoy", company: "ITAM Centro de Investigación", role: "Asistente de investigación · desde Ago 2024", desc: "Limpio y analizo datos para un estudio sobre empleo juvenil." },
-    { id: "e2", current: false, period: "2025", company: "Nopal Analytics", role: "Analista de datos · Ene–Jun 2025", desc: "Construí dashboards de ventas para clientes de retail." },
+    { id: "e1", current: true, period: "2024—hoy", start: "2024-08", company: "ITAM Centro de Investigación", role: "Asistente de investigación", desc: "Limpio y analizo datos para un estudio sobre empleo juvenil." },
+    { id: "e2", current: false, period: "2025", start: "2025-01", end: "2025-06", company: "Nopal Analytics", role: "Analista de datos", desc: "Construí dashboards de ventas para clientes de retail." },
   ],
   skills: {
     tecnicas: [
@@ -79,7 +129,7 @@ export const DEMO_PROFILE: Profile = {
   documents: [
     { id: "d1", name: "CV_Ana_Garcia.pdf", tag: "CV · predeterminado", type: "cv", isDefault: true, asset: require("@/assets/docs/cv-ana-garcia.pdf") },
     { id: "d2", name: "Carta_recomendacion.pdf", tag: "Carta de recomendación", type: "doc", asset: require("@/assets/docs/carta-recomendacion.pdf") },
-    { id: "d3", name: "linkedin.com/in/anagarcia", tag: "Portafolio", type: "link", url: "https://linkedin.com/in/anagarcia" },
+    { id: "d3", name: "linkedin.com/in/anagarcia", tag: "LinkedIn", type: "link", url: "https://linkedin.com/in/anagarcia", link: "linkedin" },
   ],
 };
 
@@ -173,7 +223,7 @@ export function profileFromDraft(d: Draft): Profile {
     documents: [
       ...cvs.map((f, i): ProfileDoc => ({ id: `cv${i}`, name: f.name, tag: i === 0 ? "CV · predeterminado" : "CV", type: "cv", isDefault: i === 0, uri: f.uri })),
       ...d.letters.map((f, i): ProfileDoc => ({ id: `l${i}`, name: f.name, tag: "Carta de recomendación", type: "doc", uri: f.uri })),
-      ...(portfolio ? [{ id: "link", name: portfolio.replace(/^https?:\/\//, ""), tag: "Portafolio", type: "link" as const, url: /^https?:/.test(portfolio) ? portfolio : `https://${portfolio}` }] : []),
+      ...(portfolio ? [{ id: "link", name: portfolio.replace(/^https?:\/\//, ""), tag: LINK_TAGS[linkKind(portfolio)], type: "link" as const, link: linkKind(portfolio), url: /^https?:/.test(portfolio) ? portfolio : `https://${portfolio}` }] : []),
     ],
   };
 }

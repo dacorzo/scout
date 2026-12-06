@@ -7,7 +7,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 
 import { Close, HeartFill, StarFill } from "@/components/icons";
 import { colors, fonts } from "@/constants/theme";
-import { money, type Job } from "@/lib/jobs";
+import { money, type Job, type Skill } from "@/lib/jobs";
 import { EASE_OUT } from "@/lib/motion";
 
 export type SwipeDir = "left" | "right" | "up"; // discard / save / super like (sent)
@@ -15,6 +15,7 @@ export type SwipeDir = "left" | "right" | "up"; // discard / save / super like (
 const BG = ["#f5f5f0", "#dce4d4", "#c2cfbb", "#aebda6"]; // card colour by depth, front → back
 const EXIT_EASE = Easing.bezier(0.45, 0, 0.75, 0.4);
 const THRESHOLD = 110;
+const THRESHOLD_UP = 130; // finger travel up for a Super like
 export const UNDO_MS = 10_000;
 const PEEK = 16; // how far each card behind shows above the one in front
 const ACTIONS_GAP = 16; // space between the deck box and the action buttons
@@ -32,6 +33,8 @@ function DeckCard({
   onSwipe,
   onOpen,
   onExited,
+  canSuperLike,
+  onNoSuperLikes,
 }: {
   job: Job;
   depth: number;
@@ -42,6 +45,8 @@ function DeckCard({
   onSwipe: (dir: SwipeDir) => void;
   onOpen: (job: Job) => void;
   onExited: () => void;
+  canSuperLike: boolean; // false: none left this week, the card comes back
+  onNoSuperLikes: () => void;
 }) {
   const front = depth === 0;
   const d = useSharedValue(depth);
@@ -91,9 +96,13 @@ function DeckCard({
     },
     onDeactivate: (e) => {
       "worklet";
-      if (e.translationX < -THRESHOLD) scheduleOnRN(onSwipe, "left");
-      else if (e.translationX > THRESHOLD) scheduleOnRN(onSwipe, "right");
+      // Mostly upwards and far enough: Super like
+      const up = e.translationY < -THRESHOLD_UP && Math.abs(e.translationY) > Math.abs(e.translationX);
+      if (up && canSuperLike) scheduleOnRN(onSwipe, "up");
+      else if (!up && e.translationX < -THRESHOLD) scheduleOnRN(onSwipe, "left");
+      else if (!up && e.translationX > THRESHOLD) scheduleOnRN(onSwipe, "right");
       else {
+        if (up) scheduleOnRN(onNoSuperLikes);
         const spring = { damping: 18, stiffness: 220 };
         tx.set(withSpring(0, spring));
         ty.set(withSpring(0, spring));
@@ -107,6 +116,14 @@ function DeckCard({
     onActivate: () => onOpen(job),
   });
   const gesture = useCompetingGestures(pan, tap);
+
+  // Dragging up: a lime "Super like" badge and border fade in; full once letting go would send it
+  const superLike = useAnimatedStyle(() => {
+    const up = Math.max(0, -ty.get()) / (THRESHOLD_UP * 0.6); // ty moves at 0.6× the finger
+    const sideways = Math.abs(tx.get()) > -ty.get();
+    const v = sideways ? 0 : Math.min(1, up);
+    return { opacity: v, transform: [{ scale: 0.85 + 0.15 * v }] };
+  });
 
   const style = useAnimatedStyle(() => {
     const dv = d.get();
@@ -139,6 +156,14 @@ function DeckCard({
         accessibilityLabel={front ? `${job.title}, ${job.company}, ${job.match}% de match. Toca para ver el detalle.` : undefined}
       >
         <CardContent job={job} size={size} />
+        {front && (
+          <Animated.View style={[StyleSheet.absoluteFill, styles.superFrame, superLike]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View style={styles.superBadge}>
+              <StarFill size={16} color={colors.ink} />
+              <Text style={styles.superText}>SUPER LIKE</Text>
+            </View>
+          </Animated.View>
+        )}
       </Animated.View>
     </GestureDetector>
   );
@@ -148,12 +173,10 @@ type CardSize = "full" | "compact" | "tight";
 // The deck card has a fixed height: with iOS large text, cap how much its text can grow
 const MAX_SCALE = 1.2;
 
-/** full: everything · compact: no description · tight (iPhone SE): one meta line, two skills + "+N" */
+/** full: everything · compact: no description · tight (iPhone SE): one meta line, fewer skills */
 function CardContent({ job, size }: { job: Job; size: CardSize }) {
   const r = 12;
   const tight = size === "tight";
-  const skills = tight ? job.need.slice(0, 2) : job.need; // tight: one row, the rest as "+N"
-  const more = job.need.length - skills.length;
   return (
     <View style={{ flex: 1, gap: tight ? 10 : 12 }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -195,29 +218,99 @@ function CardContent({ job, size }: { job: Job; size: CardSize }) {
         </>
       )}
 
-      <View style={{ gap: 8 }}>
+      <View style={{ flex: 1, gap: 8 }}>
         {!tight && <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.statLabel}>Habilidades requeridas</Text>}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {skills.map(([name, has]) => (
-            <View
-              key={name}
-              style={[styles.skill, { backgroundColor: has ? colors.lime : "#ffd9d2" }]}
-              accessible
-              accessibilityLabel={`${name} (${has ? "la tienes" : "te falta"})`}
-            >
-              <Svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke={has ? colors.ink : "#a3261a"} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
-                <Path d={has ? "M5 12l5 5 9-10" : "M6 6l12 12M18 6L6 18"} />
-              </Svg>
-              <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.skillText, { color: has ? colors.ink : "#a3261a" }]}>{name}</Text>
+        <SkillChips skills={job.need} />
+      </View>
+    </View>
+  );
+}
+
+const CHIP_H = 28;
+const CHIP_GAP = 6;
+
+/** Whether chips of these widths fit in `rows` rows of `width` (flex-wrap, CHIP_GAP between them) */
+function fits(widths: number[], width: number, rows: number) {
+  let row = 1;
+  let x = 0;
+  for (const w of widths) {
+    const need = x === 0 ? w : x + CHIP_GAP + w;
+    if (need <= width) x = need;
+    else {
+      row += 1;
+      x = w;
+      if (row > rows) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The vacancy's skills as tags: the ones the student has first, then the missing ones. Only as
+ * many as fit in the space left on the card; the rest become one "N más" tag.
+ * Every tag is measured once off screen, then the visible ones are picked.
+ */
+function SkillChips({ skills }: { skills: Skill[] }) {
+  const sorted = [...skills].sort((a, b) => b[1] - a[1]);
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const [moreW, setMoreW] = useState(0);
+  const measured = moreW > 0 && sorted.every(([n]) => widths[n] !== undefined);
+
+  let shown = sorted.length;
+  if (box && measured) {
+    const rows = Math.max(1, Math.floor((box.h + CHIP_GAP) / (CHIP_H + CHIP_GAP)));
+    const ws = sorted.map(([n]) => Math.min(widths[n], box.w));
+    if (!fits(ws, box.w, rows)) {
+      shown = 0;
+      for (let k = sorted.length - 1; k >= 0; k--) {
+        if (fits([...ws.slice(0, k), moreW], box.w, rows)) {
+          shown = k;
+          break;
+        }
+      }
+    }
+  }
+  const more = sorted.length - shown;
+
+  return (
+    <View style={{ flex: 1, minHeight: CHIP_H, overflow: "hidden" }} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+      {/* Off-screen copies, only to measure each tag's width */}
+      {!measured && (
+        <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {sorted.map(([name, has]) => (
+            <View key={name} onLayout={(e) => { const w = e.nativeEvent.layout.width; setWidths((m) => ({ ...m, [name]: w })); }}>
+              <SkillChip name={name} has={!!has} />
             </View>
           ))}
-          {more > 0 && (
-            <View style={[styles.skill, { backgroundColor: "rgba(13,13,13,0.08)" }]} accessible accessibilityLabel={`y ${more} más`}>
-              <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.skillText, { color: colors.ink }]}>+{more}</Text>
-            </View>
-          )}
+          <View onLayout={(e) => { const w = e.nativeEvent.layout.width; setMoreW(w); }}>
+            <MoreChip n={99} />
+          </View>
         </View>
+      )}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: CHIP_GAP, opacity: measured && box ? 1 : 0 }}>
+        {sorted.slice(0, shown).map(([name, has]) => <SkillChip key={name} name={name} has={!!has} />)}
+        {more > 0 && <MoreChip n={more} />}
       </View>
+    </View>
+  );
+}
+
+function SkillChip({ name, has }: { name: string; has: boolean }) {
+  return (
+    <View style={[styles.skill, { backgroundColor: has ? colors.lime : "#ffd9d2" }]} accessible accessibilityLabel={`${name} (${has ? "la tienes" : "te falta"})`}>
+      <Svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke={has ? colors.ink : "#a3261a"} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+        <Path d={has ? "M5 12l5 5 9-10" : "M6 6l12 12M18 6L6 18"} />
+      </Svg>
+      <Text maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} style={[styles.skillText, { flexShrink: 1, color: has ? colors.ink : "#a3261a" }]}>{name}</Text>
+    </View>
+  );
+}
+
+function MoreChip({ n }: { n: number }) {
+  return (
+    <View style={[styles.skill, { backgroundColor: "rgba(13,13,13,0.08)" }]} accessible accessibilityLabel={`y ${n} más`}>
+      <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.skillText, { color: colors.ink }]}>{n} más</Text>
     </View>
   );
 }
@@ -229,6 +322,8 @@ export type DeckProps = {
   index: number;
   exiting: SwipeDir | null;
   onSwipe: (dir: SwipeDir) => void;
+  canSuperLike: boolean;
+  onNoSuperLikes: () => void;
   onSuperLike: () => void; // ★ opens "Me interesa"; the card leaves only once it's sent
   onExited: () => void;
   onOpen: (job: Job) => void;
@@ -276,6 +371,8 @@ export function Deck(p: DeckProps) {
                     size={cardH >= 380 ? "full" : cardH >= 300 ? "compact" : "tight"}
                     exiting={d === 0 ? p.exiting : null}
                     onSwipe={p.onSwipe}
+                    canSuperLike={p.canSuperLike}
+                    onNoSuperLikes={p.onNoSuperLikes}
                     onOpen={p.onOpen}
                     onExited={p.onExited}
                   />
@@ -318,11 +415,11 @@ function ActionButton({ label, disabled, onPress, style, pressedBg, children }: 
   );
 }
 
-function DeckEmpty({ onRestart }: { onRestart?: () => void }) {
+function DeckEmpty({ onRestart, title = "Viste todas las vacantes", body = "Ajusta tus filtros para ver más." }: { onRestart?: () => void; title?: string; body?: string }) {
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyTitle}>Viste todas las vacantes</Text>
-      <Text style={styles.emptySub}>Ajusta tus filtros para ver más.</Text>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptySub}>{body}</Text>
       {onRestart && (
         <Pressable onPress={onRestart} accessibilityRole="button" style={({ pressed }) => [styles.restart, pressed && { backgroundColor: "rgba(171,235,104,0.12)" }]}>
           <Text style={styles.restartText}>Volver a empezar</Text>
@@ -406,7 +503,11 @@ const styles = StyleSheet.create({
   stats: { flexDirection: "row", gap: 12, paddingVertical: 10, borderTopWidth: 1, borderBottomWidth: 1, borderColor: "rgba(13,13,13,0.12)" },
   statLabel: { fontFamily: fonts.light, fontSize: 12, lineHeight: 16, color: "#3d4a3e" },
   statValue: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 22, color: colors.ink },
-  skill: { height: 28, paddingHorizontal: 10, borderRadius: 8, flexDirection: "row", alignItems: "center", gap: 5 },
+  skill: { height: CHIP_H, maxWidth: "100%", paddingHorizontal: 10, borderRadius: 8, flexDirection: "row", alignItems: "center", gap: 5 },
+  superFrame: { borderRadius: 16, borderWidth: 3, borderColor: colors.lime, backgroundColor: "rgba(171,235,104,0.14)", alignItems: "center", justifyContent: "flex-end", paddingBottom: 28 },
+  superBadge: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, height: 40, borderRadius: 20, backgroundColor: colors.lime, transform: [{ rotate: "-4deg" }] },
+  superText: { fontFamily: fonts.black, fontSize: 16, letterSpacing: 1.2, color: colors.ink },
+  measure: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0, flexDirection: "row", flexWrap: "wrap", gap: CHIP_GAP },
   skillText: { fontFamily: fonts.semibold, fontSize: 13 },
 
   actions: { paddingTop: ACTIONS_GAP, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 22 },

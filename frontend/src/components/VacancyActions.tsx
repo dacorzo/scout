@@ -53,6 +53,7 @@ export function VacancyActions({
       {cerrar && (
         <Modal
           title="¿Cerrar esta vacante?"
+          warning
           onClose={() => setCerrar(false)}
           footer={
             <>

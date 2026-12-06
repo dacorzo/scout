@@ -177,7 +177,8 @@ def match_actual(conexion: Connection, estudiante_id, vacante_id: int) -> int | 
 # --- Entrevistas ---------------------------------------------------------------------------
 
 _ENTREVISTA = """en.id, en.postulacion_id, en.enlace_agenda, en.inicia_en, en.duracion_min,
-                 en.modalidad::text AS modalidad, en.enlace, en.estado::text AS estado, en.creada_en"""
+                 en.modalidad::text AS modalidad, en.enlace, en.mensaje, en.preparacion, en.estudiante_agendo_en,
+                 en.estado::text AS estado, en.creada_en"""
 
 
 def entrevistas(conexion: Connection, postulacion_id: int, con_quien: bool) -> list[dict]:
@@ -198,9 +199,9 @@ def entrevista(conexion: Connection, entrevista_id: int, bloquear_: bool = False
 def crear_entrevista(conexion: Connection, postulacion_id: int, reclutador_id, datos: dict) -> int:
     return conexion.execute(
         text("""INSERT INTO entrevista (postulacion_id, agendada_por, enlace_agenda, inicia_en, duracion_min, modalidad,
-                                        enlace, estado)
+                                        enlace, mensaje, preparacion, estado)
                 VALUES (:p, :r, :enlace_agenda, :inicia_en, :duracion_min, CAST(:modalidad AS modalidad_entrevista),
-                        :enlace, CAST(CASE WHEN CAST(:inicia_en AS timestamptz) IS NULL THEN 'por_agendar'
+                        :enlace, :mensaje, :preparacion, CAST(CASE WHEN CAST(:inicia_en AS timestamptz) IS NULL THEN 'por_agendar'
                                            ELSE 'agendada' END AS estado_entrevista))
                 RETURNING id"""),
         {"p": postulacion_id, "r": reclutador_id, **datos}).scalar_one()
@@ -208,11 +209,24 @@ def crear_entrevista(conexion: Connection, postulacion_id: int, reclutador_id, d
 
 def cambiar_entrevista(conexion: Connection, entrevista_id: int, cambios: dict) -> None:
     tipos = {"modalidad": "modalidad_entrevista", "estado": "estado_entrevista"}
-    columnas = [c for c in ("enlace_agenda", "inicia_en", "duracion_min", "modalidad", "enlace", "estado") if c in cambios]
+    columnas = [c for c in ("enlace_agenda", "inicia_en", "duracion_min", "modalidad", "enlace", "mensaje", "preparacion", "estudiante_agendo_en", "estado") if c in cambios]
     if columnas:
         asignaciones = ", ".join(f"{c} = CAST(:{c} AS {tipos[c]})" if c in tipos else f"{c} = :{c}" for c in columnas)
         conexion.execute(text(f"UPDATE entrevista SET {asignaciones} WHERE id = :id"),
                          {"id": entrevista_id, **{c: cambios[c] for c in columnas}})
+
+
+def mensajes_de_entrevista(conexion: Connection, empresa_id: int, limite: int = 10) -> list[dict]:
+    """Los mensajes de entrevista que ya mandó la empresa (para reusarlos), del más reciente al más viejo, sin repetir."""
+    return [dict(f) for f in conexion.execute(
+        text("""SELECT en.mensaje, en.preparacion, max(en.creada_en) AS usado_en
+                  FROM entrevista en
+                  JOIN postulacion p ON p.id = en.postulacion_id
+                  JOIN vacante v ON v.id = p.vacante_id
+                 WHERE v.empresa_id = :e AND (en.mensaje IS NOT NULL OR en.preparacion IS NOT NULL)
+                 GROUP BY en.mensaje, en.preparacion
+                 ORDER BY usado_en DESC LIMIT :n"""),
+        {"e": empresa_id, "n": limite}).mappings()]
 
 
 def entrevista_por_agendar(conexion: Connection, postulacion_id: int, entrevista_id: int | None) -> dict | None:
