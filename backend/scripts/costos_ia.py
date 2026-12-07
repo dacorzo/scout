@@ -26,7 +26,7 @@ COLUMNAS = [("dia", "Día", 10), ("llamadas", "Llamadas", 8), ("tokens_entrada",
 
 def tabla(dias: list[dict], total: dict) -> str:
     def fila(d):
-        return "  ".join(f"{d.get(k, ''):>{w}}" if k != "costo_usd" else f"{d[k]:>{w}.6f}" for k, _, w in COLUMNAS)
+        return "  ".join(f"{str(d.get(k, '')):>{w}}" if k != "costo_usd" else f"{d[k]:>{w}.6f}" for k, _, w in COLUMNAS)
     lineas = ["  ".join(f"{t:>{w}}" for _, t, w in COLUMNAS)]
     lineas += [fila(d) for d in dias]
     lineas.append(fila({**total, "dia": "Total"}))

@@ -304,3 +304,18 @@ def test_numero_que_no_corresponde_al_nombre_se_corrige_o_se_ignora():
          {"id": 12, "unir_con": 2, "unir_con_nombre": "Kotlin"}],     # el nombre no existe: se ignora
         {10, 11, 12}, {1, 2, 3}, set(), nombres)
     assert destino == {10: 3, 11: 1} and len(ignorado) == 1
+
+
+def test_revision_inicial_por_script(motor, capsys, monkeypatch):
+    """--todo --solo-ver no cambia nada; une aprobadas repetidas sólo si se aplica (aquí con un cliente falso
+    que no contesta nada: sólo se prueba que corre y no deja nada)."""
+    from scripts import unir_catalogos as script
+    cliente = ClienteFalso(lambda pend, cat: [{"id": p, "unir_con": 0, "nombre_corregido": ""} for p in pend])
+    with motor.connect() as c:
+        antes = c.execute(text("SELECT count(*) FROM uso_ia")).scalar_one()
+    assert script.main(["--todo", "--solo-ver"], motor=motor, ia=ia_falsa(cliente, ia_tope_diario_usd=Decimal("5"))) == 0
+    assert "Uniría nada." in capsys.readouterr().out
+    assert {l["catalogo"] for l in cliente.llamadas} == {"habilidad", "carrera"}
+    with motor.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM uso_ia")).scalar_one() == antes
+        assert c.execute(text("SELECT count(*) FROM habilidad WHERE revisada_por_ia_en IS NOT NULL")).scalar_one() == 0

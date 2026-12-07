@@ -86,4 +86,5 @@ def test_script_de_costos(motor, capsys):
     assert costos_ia.main(["--dias", "3"], motor=motor) == 0
     salida = capsys.readouterr().out.splitlines()
     assert salida[0].split()[0] == "Día" and len(salida) == 5 and salida[-1].split()[0] == "Total"
+    assert salida[1].split()[0].count("-") == 2          # la fecha, AAAA-MM-DD
     assert costos_ia.main(["--dias", "200"], motor=motor) == 2

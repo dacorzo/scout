@@ -22,7 +22,11 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
   - Ajuste: la IA contesta también `unir_con_nombre` y la revisión exige que número y nombre coincidan (si no, busca el número por el nombre; si no hay uno solo, se ignora).
   - Vuelta 2: 35/35, 0 equivocadas, 0 faltaron (DuckDB quedó «duckdb»: no corrigió la escritura; no es error). US$ 0.001010 + 0.000401 (se escribió la caché).
   - Vuelta 3 (igual, para ver que sea estable): 35/35, 0 equivocadas; leyó la caché: US$ 0.000635 + 0.000183.
-- [ ] 7. Revisión inicial en Supabase.
+  - Vuelta 4 (después de la etapa 7, ver abajo): instrucciones más claras sobre niveles y adjetivos («Excel avanzado» no es Excel, en las dos direcciones) y dos casos nuevos («Excel Avanzado», «Python para análisis de datos»): 37/37, 0 equivocadas. US$ 0.001063 + 0.000420.
+- [x] 7. Revisión inicial en Supabase (`python -m scripts.unir_catalogos --todo [--solo-ver]`).
+  - `--solo-ver` (1): uniría **Excel (3) → «Excel Avanzado» (125)**, que choca con I4. No se aplicó; se ajustaron las instrucciones (vuelta 4 de la etapa 6).
+  - `--solo-ver` (2): no uniría nada. 4 llamadas, 168 términos, US$ 0.004598 (no queda en `uso_ia`: se deshace).
+  - Aplicada: **no unió nada**; 168 términos quedaron revisados (`revisada_por_ia_en`). 4 llamadas, US$ 0.003414, anotadas en `uso_ia`.
 - [ ] 8. Cierre (api.md, publicar.md, informe).
 
 ## Decidido sobre la marcha
