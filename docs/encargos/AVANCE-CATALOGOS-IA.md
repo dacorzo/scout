@@ -14,7 +14,7 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - [x] 0. Ubicarse — commit en la línea de abajo.
 - [x] 1. Migración (0009, versión 9), aplicada en Supabase (`alembic current` = 0009). Firmas: subir → bajar a 0008 = 0008 desde cero; resubir = igual; `schema.sql` v9 desde cero = migraciones (con el archivo en LF). 266 pruebas.
 - [x] 2. Capa 1: `app/normalizar.py`, proponer (200 con la existente / 201 con `parecidas`) y buscar en equivalencias. 273 pruebas.
-- [ ] 3. Unir y deshacer, sin IA.
+- [x] 3. Unir y deshacer, sin IA: `app/consultas/unir.py` (`unir_habilidades`, `unir_carreras`, `corregir_nombre_habilidad`, `deshacer`, `pares_deshechos`). 284 pruebas. La ruta de deshacer va en la etapa 5.
 - [ ] 4. La IA: cliente, instrucciones, revisión, tarea, uso_ia, topes y fallas.
 - [ ] 5. Costos y uniones para el administrador; scripts/costos_ia.py.
 - [ ] 6. Prueba de calidad con la IA de verdad.
@@ -31,6 +31,12 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - Proponer resuelto por una **equivalencia** (no por el nombre mismo) deja una fila en `union_catalogo` con capa `al_proponer` y `b_id` vacío (no se movió nada; no hay qué deshacer). Escribir el mismo nombre con otras mayúsculas o acentos no deja fila.
 - Proponer sigue regresando la propuesta de otra persona si ya existe (así quedó en la versión 8; el 409 ya no sale para habilidades).
 - En el commit de la etapa 1 entraron también tres documentos de encargos anteriores que estaban sin subir (`ENCARGO-PROBAR-SCOUT.md`, `INFORME-PROBAR-SCOUT.md`, `INFORME-ERD-Y-ESQUEMA.md`).
+
+- **Carreras: queda a la que la IA dijo «unir con»**, no la más usada. Todas las carreras están aprobadas; con la regla de «la más usada», «Actuaria» con más estudiantes le ganaría a «Actuaría» y quedaría el nombre mal escrito.
+- Deshacer vuelve a crear B **con su mismo número** (`OVERRIDING SYSTEM VALUE`), le pone `revisada_por_ia_en` (la IA no la vuelve a ver) y además la pareja queda en `pares_deshechos`. Si un estudiante, una vacante o una empresa cambió lo que se movió, no se deshace (422 con el motivo): es lo conservador.
+- Vacante con las dos: si los pesos difieren, queda el peso y el lugar de la fuerte; con el mismo peso, el lugar más alto. Luego se renumera 1, 2, 3… por peso.
+- Una corrección de nombre (I5) sólo se acepta si se parece a lo escrito (difflib ≥ 0.6) y no choca: así no se puede «corregir» «pithon» a otra cosa.
+- Fusionar a mano (`/v1/admin/propuestas/habilidades/{id}/fusionar`) ahora también guarda la equivalencia de la propuesta.
 
 ## Pendiente
 

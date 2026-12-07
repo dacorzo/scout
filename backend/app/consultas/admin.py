@@ -2,6 +2,7 @@
 from datetime import datetime
 from uuid import UUID
 
+from app.normalizar import normalizar
 from sqlalchemy import Connection, RowMapping, text
 
 _EMPRESA_PARA_REVISAR = """
@@ -177,6 +178,12 @@ def fusionar_habilidad(conexion: Connection, propuesta_id: int, destino_id: int)
                  WHERE vh.habilidad_id = :p AND NOT EXISTS (
                        SELECT 1 FROM vacante_habilidad x WHERE x.vacante_id = vh.vacante_id AND x.habilidad_id = :d)"""),
         {"p": propuesta_id, "d": destino_id}).rowcount
+    # La escritura de la propuesta queda apuntando al destino (versión 9): la próxima vez se resuelve sola.
+    nombre = conexion.execute(text("SELECT nombre FROM habilidad WHERE id = :p"), {"p": propuesta_id}).scalar_one()
+    conexion.execute(text("""INSERT INTO habilidad_equivalencia (texto_normalizado, habilidad_id) VALUES (:t, :d)
+                             ON CONFLICT (texto_normalizado) DO NOTHING"""), {"t": normalizar(nombre), "d": destino_id})
+    conexion.execute(text("UPDATE habilidad_equivalencia SET habilidad_id = :d WHERE habilidad_id = :p"),
+                     {"p": propuesta_id, "d": destino_id})
     # Quien ya tenía las dos se queda con la de destino
     conexion.execute(text("DELETE FROM estudiante_habilidad WHERE habilidad_id = :p"), {"p": propuesta_id})
     conexion.execute(text("DELETE FROM vacante_habilidad WHERE habilidad_id = :p"), {"p": propuesta_id})
