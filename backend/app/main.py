@@ -123,8 +123,9 @@ def crear_app(config: Configuracion | None = None, base: Base | None = None,
     async def ciclo_de_vida(app: FastAPI):
         tareas = None
         if config.tareas_automaticas and hasattr(app.state.base, "motor"):
+            from app.ia import IA, ConfiguracionIA
             from app.tareas import TareasEnSegundoPlano
-            tareas = TareasEnSegundoPlano(app.state.base.motor)
+            tareas = TareasEnSegundoPlano(app.state.base.motor, ia=IA(ConfiguracionIA()))
             tareas.iniciar()
         yield
         if tareas is not None:

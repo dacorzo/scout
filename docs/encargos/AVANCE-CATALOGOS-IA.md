@@ -15,7 +15,7 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - [x] 1. Migración (0009, versión 9), aplicada en Supabase (`alembic current` = 0009). Firmas: subir → bajar a 0008 = 0008 desde cero; resubir = igual; `schema.sql` v9 desde cero = migraciones (con el archivo en LF). 266 pruebas.
 - [x] 2. Capa 1: `app/normalizar.py`, proponer (200 con la existente / 201 con `parecidas`) y buscar en equivalencias. 273 pruebas.
 - [x] 3. Unir y deshacer, sin IA: `app/consultas/unir.py` (`unir_habilidades`, `unir_carreras`, `corregir_nombre_habilidad`, `deshacer`, `pares_deshechos`). 284 pruebas. La ruta de deshacer va en la etapa 5.
-- [ ] 4. La IA: cliente, instrucciones, revisión, tarea, uso_ia, topes y fallas.
+- [x] 4. La IA: `app/ia.py` (ConfiguracionIA, ClienteAnthropic, instrucciones, revisar_decisiones, unir_catalogos), dentro de `correr_tareas` con el mismo candado (backend cada hora y `python -m scripts.tareas`). `anthropic==2.18.0` en requirements. 300 pruebas.
 - [ ] 5. Costos y uniones para el administrador; scripts/costos_ia.py.
 - [ ] 6. Prueba de calidad con la IA de verdad.
 - [ ] 7. Revisión inicial en Supabase.
@@ -37,6 +37,13 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - Vacante con las dos: si los pesos difieren, queda el peso y el lugar de la fuerte; con el mismo peso, el lugar más alto. Luego se renumera 1, 2, 3… por peso.
 - Una corrección de nombre (I5) sólo se acepta si se parece a lo escrito (difflib ≥ 0.6) y no choca: así no se puede «corregir» «pithon» a otra cosa.
 - Fusionar a mano (`/v1/admin/propuestas/habilidades/{id}/fusionar`) ahora también guarda la equivalencia de la propuesta.
+
+- **Pendientes = sin aprobar y sin `revisada_por_ia_en`.** Si fueran todas las sin aprobar, la IA volvería a preguntar cada hora por las nuevas hasta que el administrador las apruebe (y la palabra se pagaría muchas veces).
+- La respuesta se pide con **salida JSON con esquema** (`output_config.format`), no con herramienta obligada; `effort: low` (lo más bajo) y sin pensamiento (Haiku 5.5 lo permite con esfuerzo `high` o menor); `max_tokens` 4096. «nueva» = `unir_con: 0` y `nombre_corregido: ""` (el esquema no usa nulos).
+- Carreras: el «catálogo» de cada llamada son **todas las demás carreras** (al principio ninguna está revisada). Habilidades: las aprobadas.
+- Un pendiente que la IA no contestó, o cuya decisión no pasó la revisión, se queda sin revisar y se vuelve a preguntar la siguiente hora.
+- La tarea corre con `IA(ConfiguracionIA())`: una configuración aparte, sólo con las variables de la IA, para que `scripts/tareas.py` no necesite la del backend completo. La llave también se tacha del registro (`Configuracion.anthropic_api_key`).
+- Las pruebas nunca llaman a la IA: usan un cliente falso; la del registro usa la librería de verdad contra `http://127.0.0.1:1` (no sale a internet).
 
 ## Pendiente
 

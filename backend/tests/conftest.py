@@ -228,6 +228,7 @@ def config_de_pruebas(url="postgresql://nadie:nada@127.0.0.1:1/nada", **cambios)
         # Todo explícito: nada de la terminal ni de backend/.env llega a las pruebas.
         supabase_jwt_secret=None,
         supabase_service_role_key=None,
+        anthropic_api_key=None,
         limite_archivo_bytes=5 * 1024 * 1024,
         limite_peticion_bytes=6 * 1024 * 1024,
     )
