@@ -63,6 +63,6 @@ export function statusScreen(a: AppStatus, s?: StudentState): { pathname: "/inte
   const live = s?.account === "live" && !!s.pids[a.jobId];
   if ((a.kind === "interview" || a.kind === "booked") && (INTERVIEWS[a.jobId] || live)) return { pathname: "/interview", params };
   if ((a.kind === "offer" || a.kind === "accepted" || a.kind === "declined") && (OFFERS[a.jobId] || live)) return { pathname: "/offer", params };
-  if (a.kind === "closed" && CLOSURES[a.jobId]) return { pathname: "/closed", params };
+  if (a.kind === "closed" && (CLOSURES[a.jobId] || live)) return { pathname: "/closed", params };
   return null;
 }

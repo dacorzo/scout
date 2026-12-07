@@ -40,6 +40,7 @@ frontend/src/app/
   signup/page.tsx             → /signup                (Registro de empresa, 4 pasos; también termina un registro a medias)
   restablecer/page.tsx        → /restablecer           (nueva contraseña desde el correo)
   estudiantes/page.tsx        → /estudiantes           («esta sección es sólo para reclutadores»)
+  admin/page.tsx              → /admin                 (equipo de Scout: verificar empresas, aprobar/fusionar/rechazar habilidades y valores; GET /admin/yo)
   not-found.tsx               → 404 en español
   (recruiter)/
     recruiter/

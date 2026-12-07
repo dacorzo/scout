@@ -29,7 +29,8 @@ const KIND: Record<string, { label: string; accent: string; person: boolean }> =
   nuevos_interesados: { label: "Interés", accent: "#9cc8ff", person: false },
   oferta_aceptada: { label: "Oferta aceptada", accent: "#abeb68", person: true },
   entrevista_hoy: { label: "Entrevista hoy", accent: "#ffd666", person: true },
-  cierra_pronto: { label: "Cierra pronto", accent: "#ff8a75", person: false },
+  cierra_pronto: { label: "Fecha límite", accent: "#ff8a75", person: false },
+  candidatos_en_espera: { label: "En espera", accent: "#ffb347", person: false },
   recordatorio_borrador: { label: "Recordatorio", accent: "#f5f5f0", person: false },
   sistema: { label: "Scout", accent: "#abeb68", person: false },
 };

@@ -87,7 +87,7 @@ Cosas que hay que saber:
 - **Si alguien ya aplicó**, las preguntas y los documentos que pide la vacante ya no se cambian (422). `ya_aplicaron` lo dice.
 - **Una vacante cerrada no se reabre:** se duplica (`POST /duplicar` crea un borrador con todo).
 - **Invitar** (`{"estudiante_id": "…", "invitacion_vence": "2026-12-07"}`, la fecha es opcional: 7 días): si el estudiante ya mostró interés, no gasta cupo; si no, gasta una de las 10 del mes. La 11.ª da 422.
-- **Rechazar** lleva `motivo` (interno, el estudiante nunca lo ve) y `mensaje` (opcional, lo ve el estudiante). No se puede rechazar a alguien con oferta pendiente: primero se retira la oferta (`DELETE /ofertas/{id}`, regresa a Entrevista).
+- **Rechazar** lleva `motivo` (interno, el estudiante nunca lo ve) y `mensaje` (obligatorio, lo ve el estudiante). No se puede rechazar a alguien con oferta pendiente: primero se retira la oferta (`DELETE /ofertas/{id}`, regresa a Entrevista).
 - **La oferta** pide números y fechas: `sueldo_mensual` (número), `fecha_inicio` y `responder_antes_de` (fechas `AAAA-MM-DD`), `duracion_meses` (entero). Las pantallas de hoy los piden como texto libre: hay que convertirlos.
 - **Notas:** cada quien ve las suyas y las compartidas. Una respuesta (`respuesta_a`) se ve igual que la nota a la que responde. Sólo el autor cambia o borra (403 `solo_el_autor`).
 
@@ -136,6 +136,7 @@ Una postulación es una sola fila por estudiante y vacante, de principio a fin. 
 | `rechazado` | Rechazado | No seleccionado |
 | `declinado` | Declinó | Declinada |
 | `retirado` | Se retiró | Retirada |
+| `cerrado` | Cerrada | Cerrada |
 
 1. **Interés.** El estudiante da corazón o estrella en Descubrir: `PUT /v1/estudiante/vacantes/{id}/interes` → `interesado`. Con estrella, a los reclutadores les llega `super_like`. (O la empresa invita directo: el paso 2 crea la postulación.)
 2. **Invitación.** La empresa: `POST /v1/reclutador/vacantes/{id}/invitar` → `invitado`. Al estudiante le llega `invitacion`.
@@ -144,6 +145,12 @@ Una postulación es una sola fila por estudiante y vacante, de principio a fin. 
 5. **Entrevista.** La empresa manda la liga para agendar: `POST /v1/reclutador/postulaciones/{id}/entrevista` (`{"enlace_agenda": "https://calendly.com/…"}`) → `entrevista`; al estudiante le llega `entrevista_agendada`. El estudiante agenda en esa liga y confirma la hora con `POST /v1/estudiante/postulaciones/{id}/entrevista/agendar`. La empresa también puede poner o cambiar la hora, cancelar o marcarla realizada con `PATCH /v1/reclutador/entrevistas/{id}`.
 6. **Oferta.** La empresa: `POST /v1/reclutador/postulaciones/{id}/oferta` → `oferta`; al estudiante le llega `oferta`. Mientras esté pendiente, la puede cambiar (`PATCH /ofertas/{id}`) o retirar (`DELETE /ofertas/{id}`, regresa a `entrevista`).
 7. **Respuesta.** El estudiante: `POST /v1/estudiante/postulaciones/{id}/oferta/aceptar` → `contratado` (a los reclutadores: `oferta_aceptada`) o `/rechazar` → `declinado` (a los reclutadores: `sistema`). Si no responde antes de `responder_antes_de`, la tarea automática la vence y la postulación pasa a `declinado` con «La oferta venció.» en el historial.
+
+**Fecha límite (versión 8).** Al pasar `fecha_limite` la vacante sigue `activa`: sólo deja de salir en Descubrir y de recibir interés e invitaciones nuevas (422 `regla_de_negocio` al invitar). Quien ya está en proceso sigue hasta que la empresa la cierre.
+
+**Cerrar con gente en proceso (versión 8).** `GET /v1/reclutador/vacantes/{id}/cierre` dice cuántos siguen, por estado (`en_proceso`). `POST /v1/reclutador/vacantes/{id}/cerrar` con `{"mensaje": "…"}` (obligatorio si hay alguien en Mostró interés, Invitado, Aplicó o Entrevista) los pasa a `cerrado` con `cierre: "vacante"`, cancela sus entrevistas pendientes y les manda `rechazo` con ese mensaje (va en `mensaje_rechazo`). Con alguien en Oferta: 422 `regla_de_negocio`.
+
+**Espera y cierre automático (versión 8).** Cada postulación del tablero (y la del detalle) trae `espera`: `null` si la siguiente jugada es del estudiante (Invitado, Oferta, entrevista por agendar sin aviso o todavía por suceder); si no, `{"dias", "nivel", "cierra_en_dias"}` con `nivel` `null` (menos de 7 días), `atencion` (7+), `urgente` (14+) o `por_cerrar` (21+). A los 30 días la tarea automática la pasa a `cerrado` con `cierre: "sin_respuesta"` y un mensaje amable de Scout; ese cierre no cuenta como respuesta en `tasa_respuesta`. `GET /panel` → `esperan_mas_de_7_dias` trae a todos los que esperan 7+ días (los que más llevan primero) con su `espera` y etiqueta.
 
 Salidas en cualquier momento:
 
@@ -170,7 +177,7 @@ Cualquier cambio que no se permite da 422 `regla_de_negocio` con un mensaje prop
 | `invitacion` | Estudiante | La empresa lo invita |
 | `entrevista_agendada` | Estudiante | Le mandan la liga para agendar, o se agenda la hora |
 | `oferta` | Estudiante | Le hacen una oferta (o se la cambian) |
-| `rechazo` | Estudiante | Lo rechazan (con el mensaje que eligió la empresa) |
+| `rechazo` | Estudiante | Lo rechazan (con el mensaje que escribió la empresa, obligatorio), la empresa cierra la vacante con él en proceso, o se cierra sola a los 30 días sin respuesta |
 | `cambio_de_estado` | Estudiante | Le piden cambios en un documento |
 | `vistas_al_perfil` | Estudiante | Lunes 9:00, si alguna empresa vio su perfil la semana pasada |
 | `super_like` | Reclutadores | Un estudiante da estrella |
@@ -178,7 +185,8 @@ Cualquier cambio que no se permite da 422 `regla_de_negocio` con un mensaje prop
 | `nueva_aplicacion` | Reclutadores | Un estudiante aplica |
 | `oferta_aceptada` | Reclutadores | Aceptan su oferta |
 | `entrevista_hoy` | Reclutadores | Diario 8:00: cada entrevista de hoy |
-| `cierra_pronto` | Reclutadores | Diario 9:00: vacantes que cierran en 3 días |
+| `cierra_pronto` | Reclutadores | Diario 9:00: vacantes cuya fecha límite (dejar de recibir aplicaciones) es en 3 días |
+| `candidatos_en_espera` | Reclutadores | Lunes 9:00: un solo resumen con quienes esperan 7+ días, por vacante, con urgentes y por cerrarse |
 | `recordatorio_borrador` | Quien creó el borrador | 3 días sin publicarlo (una vez) |
 | `sistema` | Reclutadores | Declinan una invitación u oferta, se retiran, o se verifica o rechaza la empresa |
 
@@ -188,11 +196,13 @@ Cualquier cambio que no se permite da 422 `regla_de_negocio` con un mensaje prop
 
 `GET /v1/catalogos/ciudades`, `carreras`, `universidades` (por páginas, con `buscar`), `areas-interes`, `idiomas`, `valores` (sin páginas) y `habilidades?tipo=tecnica|blanda&buscar=` (por páginas). Sirven con sesión aunque no se haya terminado el registro.
 
-«Otro»: `POST /v1/catalogos/habilidades` (`{"nombre": "Polars", "tipo": "tecnica"}`) y `POST /v1/catalogos/valores` (`{"nombre": "Bienestar"}`, sólo reclutadores). Se crean sin aprobar: sólo los ve quien los propuso (y su empresa, en valores) hasta que un administrador de Scout los apruebe. Si ya existe aprobado, contesta 200 con ese; si lo propuso otro y sigue en revisión, 409.
+«Otro»: `POST /v1/catalogos/habilidades` (`{"nombre": "Polars", "tipo": "tecnica"}`) y `POST /v1/catalogos/valores` (`{"nombre": "Bienestar"}`, sólo reclutadores). Se crean sin aprobar: sólo los ve quien los propuso (y su empresa, en valores) hasta que un administrador de Scout los apruebe. Si ya existe aprobado, contesta 200 con ese. Una habilidad en revisión que propuso otra persona también contesta 200 con esa y se puede usar (versión 8: así la vacante que la pide y el estudiante que la tiene hacen match); un valor en revisión de otra empresa sigue dando 409.
 
 ## Administrador de Scout
 
 `GET /v1/admin/empresas?estado=` · `POST /v1/admin/empresas/{id}/verificar` o `/rechazar` (rechazar le quita el dominio a la empresa, para que no bloquee a la real) · `GET /v1/admin/propuestas` · `POST /v1/admin/propuestas/{valores|habilidades}/{id}/{aprobar|rechazar}` (rechazar la quita de quien la usaba y la borra).
+
+Versión 8: `GET /v1/admin/yo` (200 si eres administrador de Scout, si no 403; lo usa `/admin` en la web). Al aprobar se puede corregir el nombre con `{"nombre": "…"}` (422 `validacion` en `nombre` si ya existe otra igual). `POST /v1/admin/propuestas/habilidades/{id}/fusionar` con `{"con": <habilidad aprobada>}` pasa a estudiantes y vacantes a la aprobada (sin duplicarla) y borra la propuesta; `movidos` dice a cuántos se les cambió (404 si alguna no existe o `con` no está aprobada; 422 si la propuesta ya está aprobada).
 
 ## Errores
 

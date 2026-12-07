@@ -28,7 +28,7 @@ const ETAPAS: { key: Etapa; label: string }[] = [
   { key: "contratado", label: "Contratados" },
   { key: "fuera", label: "Fuera del proceso" },
 ];
-const FUERA: EstadoPostulacion[] = ["rechazado", "declinado", "retirado"];
+const FUERA: EstadoPostulacion[] = ["rechazado", "declinado", "retirado", "cerrado"];
 const enEtapa = (p: PostulacionEnLista, e: Etapa) => (e === "todos" ? !FUERA.includes(p.estado) : e === "fuera" ? FUERA.includes(p.estado) : p.estado === e);
 const sinAcentos = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const tierDot = (c: PostulacionEnLista["compatibilidad"]) => (c === "alta" ? "#3f7a1c" : c === "media" ? "#f0a500" : "#a3a39d");

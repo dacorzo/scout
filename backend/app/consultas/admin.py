@@ -144,3 +144,47 @@ def rechazar_propuesta(conexion: Connection, cual: str, propuesta_id: int) -> in
                                      {"id": propuesta_id}).rowcount
         conexion.execute(text("DELETE FROM habilidad WHERE id = :id AND NOT aprobada"), {"id": propuesta_id})
     return quitados
+
+
+def renombrar_propuesta(conexion: Connection, cual: str, propuesta_id: int, nombre: str) -> bool:
+    """Corrige el nombre antes de aprobar. False si ya hay otra con ese nombre (y tipo, en habilidades)."""
+    if cual == "valores":
+        choca = conexion.execute(text("SELECT 1 FROM valor WHERE lower(nombre) = lower(:n) AND id <> :id"),
+                                 {"n": nombre, "id": propuesta_id}).first()
+        if choca:
+            return False
+        conexion.execute(text("UPDATE valor SET nombre = :n WHERE id = :id"), {"n": nombre, "id": propuesta_id})
+        return True
+    choca = conexion.execute(
+        text("""SELECT 1 FROM habilidad h JOIN habilidad p ON p.id = :id
+                 WHERE lower(h.nombre) = lower(:n) AND h.tipo = p.tipo AND h.id <> :id"""),
+        {"n": nombre, "id": propuesta_id}).first()
+    if choca:
+        return False
+    conexion.execute(text("UPDATE habilidad SET nombre = :n WHERE id = :id"), {"n": nombre, "id": propuesta_id})
+    return True
+
+
+def fusionar_habilidad(conexion: Connection, propuesta_id: int, destino_id: int) -> int:
+    """Pasa a `destino` a quien usaba la propuesta (sin duplicar) y la borra. Dice a cuántos se les cambió."""
+    movidos = conexion.execute(
+        text("""UPDATE estudiante_habilidad eh SET habilidad_id = :d
+                 WHERE eh.habilidad_id = :p AND NOT EXISTS (
+                       SELECT 1 FROM estudiante_habilidad x WHERE x.estudiante_id = eh.estudiante_id AND x.habilidad_id = :d)"""),
+        {"p": propuesta_id, "d": destino_id}).rowcount
+    movidos += conexion.execute(
+        text("""UPDATE vacante_habilidad vh SET habilidad_id = :d
+                 WHERE vh.habilidad_id = :p AND NOT EXISTS (
+                       SELECT 1 FROM vacante_habilidad x WHERE x.vacante_id = vh.vacante_id AND x.habilidad_id = :d)"""),
+        {"p": propuesta_id, "d": destino_id}).rowcount
+    # Quien ya tenía las dos se queda con la de destino
+    conexion.execute(text("DELETE FROM estudiante_habilidad WHERE habilidad_id = :p"), {"p": propuesta_id})
+    conexion.execute(text("DELETE FROM vacante_habilidad WHERE habilidad_id = :p"), {"p": propuesta_id})
+    conexion.execute(text("DELETE FROM habilidad WHERE id = :p AND NOT aprobada"), {"p": propuesta_id})
+    return movidos
+
+
+def habilidad_aprobada(conexion: Connection, habilidad_id: int) -> dict | None:
+    fila = conexion.execute(text("SELECT id, nombre, tipo::text AS tipo FROM habilidad WHERE id = :id AND aprobada"),
+                            {"id": habilidad_id}).mappings().one_or_none()
+    return dict(fila) if fila else None

@@ -57,6 +57,7 @@ def _estudiante_en_lista(d: dict, liga) -> dict:
                        "carrera": d.pop("carrera_nombre")}
     d.pop("universidad_nombre", None)
     d.update(estados.etiquetas(d["estado"]))
+    d["espera"] = estados.espera(d.pop("dias_en_espera", None))
     return d
 
 
@@ -108,8 +109,9 @@ EJEMPLO_DETALLE = {
     summary="Panel",
     description=(
         "Los números del Panel (`resumen_empresa` y `respuesta_empresa`), las invitaciones directas usadas este mes "
-        "contra el cupo, y tres listas cortas: candidatos que esperan más de 7 días sin revisar (5 como máximo, "
-        "primero los de prioridad), entrevistas agendadas de esta semana y vacantes activas que cierran en los "
+        "contra el cupo, y tres listas: quienes esperan a la empresa 7 días o más (Mostró interés, Aplicó o "
+        "Entrevista ya hecha; los que más llevan primero, con `espera`: días, nivel `atencion` / `urgente` / "
+        "`por_cerrar` y cuántos días faltan para que se cierren solos a los 30), entrevistas agendadas de esta semana y vacantes activas que cierran en los "
         "próximos 7 días."
     ),
     responses=con_ejemplo({
@@ -120,7 +122,9 @@ EJEMPLO_DETALLE = {
         "invitaciones": {"usadas": 3, "cupo": 10},
         "esperan_mas_de_7_dias": [{"postulacion_id": 12, "vacante_id": 3, "vacante_titulo": "Analista de Datos",
                                    "estudiante_id": "0b7c…", "estudiante_nombre": "Ana García", "es_super_like": True,
-                                   "interes_en": "2026-11-20T16:00:00Z"}],
+                                   "interes_en": "2026-11-20T16:00:00Z", "estado": "aplico",
+                                   "etiqueta_reclutador": "Aplicó", "espera_desde": "2026-11-20T16:00:00Z",
+                                   "espera": {"dias": 15, "nivel": "urgente", "cierra_en_dias": 15}}],
         "entrevistas_semana": [], "cierran_pronto": [{"id": 3, "titulo": "Analista de Datos",
                                                      "fecha_limite": "2026-12-03", "dias_restantes": 3}]},
         401, 403, 409),
@@ -129,7 +133,10 @@ def panel(reclutador: ReclutadorActual = Depends(reclutador_actual), conexion: C
     return {
         "resumen": consultas_candidatos.resumen_empresa(conexion, reclutador.empresa_id),
         "invitaciones": consultas_proceso.invitaciones_del_mes(conexion, reclutador.empresa_id),
-        "esperan_mas_de_7_dias": consultas_candidatos.esperan_mas_de_7_dias(conexion, reclutador.empresa_id),
+        "esperan_mas_de_7_dias": [
+            {**f, "etiqueta_reclutador": estados.ETIQUETA_RECLUTADOR[f["estado"]],
+             "espera": estados.espera(f.pop("dias_en_espera"))}
+            for f in consultas_candidatos.esperan_mas_de_7_dias(conexion, reclutador.empresa_id)],
         "entrevistas_semana": consultas_candidatos.entrevistas_de_la_semana(conexion, reclutador.empresa_id),
         "cierran_pronto": consultas_candidatos.cierran_pronto(conexion, reclutador.empresa_id),
     }
@@ -238,6 +245,9 @@ def invitar(vacante_id: int, datos: Invitacion, request: Request,
     if vacante["estado"] != "activa":
         raise ErrorDeAPI(422, "regla_de_negocio", "Sólo se puede invitar a una vacante activa.")
     hoy = consultas_vacantes.hoy(conexion)
+    if vacante["fecha_limite"] is not None and vacante["fecha_limite"] < hoy:
+        raise ErrorDeAPI(422, "regla_de_negocio",
+                         "La fecha límite ya pasó: la vacante ya no recibe aplicaciones nuevas. Sigue con quienes ya están en proceso.")
     vence = datos.invitacion_vence or hoy + timedelta(days=DIAS_PARA_RESPONDER_INVITACION)
     if vence < hoy:
         raise error_de_validacion([CampoConError("invitacion_vence", "La fecha ya pasó.")])
@@ -493,7 +503,7 @@ def retirar_oferta(oferta_id: int, request: Request, reclutador: ReclutadorActua
     description=(
         "Pasa la postulación a `rechazado` desde `interesado`, `invitado`, `aplico` o `entrevista` (desde otro estado: "
         "422 con el mensaje propio). `motivo` es el que elige el reclutador (el estudiante nunca lo ve); `mensaje` es "
-        "el que ve el estudiante. Al estudiante le llega `rechazo` con ese mensaje (o uno general). Contesta con la "
+        "el que ve el estudiante (obligatorio). Al estudiante le llega `rechazo` con ese mensaje. Contesta con la "
         "postulación."
     ),
     responses=con_ejemplo({**EJEMPLO_DETALLE, "estado": "rechazado"}, *_ERR),
@@ -504,7 +514,7 @@ def rechazar(postulacion_id: int, datos: Rechazo, request: Request,
     mover(conexion, p, "rechazado", motivo_rechazo=datos.motivo, mensaje_rechazo=datos.mensaje,
           revisada_en=_ahora(conexion))
     al_estudiante(conexion, p, "rechazo", f"Actualización de {p['empresa_nombre']}",
-                  datos.mensaje or f"No continuarás en el proceso de {p['vacante_titulo']}. ¡Gracias por tu interés!")
+                  datos.mensaje)
     return detalle(conexion, request, postulacion_id, reclutador)
 
 

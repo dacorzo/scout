@@ -13,7 +13,7 @@ from sqlalchemy import Connection, RowMapping, text
 COLUMNAS_PARA_ESTUDIANTE = """
     p.id, p.vacante_id, p.estado::text AS estado, p.origen::text AS origen, p.es_super_like, p.motivo,
     p.interes_en, p.invitado_en, p.invitacion_vence, p.nota_empresa, p.aplico_en, p.match_al_postular,
-    p.mensaje_rechazo, p.creada_en, p.actualizada_en
+    p.mensaje_rechazo, p.cierre, p.creada_en, p.actualizada_en
 """
 
 
@@ -47,7 +47,7 @@ def bloquear(conexion: Connection, postulacion_id: int) -> RowMapping | None:
 def cambiar_estado(conexion: Connection, postulacion_id: int, estado: str, **columnas) -> None:
     """Cambia el estado y, en la misma sentencia, las columnas que acompañan el cambio (lista fija)."""
     permitidas = ("invitado_por", "invitado_en", "invitacion_vence", "aplico_en", "nota_empresa",
-                  "match_al_postular", "motivo_rechazo", "mensaje_rechazo", "revisada_en")
+                  "match_al_postular", "motivo_rechazo", "mensaje_rechazo", "revisada_en", "cierre")
     extra = [c for c in permitidas if c in columnas]
     asignaciones = ", ".join(["estado = CAST(:estado AS estado_postulacion)", *(f"{c} = :{c}" for c in extra)])
     conexion.execute(text(f"UPDATE postulacion SET {asignaciones} WHERE id = :p"),

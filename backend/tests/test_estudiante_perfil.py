@@ -120,12 +120,12 @@ def test_listas_del_perfil(cliente, conexion):
     assert cliente.put(f"{E}/perfil/modalidades", json={"modalidades": ["oficina"]}, headers=h).status_code == 422
     r = cliente.put(f"{E}/perfil/ciudades-deseadas", json={"ids": [999999]}, headers=h)
     assert _tipo(r) == "referencia_invalida"
-    # Una habilidad que propuso él sí; la de otro sin aprobar, no.
+    # Una habilidad que propuso él sí; la de otro sin aprobar también (versión 8: es la misma habilidad).
     mia = cliente.post("/v1/catalogos/habilidades", json={"nombre": "Polars", "tipo": "tecnica"}, headers=h).json()["id"]
     assert cliente.put(f"{E}/perfil/habilidades", json={"habilidades": [{"habilidad_id": mia}]}, headers=h).status_code == 200
     otro = estudiante_nuevo(conexion)
-    assert _tipo(cliente.put(f"{E}/perfil/habilidades", json={"habilidades": [{"habilidad_id": mia}]},
-                             headers=con_sesion(otro))) == "referencia_invalida"
+    assert cliente.put(f"{E}/perfil/habilidades", json={"habilidades": [{"habilidad_id": mia}]},
+                       headers=con_sesion(otro)).status_code == 200
 
 
 def test_foto_y_portada(cliente, almacen):

@@ -216,14 +216,14 @@ export function PasoModal({ paso, quien, onClose, onDone }: { paso: Paso; quien:
     title = `Rechazar a ${quien.nombre}`;
     boton = "Rechazar";
     kind = "danger";
-    submit = () => api<Postulacion>(`/reclutador/postulaciones/${pid}/rechazar`, { method: "POST", body: { motivo: motivo.trim(), mensaje: mensajeR.trim() || null } });
+    submit = () => api<Postulacion>(`/reclutador/postulaciones/${pid}/rechazar`, { method: "POST", body: { motivo: motivo.trim(), mensaje: mensajeR.trim() } });
     body = (
       <>
         <Field label="Motivo (interno: sólo lo ve tu equipo)" htmlFor="p-motivo" error={campos.motivo}>
           <input id="p-motivo" className="ui-in" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej. Buscamos más experiencia en SQL" style={inp(campos.motivo)} />
         </Field>
-        <Field label="Mensaje para el estudiante (lo ve él)" htmlFor="p-mensaje" error={campos.mensaje} hint="Si lo dejas vacío, le llega un mensaje amable genérico.">
-          <textarea id="p-mensaje" rows={3} className="ui-in" value={mensajeR} onChange={(e) => setMensajeR(e.target.value)} placeholder="Gracias por tu interés. Esta vez…" style={{ ...inp(campos.mensaje), height: "auto", padding: "10px 12px" }} />
+        <Field label="Mensaje para el estudiante" htmlFor="p-mensaje" error={campos.mensaje} hint="Obligatorio. Le llega como notificación: dile con cariño por qué no sigue y, si puedes, qué mejorar.">
+          <textarea id="p-mensaje" rows={3} className="ui-in" required maxLength={500} value={mensajeR} onChange={(e) => setMensajeR(e.target.value)} placeholder="Gracias por tu interés. Esta vez…" style={{ ...inp(campos.mensaje), height: "auto", padding: "10px 12px" }} />
         </Field>
       </>
     );

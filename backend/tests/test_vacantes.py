@@ -141,10 +141,10 @@ def test_listas_errores(cliente, conexion):
     assert put("preguntas", {"preguntas": [{"texto": "x", "tipo": "si_no", "opciones": ["a", "b"]}]}).status_code == 422
     assert put("documentos-requeridos", {"documentos": ["pasaporte"]}).status_code == 422
     assert cliente.put(f"{V}/{vid}/otra-cosa", json={}, headers=con_sesion(ADMIN_A)).status_code in (404, 405)
-    # Una habilidad propuesta por otro, sin aprobar, no se puede usar.
+    # Versión 8: una habilidad que propuso otro y sigue en revisión sí se puede usar (para que haya match).
     hid = conexion.execute(text("INSERT INTO habilidad (nombre, tipo, aprobada, propuesta_por) "
                                 "VALUES ('Secreta', 'tecnica', false, :u) RETURNING id"), {"u": ESTUDIANTE}).scalar_one()
-    assert _tipo(put("habilidades", {"habilidades": [{"habilidad_id": hid, "peso": "necesaria"}]})) == "referencia_invalida"
+    assert put("habilidades", {"habilidades": [{"habilidad_id": hid, "peso": "necesaria"}]}).status_code == 200
 
 
 def test_no_se_cambian_preguntas_si_ya_aplicaron(cliente, conexion):

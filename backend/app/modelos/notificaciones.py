@@ -6,7 +6,7 @@ from app.modelos.base import Salida
 TipoDeNotificacion = Literal[
     "invitacion", "entrevista_agendada", "cambio_de_estado", "vistas_al_perfil", "oferta", "rechazo",
     "nuevo_interes", "super_like", "nueva_aplicacion", "entrevista_hoy", "oferta_aceptada",
-    "cierra_pronto", "nuevos_interesados", "recordatorio_borrador", "sistema"]
+    "cierra_pronto", "nuevos_interesados", "recordatorio_borrador", "candidatos_en_espera", "sistema"]
 
 
 class Notificacion(Salida):
