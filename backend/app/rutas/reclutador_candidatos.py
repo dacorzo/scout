@@ -7,7 +7,7 @@ Si no, el mismo 404 que si no existiera.
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from app.base_de_datos import DependenciaDeConexion
 from app.consultas import candidatos as consultas
@@ -100,7 +100,11 @@ def perfil(estudiante_id: UUID, request: Request, vacante_id: int | None = Query
     estudiante_para_mi_empresa(conexion, reclutador, estudiante_id)
     if vacante_id is not None:
         vacante_de_mi_empresa(conexion, reclutador, vacante_id)
-    d = datos_del_estudiante(conexion, request, estudiante_id, con_privado=False)
+    habilidades_de_la_empresa = set(conexion.execute(
+        text("SELECT DISTINCT vh.habilidad_id FROM vacante_habilidad vh JOIN vacante v ON v.id = vh.vacante_id "
+             "WHERE v.empresa_id = :e"), {"e": reclutador.empresa_id}).scalars())
+    d = datos_del_estudiante(conexion, request, estudiante_id, con_privado=False,
+                             de_la_empresa=habilidades_de_la_empresa)
     d["postulaciones"] = consultas.postulaciones_en_empresa(conexion, estudiante_id, reclutador.empresa_id)
     d["guardado"] = consultas.esta_guardado(conexion, reclutador.empresa_id, estudiante_id)
     d["perfil_completo_visible"] = consultas.aplico_en_empresa(conexion, estudiante_id, reclutador.empresa_id, vacante_id)

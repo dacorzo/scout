@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { NIVEL_DE_ESPERA, textoDeEspera } from "@/components/Espera";
 import MoveBlockedToast from "@/components/MoveBlockedToast";
 import { PIPELINE_DRAG_CSS, dropZoneStyle, usePipelineDrag } from "@/components/usePipelineDrag";
 import { iniciales } from "@/lib/format";
@@ -14,16 +15,44 @@ import type { EstadoPostulacion, PostulacionEnLista } from "@/lib/types";
  */
 
 export const COLUMNAS: EstadoPostulacion[] = ["interesado", "invitado", "aplico", "entrevista", "oferta", "contratado"];
-export const CERRADOS: EstadoPostulacion[] = ["rechazado", "declinado", "retirado"];
+export const CERRADOS: EstadoPostulacion[] = ["rechazado", "declinado", "retirado", "cerrado"];
 // Por si una columna está vacía y no hay tarjeta de donde leer su etiqueta: la misma tabla G2 del backend
-export const G2: Record<EstadoPostulacion, string> = { interesado: "Mostró interés", invitado: "Invitado a aplicar", aplico: "Aplicó", entrevista: "Entrevista", oferta: "Oferta", contratado: "Contratado", rechazado: "Rechazado", declinado: "Declinó", retirado: "Se retiró" };
-/** A qué columnas puede mover la empresa (cada una tiene su llamada); a las demás las mueve el estudiante. */
-export const MOVIBLES: EstadoPostulacion[] = ["invitado", "entrevista", "oferta"];
+export const G2: Record<EstadoPostulacion, string> = { interesado: "Mostró interés", invitado: "Invitado a aplicar", aplico: "Aplicó", entrevista: "Entrevista", oferta: "Oferta", contratado: "Contratado", rechazado: "Rechazado", declinado: "Declinó", retirado: "Se retiró", cerrado: "Cerrada" };
 export const SIN_LLAMADA: Partial<Record<EstadoPostulacion, string>> = {
   interesado: "«Mostró interés» lo pone el estudiante desde la app.",
   aplico: "Pasa a «Aplicó» cuando el estudiante manda su aplicación.",
   contratado: "Pasa a «Contratado» cuando el estudiante acepta la oferta.",
 };
+
+/**
+ * A dónde puede arrastrar la empresa cada tarjeta, según la etapa en la que está (los mismos cambios que
+ * permite el backend y que tienen una ventana en Pasos). Nunca hacia atrás; contratado no se mueve.
+ */
+const PUEDE_IR: Record<EstadoPostulacion, EstadoPostulacion[]> = {
+  interesado: ["invitado", "rechazado"],
+  invitado: ["rechazado"],
+  aplico: ["entrevista", "rechazado"],
+  entrevista: ["oferta", "rechazado"],
+  oferta: [],
+  contratado: [],
+  rechazado: [],
+  declinado: [],
+  retirado: [],
+  cerrado: [],
+};
+
+/** null si se puede; si no, por qué (lo que dice el aviso) */
+export function porQueNo(desde: EstadoPostulacion, destino: EstadoPostulacion): string | null {
+  if (PUEDE_IR[desde].includes(destino)) return null;
+  if (desde === "contratado") return "Ya está contratado: su proceso terminó.";
+  if (desde === "oferta") return destino === "rechazado" ? "Tiene una oferta pendiente: primero retírala desde su ficha." : destino === "entrevista" ? "Para regresarlo a Entrevista, retira la oferta desde su ficha." : "Tiene una oferta pendiente: la decisión ahora es del estudiante.";
+  if (SIN_LLAMADA[destino]) return SIN_LLAMADA[destino]!;
+  if (COLUMNAS.indexOf(destino) < COLUMNAS.indexOf(desde)) return "Las tarjetas no regresan a una etapa anterior.";
+  if (desde === "interesado") return "Primero invítalo a aplicar.";
+  if (desde === "invitado") return "Primero tiene que mandar su aplicación.";
+  if (desde === "aplico") return "Primero agenda una entrevista.";
+  return "Ese cambio no se puede hacer desde el tablero.";
+}
 
 /** Match (CLAUDE.md): Alta ≥ 85 · Media 70–84 · Baja < 70; el backend manda la compatibilidad */
 const TIER = {
@@ -56,14 +85,11 @@ export function Tablero({
     onDrop: (item, fromCol, toCol) => {
       const p = items.find((x) => x.id === item.id);
       if (!p || toCol === null) return false;
-      if (toCol === "reject") {
-        onMover(p, "rechazado");
-        return true;
-      }
-      const destino = COLUMNAS[toCol];
+      const destino = toCol === "reject" ? "rechazado" : COLUMNAS[toCol];
       if (destino === p.estado) return false;
-      if (!MOVIBLES.includes(destino)) {
-        setBloqueado({ title: `No puedes mover a ${p.estudiante.nombre_completo.split(" ")[0]} a ${titulo(destino)}`, detail: SIN_LLAMADA[destino] ?? "", at: Date.now() });
+      const motivo = porQueNo(p.estado, destino);
+      if (motivo) {
+        setBloqueado({ title: `No puedes mover a ${p.estudiante.nombre_completo.split(" ")[0]} a ${destino === "rechazado" ? "Rechazado" : titulo(destino)}`, detail: motivo, at: Date.now() });
         return false;
       }
       onMover(p, destino);
@@ -71,7 +97,8 @@ export function Tablero({
     },
   });
   const desde = drag.dragFrom !== null ? COLUMNAS[drag.dragFrom] : null;
-  const estado = (col: EstadoPostulacion) => (!desde || desde === col ? "none" : MOVIBLES.includes(col) ? "allowed" : "blocked");
+  const estado = (col: EstadoPostulacion) => (!desde || desde === col ? "none" : porQueNo(desde, col) ? "blocked" : "allowed");
+  const rechazoBloqueado = !!desde && !!porQueNo(desde, "rechazado");
   const cerrados = items.filter((p) => CERRADOS.includes(p.estado));
 
   return (
@@ -109,7 +136,7 @@ export function Tablero({
         ref={(el) => {
           drag.rejectRef.current = el;
         }}
-        style={{ margin: "24px -8px -8px", padding: 8, borderRadius: 16, outline: drag.over === "reject" ? "2px dashed #c0392b" : "2px solid transparent", background: drag.over === "reject" ? "rgba(192,57,43,0.06)" : "transparent", transition: "outline-color .1s, background .1s" }}
+        style={{ margin: "24px -8px -8px", padding: 8, borderRadius: 16, outline: drag.over === "reject" ? `2px dashed ${rechazoBloqueado ? "#e8a79d" : "#c0392b"}` : "2px solid transparent", background: drag.over === "reject" ? "rgba(192,57,43,0.06)" : "transparent", cursor: drag.over === "reject" && rechazoBloqueado ? "not-allowed" : undefined, transition: "outline-color .1s, background .1s" }}
       >
         <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
           <h3 id="rechazados-t" style={{ margin: 0, fontSize: 11, fontWeight: 400, letterSpacing: "0.18em", textTransform: "uppercase", color: drag.over === "reject" ? "#c0392b" : "#6b6b6b" }}>Fuera del proceso</h3>
@@ -118,7 +145,7 @@ export function Tablero({
         <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 12 }}>
           {cerrados.length === 0 ? (
             <div style={{ flex: 1, minHeight: 72, border: `1px dashed ${drag.dragFrom !== null ? "#e8a79d" : "#c9c9c3"}`, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: drag.dragFrom !== null ? "#c0392b" : "#a3a39d" }}>
-              {drag.dragFrom !== null ? "Suelta aquí para rechazar" : filtrando ? "Nadie fuera del proceso con este filtro" : "Nadie fuera del proceso"}
+              {drag.dragFrom !== null ? (rechazoBloqueado ? "No se puede rechazar desde esta etapa" : "Suelta aquí para rechazar") : filtrando ? "Nadie fuera del proceso con este filtro" : "Nadie fuera del proceso"}
             </div>
           ) : (
             cerrados.map((p) => (
@@ -151,24 +178,11 @@ function Tarjeta({ p, vacante, arrastrando, onOpen, onDragStart }: { p: Postulac
   const dark = p.compatibilidad === "alta";
   const sub = dark ? "rgba(245,245,240,0.6)" : "#6b6b6b";
   const tier = p.compatibilidad ? TIER[p.compatibilidad] : null;
+  // Espera (versión 8): un marco de color suave con una franja arriba, como las prioridades de un tablero
+  const nivel = p.espera?.nivel ? NIVEL_DE_ESPERA[p.espera.nivel] : null;
   const datos = [vacante, p.estudiante.universidad, p.estudiante.carrera, p.estudiante.semestre ? `${p.estudiante.semestre}.º sem.` : null].filter(Boolean).join(" · ");
-  return (
-    <article
-      data-testid={`tarjeta-${p.id}`}
-      role="button"
-      tabIndex={0}
-      aria-label={`Ver a ${p.estudiante.nombre_completo}${p.porcentaje_match != null ? `, ${p.porcentaje_match}% de match` : ""}. Arrastra para moverlo de etapa.`}
-      className={`kc${dark ? " kc-dark" : ""}`}
-      onClick={onOpen}
-      onPointerDown={onDragStart}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
-      style={{ background: dark ? "#103713" : "#ffffff", color: dark ? "#f5f5f0" : "#0d0d0d", border: `1px solid ${dark ? "transparent" : "#e8e8e3"}`, borderRadius: 25, padding: 16, cursor: arrastrando ? "grabbing" : "grab", touchAction: "none", userSelect: "none" }}
-    >
+  const cuerpo = (
+    <>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span aria-hidden style={{ flex: "none", width: 32, height: 32, borderRadius: 16, background: dark ? "#1a4a1e" : "#e8e8e3", color: dark ? "#abeb68" : "#0d0d0d", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 600 }}>{iniciales(p.estudiante.nombre_completo)}</span>
         <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.estudiante.nombre_completo}</span>
@@ -185,6 +199,50 @@ function Tarjeta({ p, vacante, arrastrando, onOpen, onDragStart }: { p: Postulac
         {tier && <span style={{ color: sub }}>· {tier.label}</span>}
         {!p.revisada_en && <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, color: dark ? "#abeb68" : "#3f7a1c" }}>Nuevo</span>}
       </p>
+    </>
+  );
+  const fondoTarjeta = dark ? "#103713" : "#ffffff";
+  return (
+    <article
+      data-testid={`tarjeta-${p.id}`}
+      role="button"
+      tabIndex={0}
+      title={p.espera?.nivel ? textoDeEspera(p.espera) : undefined}
+      aria-label={`Ver a ${p.estudiante.nombre_completo}${p.porcentaje_match != null ? `, ${p.porcentaje_match}% de match` : ""}${p.espera?.nivel ? `. ${textoDeEspera(p.espera)}` : ""}. Arrastra para moverlo de etapa.`}
+      className={`kc${dark ? " kc-dark" : ""}`}
+      onClick={onOpen}
+      onPointerDown={onDragStart}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      style={{
+        ...(nivel
+          ? { background: nivel.tinte, border: `1px solid ${nivel.borde}`, borderRadius: 22, padding: "0 4px 4px" }
+          : { background: fondoTarjeta, border: `1px solid ${dark ? "transparent" : "#e8e8e3"}`, borderRadius: 22, padding: 16 }),
+        color: dark ? "#f5f5f0" : "#0d0d0d",
+        cursor: arrastrando ? "grabbing" : "grab",
+        touchAction: "none",
+        userSelect: "none",
+      }}
+    >
+      {nivel && p.espera ? (
+        <>
+          <div aria-hidden style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px 7px", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: nivel.color }}>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <span>{nivel.titulo}</span>
+            <span style={{ marginLeft: "auto", fontWeight: 600 }}>{p.espera.dias} días</span>
+          </div>
+          <div style={{ background: fondoTarjeta, borderRadius: 18, padding: 14, boxShadow: dark ? "none" : "0 1px 2px rgba(13,13,13,0.05)" }}>{cuerpo}</div>
+        </>
+      ) : (
+        cuerpo
+      )}
     </article>
   );
 }

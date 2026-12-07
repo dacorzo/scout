@@ -8,16 +8,21 @@ de su empresa, el mismo 404 que si no existiera.
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from app.base_de_datos import DependenciaDeConexion
 from app.consultas import catalogos as consultas_catalogos
+from app.consultas import postulaciones as consultas_postulaciones
 from app.consultas import vacantes as consultas
 from app.errores import CampoConError, ErrorDeAPI, error_de_validacion, no_encontrado
+from app.modelos import largos
+from app.modelos.base import Entrada
 from app.modelos.errores import con_ejemplo
+from app.modelos.tipos import Texto
 from app.modelos.vacante import (EJEMPLO_VACANTE, DatosDeVacante, DocumentosRequeridos, EstadoDeVacante,
                                  HabilidadesDeVacante, ListaDeIds, Preguntas, Textos, VacanteNueva)
 from app.paginas import PedidoDePagina, armar_pagina, pedido_de_pagina
+from app.proceso import al_estudiante, mover
 from app.permisos import ReclutadorActual, empresa_verificada, reclutador_actual, vacante_de_mi_empresa
 
 router = APIRouter(prefix="/v1/reclutador/vacantes", tags=["vacantes del reclutador"])
@@ -305,14 +310,82 @@ for _ruta, _desde, _hacia, _mensaje, _verificada, _texto in (
      "Pasa una vacante `activa` a `pausada`: deja de salir en Descubrir."),
     ("reanudar", ("pausada",), "activa", "Sólo se puede reanudar una vacante pausada.", True,
      "Pasa una vacante `pausada` a `activa`. Necesita la empresa verificada."),
-    ("cerrar", ("activa", "pausada"), "cerrada", "Sólo se puede cerrar una vacante activa o pausada.", False,
-     "Pasa una vacante `activa` o `pausada` a `cerrada`. Una cerrada no se reabre: se duplica (R10)."),
 ):
     router.add_api_route(
         f"/{{vacante_id}}/{_ruta}", _cambio_de_estado(_ruta, _desde, _hacia, _mensaje, _verificada),
         methods=["POST"], summary=_ruta.capitalize(),
         description=f"{_texto} Desde otro estado: 422 `regla_de_negocio`.\n\n" + _CONTESTA,
         responses=con_ejemplo(EJEMPLO_VACANTE, *_ERRORES))
+
+
+# --- Cerrar (versión 8): quien sigue en proceso se cierra con el mensaje de la empresa ---------------
+
+_ABIERTOS = ("interesado", "invitado", "aplico", "entrevista")
+
+
+class CierreDeVacante(Entrada):
+    mensaje: Texto(largos.POSTULACION_MENSAJE_RECHAZO) | None = None
+
+
+def _en_proceso(conexion: Connection, vacante_id: int) -> dict[str, int]:
+    return {f["estado"]: f["n"] for f in conexion.execute(
+        text("""SELECT estado::text AS estado, count(*) AS n FROM postulacion
+                 WHERE vacante_id = :v AND estado IN ('interesado', 'invitado', 'aplico', 'entrevista', 'oferta')
+                 GROUP BY estado"""), {"v": vacante_id}).mappings()}
+
+
+@router.get(
+    "/{vacante_id}/cierre",
+    summary="Antes de cerrar",
+    description=(
+        "Cuántos candidatos siguen en proceso, por estado (`en_proceso`), para la ventana de «Cerrar vacante». "
+        "Con alguien en `oferta` no se puede cerrar: primero se retira la oferta o se espera su respuesta."
+    ),
+    responses=con_ejemplo({"en_proceso": {"interesado": 4, "aplico": 2, "entrevista": 1}}, 401, 403, 404, 409),
+)
+def antes_de_cerrar(vacante_id: int, reclutador: ReclutadorActual = Depends(reclutador_actual),
+                    conexion: Connection = DependenciaDeConexion):
+    vacante_de_mi_empresa(conexion, reclutador, vacante_id)
+    return {"en_proceso": _en_proceso(conexion, vacante_id)}
+
+
+@router.post(
+    "/{vacante_id}/cerrar",
+    summary="Cerrar",
+    description=(
+        "Pasa una vacante `activa` o `pausada` a `cerrada`. Una cerrada no se reabre: se duplica (R10).\n\n"
+        "Quien siga en proceso (Mostró interés, Invitado, Aplicó, Entrevista) pasa a `cerrado` (`cierre`: `vacante`), "
+        "sus entrevistas pendientes se cancelan y le llega `rechazo` con `mensaje`, que entonces es obligatorio "
+        "(422 `validacion` en `mensaje`). Con alguien en Oferta: 422 `regla_de_negocio` (primero retira la oferta). "
+        "Desde otro estado: 422 `regla_de_negocio`.\n\n" + _CONTESTA
+    ),
+    responses=con_ejemplo(EJEMPLO_VACANTE, *_ERRORES),
+)
+def cerrar(vacante_id: int, datos: CierreDeVacante | None = None,
+           reclutador: ReclutadorActual = Depends(reclutador_actual), conexion: Connection = DependenciaDeConexion):
+    fila = _mia_y_bloqueada(conexion, reclutador, vacante_id)
+    if fila["estado"] not in ("activa", "pausada"):
+        raise ErrorDeAPI(422, "regla_de_negocio", "Sólo se puede cerrar una vacante activa o pausada.")
+    cuantos = _en_proceso(conexion, vacante_id)
+    if cuantos.get("oferta"):
+        raise ErrorDeAPI(422, "regla_de_negocio",
+                         "Hay una oferta pendiente en esta vacante: retírala o espera la respuesta antes de cerrarla.")
+    mensaje = (datos.mensaje or "").strip() if datos else ""
+    if sum(cuantos.values()) and not mensaje:
+        raise error_de_validacion([CampoConError(
+            "mensaje", "Escribe el mensaje que les llegará a quienes siguen en proceso.")])
+    ids = list(conexion.execute(
+        text("SELECT id FROM postulacion WHERE vacante_id = :v AND estado IN ('interesado', 'invitado', 'aplico', "
+             "'entrevista') ORDER BY id"), {"v": vacante_id}).scalars())
+    for pid in ids:
+        p = consultas_postulaciones.bloquear(conexion, pid)
+        mover(conexion, p, "cerrado", cierre="vacante", mensaje_rechazo=mensaje)
+        al_estudiante(conexion, p, "rechazo", f"Actualización de {p['empresa_nombre']}", mensaje)
+    if ids:
+        conexion.execute(text("UPDATE entrevista SET estado = 'cancelada' WHERE postulacion_id = ANY(:ids) "
+                              "AND estado IN ('por_agendar', 'agendada')"), {"ids": ids})
+    consultas.poner_estado(conexion, vacante_id, "cerrada")
+    return vacante_para_reclutador(conexion, vacante_id)
 
 
 @router.post(

@@ -1,4 +1,4 @@
-"""Tareas automáticas: vacantes y ofertas vencidas, recordatorios y resúmenes.
+"""Tareas automáticas: ofertas vencidas, candidatos sin respuesta en 30 días, recordatorios y resúmenes.
 
 - Cada tarea es repetible: si corre dos veces, no duplica nada (revisa si ya hay
   una notificación igual ese día, con la fecha de la Ciudad de México, G9).
@@ -16,6 +16,7 @@ from datetime import datetime
 
 from sqlalchemy import Connection, text
 
+from app import estados
 from app.registro import registro
 
 CANDADO_DE_TAREAS = 727_100_001          # una llave fija para pg_try_advisory_xact_lock
@@ -53,11 +54,71 @@ def _avisar(conexion: Connection, c: dict, consulta: str, parametros: dict | Non
 
 # --- Las tareas ---------------------------------------------------------------------------
 
-def cerrar_vacantes_vencidas(conexion: Connection, c: dict) -> int:
-    return conexion.execute(
-        text("UPDATE vacante SET estado = 'cerrada', cerrada_en = :ahora "
-             "WHERE estado IN ('activa', 'pausada') AND fecha_limite < :hoy"),
-        {"ahora": c["ahora"], "hoy": c["hoy"]}).rowcount
+# La fecha límite ya no cierra la vacante (versión 8): sólo deja de recibir interesados e invitaciones nuevas
+# (Descubrir ya no la muestra), y quien está en proceso sigue hasta que la empresa la cierre.
+
+MENSAJE_SIN_RESPUESTA = ("{empresa} no movió tu postulación a «{vacante}» en 30 días, así que la cerramos para que no "
+                         "te quedes esperando. No es un no: es que se tardaron. ¡Sigue buscando, hay más vacantes para ti!")
+
+
+def cerrar_sin_respuesta(conexion: Connection, c: dict) -> int:
+    """Quien lleva 30 días esperando a la empresa (espera_de_postulaciones) se cierra con un mensaje amable;
+    sus entrevistas pendientes se cancelan y le llega `rechazo`. No cuenta como respuesta de la empresa."""
+    filas = list(conexion.execute(
+        text("""SELECT p.id, p.estudiante_id, p.vacante_id, v.titulo AS vacante_titulo, e.nombre AS empresa_nombre
+                  FROM espera_de_postulaciones(CAST(:ahora AS timestamptz)) ep
+                  JOIN postulacion p ON p.id = ep.postulacion_id
+                  JOIN vacante v ON v.id = p.vacante_id
+                  JOIN empresa e ON e.id = v.empresa_id
+                 WHERE ep.dias_en_espera >= :dias
+                 ORDER BY p.id
+                   FOR UPDATE OF p"""),
+        {"ahora": c["ahora"], "dias": estados.DIAS_PARA_CERRAR_SIN_RESPUESTA}).mappings())
+    for f in filas:
+        mensaje = MENSAJE_SIN_RESPUESTA.format(empresa=f["empresa_nombre"], vacante=f["vacante_titulo"])
+        conexion.execute(
+            text("""UPDATE postulacion SET estado = 'cerrado', cierre = 'sin_respuesta', mensaje_rechazo = :m
+                     WHERE id = :p"""), {"p": f["id"], "m": mensaje[:500]})
+        conexion.execute(text("UPDATE entrevista SET estado = 'cancelada' WHERE postulacion_id = :p "
+                              "AND estado IN ('por_agendar', 'agendada')"), {"p": f["id"]})
+        conexion.execute(
+            text("""INSERT INTO notificacion (usuario_id, tipo, titulo, cuerpo, vacante_id, postulacion_id, creada_en)
+                    VALUES (:u, 'rechazo', :t, :m, :v, :p, :ahora)"""),
+            {"u": f["estudiante_id"], "t": f"Actualización de {f['empresa_nombre']}"[:200], "m": mensaje[:500],
+             "v": f["vacante_id"], "p": f["id"], "ahora": c["ahora"]})
+    return len(filas)
+
+
+def resumen_de_espera(conexion: Connection, c: dict) -> int:
+    """Lunes, 9:00: a cada reclutador, un solo aviso con los candidatos que esperan 7 días o más, por vacante,
+    con cuántos son urgentes (14+) o están por cerrarse (21+). En vez de un aviso por candidato."""
+    if c["dia_semana"] != 1 or c["hora"] < 9:
+        return 0
+    return _avisar(conexion, c, """
+        WITH por_vacante AS (
+            SELECT v.empresa_id, v.titulo, count(*) AS n,
+                   count(*) FILTER (WHERE ep.dias_en_espera >= 14) AS urgentes,
+                   count(*) FILTER (WHERE ep.dias_en_espera >= 21) AS por_cerrar,
+                   max(ep.dias_en_espera) AS mas_largo
+              FROM espera_de_postulaciones(CAST(:ahora AS timestamptz)) ep
+              JOIN vacante v ON v.id = ep.vacante_id
+             WHERE ep.dias_en_espera >= 7
+             GROUP BY v.empresa_id, v.id, v.titulo
+        ), por_empresa AS (
+            SELECT empresa_id, sum(n) AS n, sum(por_cerrar) AS por_cerrar,
+                   string_agg(titulo || ': ' || n
+                              || CASE WHEN por_cerrar > 0 THEN ' (' || por_cerrar || ' por cerrarse)'
+                                      WHEN urgentes > 0 THEN ' (' || urgentes || ' urgentes)' ELSE '' END,
+                              ' · ' ORDER BY mas_largo DESC) AS detalle
+              FROM por_vacante GROUP BY empresa_id
+        )
+        SELECT r.usuario_id, 'candidatos_en_espera' AS tipo,
+               CASE WHEN pe.n = 1 THEN '1 candidato espera tu respuesta'
+                    ELSE pe.n || ' candidatos esperan tu respuesta' END AS titulo,
+               left(pe.detalle || CASE WHEN pe.por_cerrar > 0
+                                       THEN '. Si no los mueves, se cierran solos a los 30 días.' ELSE '' END, 500) AS cuerpo,
+               NULL::int AS vacante_id, NULL::int AS entrevista_id
+          FROM por_empresa pe JOIN reclutador r ON r.empresa_id = pe.empresa_id""")
 
 
 def vencer_ofertas(conexion: Connection, c: dict) -> int:
@@ -103,12 +164,13 @@ def nuevos_interesados(conexion: Connection, c: dict) -> int:
 
 
 def cierran_pronto(conexion: Connection, c: dict) -> int:
-    """Diario, 9:00: a los reclutadores, las vacantes activas que cierran en 3 días."""
+    """Diario, 9:00: a los reclutadores, las vacantes activas cuya fecha límite es en 3 días."""
     if c["hora"] < 9:
         return 0
     return _avisar(conexion, c, """
-        SELECT r.usuario_id, 'cierra_pronto' AS tipo, v.titulo || ' cierra en 3 días' AS titulo,
-               'Fecha límite: ' || to_char(v.fecha_limite, 'YYYY-MM-DD') AS cuerpo, v.id AS vacante_id,
+        SELECT r.usuario_id, 'cierra_pronto' AS tipo, v.titulo || ' deja de recibir aplicaciones en 3 días' AS titulo,
+               'Fecha límite: ' || to_char(v.fecha_limite, 'YYYY-MM-DD')
+                   || '. Quienes ya están en proceso siguen hasta que cierres la vacante.' AS cuerpo, v.id AS vacante_id,
                NULL::int AS entrevista_id
           FROM vacante v JOIN reclutador r ON r.empresa_id = v.empresa_id
          WHERE v.estado = 'activa' AND v.fecha_limite = :hoy + 3""")
@@ -142,8 +204,9 @@ def recordatorio_de_borradores(conexion: Connection, c: dict) -> int:
 
 
 TAREAS = (
-    ("vacantes_cerradas", cerrar_vacantes_vencidas),
     ("ofertas_vencidas", vencer_ofertas),
+    ("cerradas_sin_respuesta", cerrar_sin_respuesta),
+    ("resumen_de_espera", resumen_de_espera),
     ("entrevista_hoy", entrevistas_de_hoy),
     ("nuevos_interesados", nuevos_interesados),
     ("cierra_pronto", cierran_pronto),

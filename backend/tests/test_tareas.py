@@ -39,17 +39,17 @@ def test_vacantes_y_ofertas_vencidas(cliente, conexion, ids):
     conexion.execute(text("UPDATE oferta SET responder_antes_de = :f WHERE postulacion_id = :p"),
                      {"f": dia - timedelta(days=1), "p": esc.pid})
     r = tareas.correr_tareas(conexion, ahora)
-    assert r["ofertas_vencidas"] == 1 and r["vacantes_cerradas"] >= 2
+    assert r["ofertas_vencidas"] == 1 and "vacantes_cerradas" not in r
+    # Versión 8: la fecha límite ya no cierra la vacante (sólo deja de recibir interesados nuevos).
     estado = lambda v: conexion.execute(text("SELECT estado::text FROM vacante WHERE id = :v"), {"v": v}).scalar_one()
-    assert [estado(v) for v in (vencida, pausada, de_hoy, borrador)] == ["cerrada", "cerrada", "activa", "borrador"]
-    assert conexion.execute(text("SELECT cerrada_en FROM vacante WHERE id = :v"), {"v": vencida}).scalar_one() is not None
+    assert [estado(v) for v in (vencida, pausada, de_hoy, borrador)] == ["activa", "pausada", "activa", "borrador"]
     assert conexion.execute(text("SELECT estado::text FROM oferta WHERE postulacion_id = :p"), {"p": esc.pid}).scalar_one() == "vencida"
     ultimo = conexion.execute(text("SELECT estado_anterior::text, estado::text, mensaje, cambiado_por FROM postulacion_historial "
                                    "WHERE postulacion_id = :p ORDER BY id DESC LIMIT 1"), {"p": esc.pid}).one()
     assert tuple(ultimo) == ("oferta", "declinado", "La oferta venció.", None)
     # Dos veces no cambia nada más.
     segunda = tareas.correr_tareas(conexion, ahora)
-    assert segunda["ofertas_vencidas"] == 0 and segunda["vacantes_cerradas"] == 0
+    assert segunda["ofertas_vencidas"] == 0
     # El estudiante ve el mensaje en su historial.
     h = cliente.get(f"/v1/estudiante/postulaciones/{esc.pid}", headers=con_sesion(esc.est)).json()["historial"]
     assert h[-1]["mensaje"] == "La oferta venció."
@@ -132,12 +132,12 @@ def test_script_de_tareas(url_de_base, capsys, monkeypatch):
     assert main([]) == 0
     assert main(["otra-cosa"]) == 2
     salida = capsys.readouterr().out
-    assert "Listo: vacantes_cerradas" in salida and url_de_base not in salida
+    assert "Listo: ofertas_vencidas" in salida and url_de_base not in salida
 
 
 def test_hilo_de_tareas(monkeypatch):
     corridas = threading.Event()
-    monkeypatch.setattr(tareas, "correr_con_motor", lambda motor: corridas.set() or {"vacantes_cerradas": 0})
+    monkeypatch.setattr(tareas, "correr_con_motor", lambda motor: corridas.set() or {"ofertas_vencidas": 0})
     hilo = tareas.TareasEnSegundoPlano(motor=None, cada_segundos=3600, primera_en=0.01)
     hilo.iniciar()
     try:
@@ -150,3 +150,22 @@ def test_tareas_automaticas_en_la_configuracion():
     from conftest import config_de_pruebas
     assert config_de_pruebas().tareas_automaticas is False
     assert config_de_pruebas(tareas_automaticas=True).tareas_automaticas is True
+
+
+def test_cierre_sin_respuesta_y_resumen_de_espera(cliente, conexion, ids):
+    """Versión 8: a los 30 días esperando a la empresa se cierra sola; el lunes llega un solo resumen."""
+    esc = Escenario(cliente, conexion, ids)
+    esc.hasta("aplico")
+    lunes = _proximo_lunes(date.today() + timedelta(days=15))
+    # A los 15+ días: sale en el resumen del lunes y en el Panel como urgente, pero no se cierra.
+    r = tareas.correr_tareas(conexion, _a_las(lunes, 10))
+    assert r["cerradas_sin_respuesta"] == 0 and r["resumen_de_espera"] >= 1
+    aviso = conexion.execute(text("SELECT titulo, cuerpo FROM notificacion WHERE tipo = 'candidatos_en_espera' "
+                                  "ORDER BY id DESC LIMIT 1")).one()
+    assert "esperan tu respuesta" in aviso.titulo or "espera tu respuesta" in aviso.titulo
+    # A los 30: se cierra con el mensaje del sistema y no cuenta como respuesta.
+    r = tareas.correr_tareas(conexion, _a_las(date.today() + timedelta(days=31), 10))
+    assert r["cerradas_sin_respuesta"] == 1
+    fila = conexion.execute(text("SELECT estado::text, cierre, mensaje_rechazo FROM postulacion WHERE id = :p"),
+                            {"p": esc.pid}).one()
+    assert fila[0] == "cerrado" and fila[1] == "sin_respuesta" and "30 días" in fila[2]

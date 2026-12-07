@@ -160,15 +160,20 @@ def resumen_empresa(conexion: Connection, empresa_id: int) -> dict:
     return dict(fila)
 
 
-def esperan_mas_de_7_dias(conexion: Connection, empresa_id: int, limite: int = 5) -> list[dict]:
+def esperan_mas_de_7_dias(conexion: Connection, empresa_id: int, limite: int = 60) -> list[dict]:
+    """Quienes esperan a la empresa 7 días o más (Mostró interés, Aplicó o Entrevista ya hecha): los que más
+    llevan primero. El Panel los agrupa por vacante con su nivel de urgencia."""
     return [dict(f) for f in conexion.execute(
         text("""SELECT p.id AS postulacion_id, p.vacante_id, v.titulo AS vacante_titulo, p.estudiante_id,
-                       es.nombre_completo AS estudiante_nombre, p.es_super_like, p.interes_en
-                  FROM postulacion p JOIN vacante v ON v.id = p.vacante_id
+                       es.nombre_completo AS estudiante_nombre, p.es_super_like, p.interes_en,
+                       p.estado::text AS estado, ep.espera_desde, ep.dias_en_espera
+                  FROM espera_postulacion ep
+                  JOIN postulacion p ON p.id = ep.postulacion_id
+                  JOIN vacante v ON v.id = p.vacante_id
                   JOIN estudiante es ON es.usuario_id = p.estudiante_id
-                 WHERE v.empresa_id = :e AND p.estado = 'interesado' AND p.revisada_en IS NULL
-                   AND p.interes_en < now() - INTERVAL '7 days'
-                 ORDER BY p.es_super_like DESC, p.interes_en, p.id LIMIT :l"""), {"e": empresa_id, "l": limite}).mappings()]
+                 WHERE v.empresa_id = :e AND ep.dias_en_espera >= 7
+                 ORDER BY ep.dias_en_espera DESC, p.es_super_like DESC, p.id LIMIT :l"""),
+        {"e": empresa_id, "l": limite}).mappings()]
 
 
 def entrevistas_de_la_semana(conexion: Connection, empresa_id: int) -> list[dict]:

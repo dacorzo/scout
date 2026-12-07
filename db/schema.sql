@@ -53,7 +53,7 @@ CREATE TYPE estado_vacante       AS ENUM ('borrador', 'activa', 'pausada', 'cerr
 --   declinado   = el estudiante rechazó la invitación o la oferta
 --   retirado    = el estudiante se retiró
 CREATE TYPE estado_postulacion   AS ENUM ('interesado', 'invitado', 'aplico', 'entrevista', 'oferta',
-                                          'contratado', 'rechazado', 'declinado', 'retirado');
+                                          'contratado', 'rechazado', 'declinado', 'retirado', 'cerrado');
 CREATE TYPE origen_postulacion   AS ENUM ('estudiante', 'empresa');
 -- por_agendar = la empresa ya mandó la liga para agendar; agendada = ya hay hora
 CREATE TYPE estado_entrevista    AS ENUM ('por_agendar', 'agendada', 'realizada', 'cancelada');
@@ -70,7 +70,7 @@ CREATE TYPE tipo_notificacion    AS ENUM (
     'invitacion', 'entrevista_agendada', 'cambio_de_estado', 'vistas_al_perfil', 'oferta', 'rechazo',
     -- para el reclutador
     'nuevo_interes', 'super_like', 'nueva_aplicacion', 'entrevista_hoy', 'oferta_aceptada',
-    'cierra_pronto', 'nuevos_interesados', 'recordatorio_borrador',
+    'cierra_pronto', 'nuevos_interesados', 'recordatorio_borrador', 'candidatos_en_espera',
     -- para todos
     'sistema'
 );
@@ -503,7 +503,8 @@ CREATE TABLE postulacion (
     match_al_postular    SMALLINT CHECK (match_al_postular BETWEEN 0 AND 100),  -- foto del % al aplicar
     -- cierre
     motivo_rechazo       VARCHAR(300),                     -- el que elige el reclutador
-    mensaje_rechazo      VARCHAR(500),                     -- el que ve el estudiante
+    mensaje_rechazo      VARCHAR(500),                     -- el que ve el estudiante (también al cerrarse)
+    cierre               VARCHAR(20),                      -- versión 8: por qué se cerró (estado «cerrado»)
     creada_en            TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizada_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (estudiante_id, vacante_id),
@@ -511,7 +512,10 @@ CREATE TABLE postulacion (
     CHECK (origen = 'estudiante' OR invitado_en IS NOT NULL),
     CHECK (NOT es_super_like OR interes_en IS NOT NULL),
     -- desde «aplicó» en adelante hay fecha de aplicación (el CV lo revisa una regla)
-    CHECK (estado NOT IN ('aplico', 'entrevista', 'oferta', 'contratado') OR aplico_en IS NOT NULL)
+    CHECK (estado NOT IN ('aplico', 'entrevista', 'oferta', 'contratado') OR aplico_en IS NOT NULL),
+    -- «cerrado»: la empresa cerró la vacante ('vacante') o no la movió en 30 días ('sin_respuesta')
+    CONSTRAINT postulacion_cierre_valido CHECK (cierre IS NULL OR cierre IN ('vacante', 'sin_respuesta')),
+    CONSTRAINT postulacion_cerrada_con_cierre CHECK (estado <> 'cerrado' OR cierre IS NOT NULL)
 );
 
 -- Documentos enviados con la postulación: copia congelada + revisión del reclutador
@@ -773,10 +777,11 @@ BEGIN
         RETURN NEW;
     END IF;
     IF (OLD.estado::text, NEW.estado::text) NOT IN (
-        ('interesado', 'invitado'), ('interesado', 'rechazado'), ('interesado', 'retirado'),
-        ('invitado',   'aplico'),   ('invitado',   'declinado'), ('invitado',   'rechazado'),
-        ('aplico',     'entrevista'), ('aplico',   'rechazado'), ('aplico',     'retirado'),
+        ('interesado', 'invitado'), ('interesado', 'rechazado'), ('interesado', 'retirado'), ('interesado', 'cerrado'),
+        ('invitado',   'aplico'),   ('invitado',   'declinado'), ('invitado',   'rechazado'), ('invitado',   'cerrado'),
+        ('aplico',     'entrevista'), ('aplico',   'rechazado'), ('aplico',     'retirado'), ('aplico',     'cerrado'),
         ('entrevista', 'oferta'),   ('entrevista', 'rechazado'), ('entrevista', 'aplico'), ('entrevista', 'retirado'),
+        ('entrevista', 'cerrado'),
         ('oferta',     'contratado'), ('oferta',   'declinado'), ('oferta',     'entrevista')) THEN
         RAISE EXCEPTION 'Cambio de estado no permitido: % → %', OLD.estado, NEW.estado;
     END IF;
@@ -907,7 +912,7 @@ BEGIN
     ELSIF NEW.estado IS DISTINCT FROM OLD.estado THEN
         INSERT INTO postulacion_historial (postulacion_id, estado_anterior, estado, mensaje, cambiado_por)
         VALUES (NEW.id, OLD.estado, NEW.estado,
-                CASE WHEN NEW.estado = 'rechazado' THEN NEW.mensaje_rechazo ELSE left(v_mensaje, 500) END,
+                CASE WHEN NEW.estado IN ('rechazado', 'cerrado') THEN NEW.mensaje_rechazo ELSE left(v_mensaje, 500) END,
                 v_quien);
     END IF;
     RETURN NULL;
@@ -1076,6 +1081,35 @@ SELECT v.id AS vacante_id, v.empresa_id,
   LEFT JOIN match_estudiante_vacante m ON m.vacante_id = v.id AND m.estudiante_id = p.estudiante_id
  GROUP BY v.id;
 
+-- Desde cuándo espera cada candidato a que la empresa haga algo (y cuántos días, fecha de CDMX).
+-- Sólo cuenta cuando la siguiente jugada es de la empresa: Mostró interés, Aplicó, o Entrevista ya hecha
+-- (o el estudiante avisó que agendó y falta la hora). Invitado y Oferta esperan al estudiante.
+CREATE FUNCTION espera_de_postulaciones(p_ahora TIMESTAMPTZ)
+RETURNS TABLE (postulacion_id INTEGER, vacante_id INTEGER, espera_desde TIMESTAMPTZ, dias_en_espera INTEGER) AS $$
+    SELECT p.id, p.vacante_id, x.desde,
+           ((p_ahora AT TIME ZONE 'America/Mexico_City')::date - (x.desde AT TIME ZONE 'America/Mexico_City')::date)
+      FROM postulacion p
+      JOIN vacante v ON v.id = p.vacante_id AND v.estado IN ('activa', 'pausada')
+      CROSS JOIN LATERAL (
+          SELECT max(ph.cambiado_en) AS entro FROM postulacion_historial ph
+           WHERE ph.postulacion_id = p.id AND ph.estado = p.estado) h
+      LEFT JOIN LATERAL (
+          SELECT en.estado, en.inicia_en, en.duracion_min, en.estudiante_agendo_en FROM entrevista en
+           WHERE en.postulacion_id = p.id AND en.estado <> 'cancelada'
+           ORDER BY en.creada_en DESC, en.id DESC LIMIT 1) e ON p.estado = 'entrevista'
+      CROSS JOIN LATERAL (
+          SELECT CASE
+              WHEN p.estado <> 'entrevista' OR e.estado IS NULL THEN COALESCE(h.entro, p.actualizada_en)
+              WHEN e.estado = 'por_agendar' THEN e.estudiante_agendo_en          -- sin aviso: espera al estudiante
+              WHEN e.estado = 'agendada' AND e.inicia_en > p_ahora THEN NULL      -- todavía no es la entrevista
+              ELSE GREATEST(COALESCE(h.entro, p.actualizada_en), e.inicia_en + make_interval(mins => e.duracion_min))
+          END AS desde) x
+     WHERE p.estado IN ('interesado', 'aplico', 'entrevista') AND x.desde IS NOT NULL;
+$$ LANGUAGE sql STABLE;
+
+CREATE VIEW espera_postulacion WITH (security_invoker = true) AS
+SELECT * FROM espera_de_postulaciones(now());
+
 -- Panel del reclutador (por empresa)
 CREATE VIEW resumen_empresa WITH (security_invoker = true) AS
 SELECT em.id AS empresa_id,
@@ -1086,9 +1120,8 @@ SELECT em.id AS empresa_id,
          WHERE v.empresa_id = em.id AND p.creada_en > now() - INTERVAL '7 days')            AS candidatos_nuevos_semana,
        (SELECT count(*) FROM postulacion p JOIN vacante v ON v.id = p.vacante_id
          WHERE v.empresa_id = em.id AND p.estado = 'interesado' AND p.revisada_en IS NULL)  AS sin_revisar,
-       (SELECT count(*) FROM postulacion p JOIN vacante v ON v.id = p.vacante_id
-         WHERE v.empresa_id = em.id AND p.estado = 'interesado' AND p.revisada_en IS NULL
-           AND p.interes_en < now() - INTERVAL '7 days')                                    AS esperan_mas_de_7_dias,
+       (SELECT count(*) FROM espera_postulacion ep JOIN vacante v ON v.id = ep.vacante_id
+         WHERE v.empresa_id = em.id AND ep.dias_en_espera >= 7)                             AS esperan_mas_de_7_dias,
        (SELECT count(*) FROM vacante v WHERE v.empresa_id = em.id AND v.estado = 'activa')  AS vacantes_activas,
        (SELECT count(*) FROM entrevista en JOIN postulacion p ON p.id = en.postulacion_id
           JOIN vacante v ON v.id = p.vacante_id
@@ -1107,14 +1140,15 @@ SELECT em.id AS empresa_id,
 -- «Así te ven los estudiantes»: sobre sus últimas 30 postulaciones
 CREATE VIEW respuesta_empresa WITH (security_invoker = true) AS
 WITH ultimas AS (
-    SELECT p.id, p.creada_en, v.empresa_id,
+    SELECT p.id, p.creada_en, p.cierre, v.empresa_id,
            row_number() OVER (PARTITION BY v.empresa_id ORDER BY p.creada_en DESC) AS n
       FROM postulacion p JOIN vacante v ON v.id = p.vacante_id
      WHERE p.origen = 'estudiante'
 ), primera_respuesta AS (
-    SELECT u.empresa_id, u.id, u.creada_en,
+    SELECT u.empresa_id, u.id, u.creada_en, u.cierre,
            (SELECT min(ph.cambiado_en) FROM postulacion_historial ph
-             WHERE ph.postulacion_id = u.id AND ph.estado <> 'interesado') AS respondida_en
+             WHERE ph.postulacion_id = u.id AND ph.estado <> 'interesado'
+               AND NOT (ph.estado = 'cerrado' AND u.cierre = 'sin_respuesta')) AS respondida_en
       FROM ultimas u WHERE u.n <= 30
 )
 SELECT em.id AS empresa_id,

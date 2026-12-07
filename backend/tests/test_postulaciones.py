@@ -172,7 +172,7 @@ def test_las_privadas_se_pueden_contestar_y_el_reclutador_las_ve(cliente, esc):
 def test_rechazado_desde_cada_estado(cliente, conexion, ids, estado):
     esc = Escenario(cliente, conexion, ids)
     esc.hasta(estado)
-    r = cliente.post(f"{R}/postulaciones/{esc.pid}/rechazar", json={"motivo": "Perfil"}, headers=con_sesion(ADMIN_A))
+    r = cliente.post(f"{R}/postulaciones/{esc.pid}/rechazar", json={"motivo": "Perfil", "mensaje": "Gracias por tu interés"}, headers=con_sesion(ADMIN_A))
     assert r.status_code == 200, r.text
     assert esc.estado() == "rechazado"
     rechazo = conexion.execute(text("SELECT usuario_id, cuerpo FROM notificacion WHERE postulacion_id = :p AND tipo = 'rechazo'"),
@@ -184,7 +184,7 @@ def test_rechazado_desde_cada_estado(cliente, conexion, ids, estado):
 def test_no_se_rechaza_desde_oferta(cliente, conexion, ids, estado):
     esc = Escenario(cliente, conexion, ids)
     esc.hasta(estado)
-    r = cliente.post(f"{R}/postulaciones/{esc.pid}/rechazar", json={"motivo": "Perfil"}, headers=con_sesion(ADMIN_A))
+    r = cliente.post(f"{R}/postulaciones/{esc.pid}/rechazar", json={"motivo": "Perfil", "mensaje": "Gracias por tu interés"}, headers=con_sesion(ADMIN_A))
     assert r.status_code == 422 and _msg(r) == (
         "No se puede rechazar a alguien con una oferta pendiente: primero retira la oferta.")
     assert esc.estado() == "oferta"
@@ -243,7 +243,7 @@ def test_cambios_no_permitidos_dan_el_mensaje_propio(cliente, conexion, ids):
     esc.oferta()
     cliente.post(f"{E}/postulaciones/{esc.pid}/oferta/aceptar", headers=con_sesion(esc.est))
     for llamada in (lambda: esc.entrevista(), lambda: esc.oferta(),
-                    lambda: cliente.post(f"{R}/postulaciones/{esc.pid}/rechazar", json={"motivo": "x"}, headers=con_sesion(ADMIN_A)),
+                    lambda: cliente.post(f"{R}/postulaciones/{esc.pid}/rechazar", json={"motivo": "x", "mensaje": "Gracias"}, headers=con_sesion(ADMIN_A)),
                     lambda: cliente.post(f"{E}/postulaciones/{esc.pid}/retirarse", headers=con_sesion(esc.est))):
         r = llamada()
         assert r.status_code == 422 and "ya no se puede mover a" in _msg(r)
@@ -592,7 +592,7 @@ def test_postulacion_de_otra_empresa_da_404(cliente, esc):
         ("post", f"{R}/postulaciones/{esc.pid}/entrevista", {"enlace_agenda": "https://x.mx/a"}),
         ("post", f"{R}/postulaciones/{esc.pid}/oferta", {"sueldo_mensual": 1, "fecha_inicio": "2027-01-01",
                                                           "duracion_meses": 1, "responder_antes_de": "2030-01-01"}),
-        ("post", f"{R}/postulaciones/{esc.pid}/rechazar", {"motivo": "x"}), ("delete", f"{R}/ofertas/{oid}", None),
+        ("post", f"{R}/postulaciones/{esc.pid}/rechazar", {"motivo": "x", "mensaje": "Gracias"}), ("delete", f"{R}/ofertas/{oid}", None),
         ("patch", f"{R}/ofertas/{oid}", {"sueldo_mensual": 1}), ("get", f"{R}/postulaciones/{esc.pid}/notas", None),
         ("post", f"{R}/postulaciones/{esc.pid}/notas", {"texto": "x"}),
     ):
@@ -600,3 +600,26 @@ def test_postulacion_de_otra_empresa_da_404(cliente, esc):
         r = cliente.request(metodo.upper(), ruta, **kwargs)
         assert r.status_code == 404 and _msg(r) == _msg(nada), ruta
     assert esc.estado() == "oferta"
+
+
+def test_cerrar_vacante_con_candidatos_en_proceso(cliente, conexion, ids):
+    """Versión 8: cerrar pide un mensaje si hay gente en proceso, los pasa a «cerrado» y les avisa."""
+    esc = Escenario(cliente, conexion, ids)
+    esc.hasta("entrevista")
+    previo = cliente.get(f"{R}/vacantes/{esc.vacante}/cierre", headers=con_sesion(ADMIN_A)).json()
+    assert previo["en_proceso"] == {"entrevista": 1}
+    r = cliente.post(f"{R}/vacantes/{esc.vacante}/cerrar", headers=con_sesion(ADMIN_A))
+    assert r.status_code == 422 and r.json()["error"]["campos"][0]["campo"] == "mensaje"
+    r = cliente.post(f"{R}/vacantes/{esc.vacante}/cerrar", json={"mensaje": "Gracias, ya cubrimos la vacante."},
+                     headers=con_sesion(ADMIN_A))
+    assert r.status_code == 200 and r.json()["estado"] == "cerrada"
+    p = cliente.get(f"{E}/postulaciones/{esc.pid}", headers=con_sesion(esc.est)).json()
+    assert p["estado"] == "cerrado" and p["cierre"] == "vacante" and p["mensaje_rechazo"] == "Gracias, ya cubrimos la vacante."
+    assert all(e["estado"] == "cancelada" for e in p["entrevistas"])
+
+
+def test_no_se_cierra_con_oferta_pendiente(cliente, conexion, ids):
+    esc = Escenario(cliente, conexion, ids)
+    esc.hasta("oferta")
+    r = cliente.post(f"{R}/vacantes/{esc.vacante}/cerrar", json={"mensaje": "Gracias"}, headers=con_sesion(ADMIN_A))
+    assert r.status_code == 422 and "oferta" in r.json()["error"]["mensaje"]

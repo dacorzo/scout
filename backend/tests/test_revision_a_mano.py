@@ -146,3 +146,24 @@ def test_hacer_administrador_desde_la_terminal(url_de_base, motor, capsys, monke
     finally:
         with motor.begin() as c:
             c.execute(text("DELETE FROM auth.users WHERE id = :u"), {"u": uid})
+
+
+def test_admin_yo_corregir_nombre_y_fusionar(cliente, conexion):
+    """Versión 8: /admin/yo, aprobar con el nombre corregido y fusionar un duplicado con la aprobada."""
+    assert cliente.get("/v1/admin/yo", headers=con_sesion(ADMIN_SCOUT)).status_code == 200
+    assert cliente.get("/v1/admin/yo", headers=con_sesion(ESTUDIANTE)).status_code == 403
+    h = con_sesion(ESTUDIANTE)
+    mal = cliente.post("/v1/catalogos/habilidades", json={"nombre": "modelaje financiero", "tipo": "tecnica"}, headers=h).json()["id"]
+    r = cliente.post(f"/v1/admin/propuestas/habilidades/{mal}/aprobar", json={"nombre": "Modelaje financiero"},
+                     headers=con_sesion(ADMIN_SCOUT))
+    assert r.status_code == 200
+    assert conexion.execute(text("SELECT nombre, aprobada FROM habilidad WHERE id = :h"), {"h": mal}).one() == ("Modelaje financiero", True)
+    # «Exel» lo usa el estudiante; al fusionarlo con Excel, lo tiene como Excel.
+    exel = cliente.post("/v1/catalogos/habilidades", json={"nombre": "Exel", "tipo": "tecnica"}, headers=h).json()["id"]
+    assert cliente.put("/v1/estudiante/perfil/habilidades", json={"habilidades": [{"habilidad_id": exel}]}, headers=h).status_code == 200
+    excel = conexion.execute(text("SELECT id FROM habilidad WHERE nombre = 'Excel' AND aprobada")).scalar_one()
+    r = cliente.post(f"/v1/admin/propuestas/habilidades/{exel}/fusionar", json={"con": excel}, headers=con_sesion(ADMIN_SCOUT))
+    assert r.status_code == 200 and r.json()["movidos"] == 1
+    assert conexion.execute(text("SELECT habilidad_id FROM estudiante_habilidad WHERE estudiante_id = :e"),
+                            {"e": ESTUDIANTE}).scalars().all() == [excel]
+    assert conexion.execute(text("SELECT 1 FROM habilidad WHERE id = :h"), {"h": exel}).first() is None

@@ -158,11 +158,11 @@ def test_proponer_habilidad_solo_la_ve_quien_la_propuso(cliente, conexion):
     buscar = lambda quien: [h["id"] for h in cliente.get("/v1/catalogos/habilidades", params={"buscar": "polars"},
                                                           headers=con_sesion(quien)).json()["elementos"]]
     assert buscar(ESTUDIANTE) == [hid] and buscar(ADMIN_A) == []
-    # La misma persona otra vez: 200 con la suya. Otra persona: 409.
+    # La misma persona otra vez: 200 con la suya. Otra persona: también 200 con esa (versión 8).
     r = cliente.post("/v1/catalogos/habilidades", json={"nombre": "POLARS", "tipo": "tecnica"}, headers=con_sesion(ESTUDIANTE))
     assert r.status_code == 200 and r.json()["id"] == hid
     r = cliente.post("/v1/catalogos/habilidades", json={"nombre": "polars", "tipo": "tecnica"}, headers=con_sesion(ADMIN_A))
-    assert r.status_code == 409 and _tipo(r) == "ya_existe"
+    assert r.status_code == 200 and r.json()["id"] == hid
     # Una que ya existe aprobada: 200 con esa.
     r = cliente.post("/v1/catalogos/habilidades", json={"nombre": "python", "tipo": "tecnica"}, headers=con_sesion(ADMIN_A))
     assert r.status_code == 200 and r.json()["nombre"] == "Python" and r.json()["aprobada"]

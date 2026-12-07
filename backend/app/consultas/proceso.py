@@ -44,13 +44,14 @@ def de_vacante(conexion: Connection, vacante_id: int, empresa_id: int, filtros: 
         text(f"""
             WITH m AS (SELECT estudiante_id, porcentaje_match, compatibilidad
                          FROM match_estudiante_vacante WHERE vacante_id = :v)
-            SELECT {COLUMNAS_PARA_RECLUTADOR}, {_ESTUDIANTE_EN_LISTA},
+            SELECT {COLUMNAS_PARA_RECLUTADOR}, {_ESTUDIANTE_EN_LISTA}, ep.dias_en_espera,
                    COALESCE(m.porcentaje_match, 0) AS porcentaje_match,
                    COALESCE(m.compatibilidad, 'baja') AS compatibilidad
               FROM postulacion p
               JOIN vacante v ON v.id = p.vacante_id
               {_JOIN_ESTUDIANTE}
               LEFT JOIN m ON m.estudiante_id = p.estudiante_id
+              LEFT JOIN espera_postulacion ep ON ep.postulacion_id = p.id
              WHERE p.vacante_id = :v AND v.empresa_id = :e
                AND (CAST(:estado AS text) IS NULL OR p.estado = CAST(:estado AS estado_postulacion))
                AND (CAST(:compatibilidad AS text) IS NULL OR COALESCE(m.compatibilidad, 'baja') = :compatibilidad)
@@ -68,11 +69,12 @@ def para_reclutador(conexion: Connection, postulacion_id: int, empresa_id: int) 
     fila = conexion.execute(
         text(f"""
             SELECT {COLUMNAS_PARA_RECLUTADOR}, {_ESTUDIANTE_EN_LISTA}, v.titulo AS vacante_titulo,
-                   v.estado::text AS vacante_estado, ri.nombre_completo AS invitado_por_nombre
+                   v.estado::text AS vacante_estado, ri.nombre_completo AS invitado_por_nombre, ep.dias_en_espera
               FROM postulacion p
               JOIN vacante v ON v.id = p.vacante_id
               {_JOIN_ESTUDIANTE}
               LEFT JOIN reclutador ri ON ri.usuario_id = p.invitado_por
+              LEFT JOIN espera_postulacion ep ON ep.postulacion_id = p.id
              WHERE p.id = :p AND v.empresa_id = :e
         """), {"p": postulacion_id, "e": empresa_id}).mappings().one_or_none()
     if fila is None:

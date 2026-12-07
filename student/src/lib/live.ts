@@ -512,7 +512,7 @@ export async function fetchActivity(): Promise<Activity> {
       const job = findJob(id);
       if (job) job.invited = { deadline: deadline || "que la empresa cierre la vacante" };
     }
-    if (p.estado === "rechazado" || p.estado === "retirado") {
+    if (p.estado === "rechazado" || p.estado === "retirado" || p.estado === "cerrado") {
       activity.closed.push(id);
       activity.apps[id] = { stage: 1, priority: p.es_super_like, text: p.motivo ?? "", at };
       continue;
@@ -602,6 +602,9 @@ export async function saveProfile(prev: Profile, next: Profile): Promise<{ profi
       seen.add(id);
       return [{ habilidad_id: id, nivel: NIVEL[h.level] }];
     });
+    // Never drop a skill silently: say which ones didn't save
+    const lost = all.filter((_, i) => ids[i] === null).map((h) => `«${h.name}»`);
+    if (lost.length) warnings.push(`No pudimos guardar ${lost.length === 1 ? "la habilidad" : "las habilidades"} ${lost.join(", ")}. Intenta de nuevo.`);
     puts.push(api("/estudiante/perfil/habilidades", { method: "PUT", body: { habilidades } }));
   }
   await Promise.all(puts);
@@ -904,7 +907,7 @@ export const declineInvite = (pid: number) => api(`/estudiante/postulaciones/${p
 // ─── Entrevista y oferta ─────────────────────────────────────────────────────
 type EntrevistaApi = { id: number; enlace_agenda: string | null; inicia_en: string | null; duracion_min: number | null; modalidad: "videollamada" | "presencial" | "telefono" | null; enlace: string | null; mensaje?: string | null; preparacion?: string | null; estudiante_agendo_en?: string | null; estado: "por_agendar" | "agendada" | "realizada" | "cancelada" };
 type OfertaApi = { id: number; sueldo_mensual: string; frecuencia_pago: string; fecha_inicio: string; duracion_meses: number; horas_por_semana: number | null; modalidad: string | null; mensaje: string | null; responder_antes_de: string; estado: "pendiente" | "aceptada" | "rechazada" | "vencida" };
-type PostulacionDetalle = { id: number; estado: string; vacante: { id: number; titulo: string; empresa: { id: number; nombre: string; logo_url: string | null } }; entrevistas: EntrevistaApi[]; oferta: OfertaApi | null };
+type PostulacionDetalle = { id: number; estado: string; mensaje_rechazo?: string | null; cierre?: "vacante" | "sin_respuesta" | null; actualizada_en?: string; historial?: { estado: string; mensaje: string | null; cambiado_en: string }[]; vacante: { id: number; titulo: string; empresa: { id: number; nombre: string; logo_url: string | null } }; entrevistas: EntrevistaApi[]; oferta: OfertaApi | null };
 
 export type LiveInterview = {
   pid: number;
@@ -1007,3 +1010,25 @@ export async function fetchOffer(pid: number): Promise<LiveOffer | null> {
 }
 
 export const answerOffer = (pid: number, respuesta: "aceptar" | "rechazar") => api(`/estudiante/postulaciones/${pid}/oferta/${respuesta}`, { method: "POST" });
+
+
+// ─── Postulación cerrada ─────────────────────────────────────────────────────
+/** Why it ended: the company said no, closed the vacancy, didn't answer in 30 days, or the student withdrew */
+export type ClosedReason = "rejected" | "vacancy" | "no_answer" | "withdrew";
+export type LiveClosure = { company: string; companyId: number; logo: string | null; role: string; reason: ClosedReason; message: string | null; date: string };
+
+export async function fetchClosure(pid: number): Promise<LiveClosure> {
+  const p = await fetchApplication(pid);
+  const reason: ClosedReason = p.estado === "retirado" ? "withdrew" : p.estado === "cerrado" ? (p.cierre === "sin_respuesta" ? "no_answer" : "vacancy") : "rejected";
+  const last = [...(p.historial ?? [])].reverse().find((h) => h.estado === p.estado);
+  const when = last?.cambiado_en ?? p.actualizada_en ?? null;
+  return {
+    company: p.vacante.empresa.nombre,
+    companyId: p.vacante.empresa.id,
+    logo: p.vacante.empresa.logo_url,
+    role: p.vacante.titulo,
+    reason,
+    message: p.mensaje_rechazo?.trim() || null,
+    date: when ? longDate(when) : "",
+  };
+}

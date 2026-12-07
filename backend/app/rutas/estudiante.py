@@ -52,7 +52,8 @@ EJEMPLO_YO = {
 }
 
 
-def datos_del_estudiante(conexion: Connection, request: Request, estudiante_id, con_privado: bool = True) -> dict:
+def datos_del_estudiante(conexion: Connection, request: Request, estudiante_id, con_privado: bool = True,
+                         de_la_empresa: set[int] | None = None) -> dict:
     """El perfil completo. Con `con_privado=False` (lo que ve un reclutador) no van `perfil_visible`,
     `registro_terminado_en`, `sueldo_minimo_deseado`, `perfil_completo` ni `resumen`."""
     fila = consultas.perfil(conexion, estudiante_id)
@@ -87,7 +88,8 @@ def datos_del_estudiante(conexion: Connection, request: Request, estudiante_id, 
     else:
         for k in ("perfil_visible", "registro_terminado_en", "sueldo_minimo_deseado"):
             d.pop(k)
-        d["habilidades"] = [h for h in d["habilidades"] if h["aprobada"]]
+        # Las que siguen en revisión no salen, salvo las que la empresa ya usa en sus vacantes (las ve el reclutador)
+        d["habilidades"] = [h for h in d["habilidades"] if h["aprobada"] or h["id"] in (de_la_empresa or ())]
     return d
 
 
@@ -196,7 +198,7 @@ _LISTAS = {
     "ciudades-deseadas": (Ids, "Ciudades donde le gustaría trabajar", "`{\"ids\": [7, 15]}`."),
     "habilidades": (HabilidadesDelEstudiante, "Mis habilidades",
                     "`{\"habilidades\": [{\"habilidad_id\": 1, \"nivel\": \"domina\"}]}`. `nivel`: `domina` (avanzado), `conoce` (intermedio) o `basico` (básico). "
-                    "Sólo habilidades aprobadas o propuestas por el mismo estudiante."),
+                    "Habilidades aprobadas o en revisión (propuestas por cualquiera)."),
     "idiomas": (IdiomasDelEstudiante, "Mis idiomas",
                 "`{\"idiomas\": [{\"idioma_id\": 5, \"nivel\": \"C1\", \"certificacion\": \"TOEFL 108\"}]}`."),
 }

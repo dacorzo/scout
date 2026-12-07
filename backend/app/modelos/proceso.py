@@ -108,7 +108,7 @@ class CambiosDeOferta(Entrada):
 
 class Rechazo(Entrada):
     motivo: Texto(largos.POSTULACION_MOTIVO_RECHAZO)
-    mensaje: Texto(largos.POSTULACION_MENSAJE_RECHAZO) | None = None
+    mensaje: Texto(largos.POSTULACION_MENSAJE_RECHAZO)  # obligatorio: el estudiante siempre sabe por qué
 
     model_config = {"json_schema_extra": {"examples": [{
         "motivo": "Buscamos más experiencia en SQL",

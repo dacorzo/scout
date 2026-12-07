@@ -8,6 +8,7 @@ import { conZonaMx, DOCUMENTO, dinero, fecha, fechaHora, hace, iniciales, MODALI
 import type { DocumentoEnviado, Entrevista, EstadoPostulacion, Nota, PerfilDeEstudiante, Postulacion, Vacante } from "@/lib/types";
 import { ErrorBox, Notice } from "@/components/ui";
 import { PasoModal, type Paso } from "@/components/Pasos";
+import { textoDeEspera } from "@/components/Espera";
 import { ListaDeExperiencia, unaSolaExperiencia } from "@/components/VistaPrevia";
 
 /**
@@ -207,7 +208,7 @@ export default function CandidatoPanel({ postulacionId, onClose, onChanged, list
             : est === "oferta" && p.oferta?.estado === "pendiente"
               ? [["retirar_oferta", "Retirar oferta"]]
               : [];
-  const espera = est === "invitado" ? "Esperando su aplicación" : est === "oferta" && p?.oferta?.estado === "pendiente" ? "Oferta enviada" : est === "contratado" ? "Contratado" : est && ["rechazado", "declinado", "retirado"].includes(est) ? p?.etiqueta_reclutador : null;
+  const espera = est === "invitado" ? "Esperando su aplicación" : est === "oferta" && p?.oferta?.estado === "pendiente" ? "Oferta enviada" : est === "contratado" ? "Contratado" : est && ["rechazado", "declinado", "retirado", "cerrado"].includes(est) ? p?.etiqueta_reclutador : p?.espera?.nivel ? textoDeEspera(p.espera) : null;
 
   const pasoModal = paso && p && (
     <PasoModal
@@ -285,7 +286,7 @@ function Tarjeta({ p, perfil, pide, s, accion, guardar, botones, espera, setPaso
   const t = T.dark;
   const pideIds = new Set(pide.map((h) => h.id));
   const necesarias = perfil?.match?.necesarias;
-  const fuera = ["rechazado", "declinado", "retirado"].includes(p.estado);
+  const fuera = ["rechazado", "declinado", "retirado", "cerrado"].includes(p.estado);
   return (
     <div className="cp-scrim" onMouseDown={(e) => e.target === e.currentTarget && cerrar()} style={{ position: "fixed", inset: 0, zIndex: 150, background: "rgba(13,13,13,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, boxSizing: "border-box" }}>
       <style>{CSS}</style>
@@ -388,6 +389,11 @@ function Tarjeta({ p, perfil, pide, s, accion, guardar, botones, espera, setPaso
           </div>
           <Enlaces p={p} accion={accion} tema="dark" completo={false} />
 
+          {p.estado === "cerrado" && p.mensaje_rechazo && (
+            <Seccion titulo={p.cierre === "sin_respuesta" ? "Se cerró sola: 30 días sin respuesta" : "Se cerró con la vacante"} tema="dark">
+              <Cita label="Mensaje que recibió" texto={p.mensaje_rechazo} tema="dark" />
+            </Seccion>
+          )}
           {p.estado === "rechazado" && (p.motivo_rechazo || p.mensaje_rechazo) && (
             <Seccion titulo="Rechazo" tema="dark">
               {p.motivo_rechazo && <Cita label="Motivo (interno)" texto={p.motivo_rechazo} tema="dark" />}
@@ -596,6 +602,11 @@ function Hoja({
 
             {p.oferta && <OfertaCaja o={p.oferta} tema="light" />}
 
+            {p.estado === "cerrado" && p.mensaje_rechazo && (
+              <Seccion titulo={p.cierre === "sin_respuesta" ? "Se cerró sola: 30 días sin respuesta" : "Se cerró con la vacante"} tema="light">
+                <Cita label="Mensaje que recibió" texto={p.mensaje_rechazo} tema="light" />
+              </Seccion>
+            )}
             {p.estado === "rechazado" && (p.motivo_rechazo || p.mensaje_rechazo) && (
               <Seccion titulo="Rechazo" tema="light">
                 {p.motivo_rechazo && <Cita label="Motivo (interno)" texto={p.motivo_rechazo} tema="light" />}

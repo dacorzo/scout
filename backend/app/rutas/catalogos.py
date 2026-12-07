@@ -145,8 +145,8 @@ def _en_revision(que: str) -> ErrorDeAPI:
         "Para «Otra» habilidad que no está en la lista. Se crea sin aprobar (`aprobada: false`): sólo la ve y la "
         "usa quien la propuso hasta que un administrador de Scout la apruebe. Contesta 201 con la nueva.\n\n"
         "- Si ya existe aprobada con ese nombre y tipo (sin importar mayúsculas), contesta **200** con esa.\n"
-        "- Si quien llama ya la había propuesto, contesta 200 con la suya.\n"
-        "- Si la propuso otra persona y sigue en revisión: 409 `ya_existe`."
+        "- Si ya la había propuesto alguien (quien llama u otra persona) y sigue en revisión, contesta 200 con esa: "
+        "la puede usar igual (versión 8; antes daba 409 a los demás)."
     ),
     responses=con_ejemplo({"id": 140, "nombre": "Polars", "tipo": "tecnica", "aprobada": False},
                           401, 409, 422, codigo=201),
@@ -160,10 +160,8 @@ def proponer_habilidad(datos: HabilidadNueva, response: Response,
         if nueva is not None:
             return nueva
         existente = consultas.habilidad_por_nombre(conexion, datos.nombre, datos.tipo)
-    if existente["aprobada"] or existente["propuesta_por"] == usuario.id:
-        response.status_code = 200
-        return existente
-    raise _en_revision("Esa habilidad")
+    response.status_code = 200
+    return existente
 
 
 @router.post(

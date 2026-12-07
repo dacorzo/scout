@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ScoutMark } from "@/components/scout-mark";
-import { errorMessage, supabase } from "@/lib/api";
+import { api, errorMessage, supabase } from "@/lib/api";
 import { loadSession, signOut, type SessionState } from "@/lib/session";
 
 const FONT = '"Syne", system-ui, sans-serif';
@@ -24,6 +24,9 @@ function destino(): string {
 }
 
 /** A dónde mandar según la sesión cargada; null si hay que quedarse aquí. */
+/** Una cuenta que no es de reclutador puede ser del equipo de Scout: ésa va a /admin */
+const esAdmin = () => api("/admin/yo").then(() => true, () => false);
+
 function ruta(s: SessionState): string | null {
   if (s.status === "ready") return destino();
   if (s.status === "incomplete" || s.status === "culture") return "/signup";
@@ -106,10 +109,16 @@ export default function AccessPage() {
       if (!alive) return;
       const r = ruta(s);
       if (r) router.replace(r);
-      else {
-        if (s.status === "forbidden") setError(s.message);
-        setChecking(false);
-      }
+      else if (s.status === "forbidden") {
+        esAdmin().then((admin) => {
+          if (!alive) return;
+          if (admin) router.replace("/admin");
+          else {
+            setError(s.message);
+            setChecking(false);
+          }
+        });
+      } else setChecking(false);
     });
     return () => {
       alive = false;
@@ -163,6 +172,10 @@ export default function AccessPage() {
       const r = ruta(s);
       if (r) router.push(r);
       else if (s.status === "forbidden") {
+        if (await esAdmin()) {
+          router.push("/admin");
+          return;
+        }
         // Una cuenta de estudiante: el mensaje del backend y fuera
         setError(s.message);
         await signOut();

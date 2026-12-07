@@ -68,7 +68,11 @@ export type Panel = {
     estudiante_id: string;
     estudiante_nombre: string;
     es_super_like: boolean;
-    interes_en: string;
+    interes_en: string | null;
+    estado: EstadoPostulacion;
+    etiqueta_reclutador: string;
+    espera_desde: string;
+    espera: Espera;
   }[];
   entrevistas_semana: {
     id: number;
@@ -164,7 +168,11 @@ export type EstadoPostulacion =
   | "contratado"
   | "rechazado"
   | "declinado"
-  | "retirado";
+  | "retirado"
+  | "cerrado";
+/** Versión 8: cuánto lleva esperando a la empresa (null si la siguiente jugada es del estudiante) */
+export type NivelDeEspera = "atencion" | "urgente" | "por_cerrar";
+export type Espera = { dias: number; nivel: NivelDeEspera | null; cierra_en_dias: number };
 export type Compatibilidad = "alta" | "media" | "baja";
 
 export type EstudianteCorto = {
@@ -191,6 +199,9 @@ export type PostulacionEnLista = {
   aplico_en: string | null;
   mensaje_rechazo: string | null;
   motivo_rechazo: string | null;
+  /** «cerrado»: por la vacante cerrada o 30 días sin respuesta */
+  cierre: "vacante" | "sin_respuesta" | null;
+  espera: Espera | null;
   revisada_en: string | null;
   creada_en: string;
   actualizada_en: string;

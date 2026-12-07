@@ -136,12 +136,13 @@ def proponer_habilidad(conexion: Connection, nombre: str, tipo: str, usuario_id)
 
 
 def habilidades_usables(conexion: Connection, usuario_id, ids: list[int]) -> set[int]:
-    """De esos ids, los que este usuario puede usar: aprobadas o propuestas por él."""
+    """De esos ids, los que existen: aprobadas o en revisión (versión 8). Una propuesta en revisión la puede usar
+    cualquiera que escriba el mismo nombre (así la vacante que la pide y el estudiante que la tiene hacen match);
+    en la búsqueda sólo la ve quien la propuso. Si Scout la rechaza, se borra de todos lados."""
     if not ids:
         return set()
     return set(conexion.execute(
-        text("SELECT id FROM habilidad WHERE id = ANY(:ids) AND (aprobada OR propuesta_por = :u)"),
-        {"ids": ids, "u": usuario_id},
+        text("SELECT id FROM habilidad WHERE id = ANY(:ids)"), {"ids": ids},
     ).scalars())
 
 

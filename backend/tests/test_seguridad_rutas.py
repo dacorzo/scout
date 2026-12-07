@@ -106,7 +106,7 @@ CUERPOS = {
     ("POST", "/v1/reclutador/postulaciones/{postulacion_id}/entrevista"): {"enlace_agenda": "https://agenda.mx/x"},
     ("POST", "/v1/reclutador/postulaciones/{postulacion_id}/oferta"): {
         "sueldo_mensual": 1, "fecha_inicio": "2030-01-01", "duracion_meses": 1, "responder_antes_de": "2030-01-01"},
-    ("POST", "/v1/reclutador/postulaciones/{postulacion_id}/rechazar"): {"motivo": "x"},
+    ("POST", "/v1/reclutador/postulaciones/{postulacion_id}/rechazar"): {"motivo": "x", "mensaje": "Gracias"},
     ("POST", "/v1/reclutador/postulaciones/{postulacion_id}/notas"): {"texto": "x"},
     ("PUT", "/v1/reclutador/postulaciones/{postulacion_id}/documentos/{tipo}/revision"): {"estado": "aprobado"},
     ("POST", "/v1/estudiante/postulaciones/{postulacion_id}/entrevista/agendar"): {"inicia_en": "2030-01-01T10:00:00-06:00"},

@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation";
 import { apiAll, api, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { fecha, fechaHora, hace, iniciales, lugarYTipo } from "@/lib/format";
-import type { EstadoPostulacion, Panel, PostulacionEnLista, VacanteEnLista } from "@/lib/types";
+import type { EstadoPostulacion, NivelDeEspera, Panel, PostulacionEnLista, VacanteEnLista } from "@/lib/types";
 import { BtnLink, C, ErrorBox, Loading, Notice } from "@/components/ui";
 import EmptyState from "@/components/EmptyState";
 import { Tablero } from "@/components/Tablero";
+import { EsperaChip, NIVEL_DE_ESPERA, textoDeEspera } from "@/components/Espera";
 import { PasoModal, type Paso, type Quien } from "@/components/Pasos";
 
 /**
@@ -76,7 +77,7 @@ export default function DashboardPage() {
   const titulos = Object.fromEntries((vacantes ?? []).map((v) => [v.id, v.titulo]));
   const promedios = activas.map((v) => v.resumen?.match_promedio).filter((x): x is number => x != null);
   const matchPromedio = promedios.length ? Math.round(promedios.reduce((a, b) => a + b, 0) / promedios.length) : null;
-  const ultimas = [...(pipeline ?? [])].filter((p) => p.estado !== "rechazado" && p.estado !== "declinado" && p.estado !== "retirado").sort((a, b) => b.creada_en.localeCompare(a.creada_en)).slice(0, 5);
+  const ultimas = [...(pipeline ?? [])].filter((p) => !["rechazado", "declinado", "retirado", "cerrado"].includes(p.estado)).sort((a, b) => b.creada_en.localeCompare(a.creada_en)).slice(0, 5);
 
   const stat = (label: string, value: ReactNode, sub?: ReactNode) => (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -120,7 +121,7 @@ export default function DashboardPage() {
                 <span><span style={{ fontWeight: 600, color: C.amber }}>{r.esperan_mas_de_7_dias}</span> esperan +7 días</span>
               </div>
             </div>
-            {stat("Vacantes abiertas", r.vacantes_activas, proxima ? `Cierra 1 en ${proxima.dias_restantes === 0 ? "hoy" : proxima.dias_restantes === 1 ? "1 día" : `${proxima.dias_restantes} días`}` : panel ? `Invitaciones: ${panel.invitaciones.usadas} de ${panel.invitaciones.cupo} este mes` : undefined)}
+            {stat("Vacantes abiertas", r.vacantes_activas, proxima ? `1 deja de recibir aplicaciones ${proxima.dias_restantes === 0 ? "hoy" : proxima.dias_restantes === 1 ? "mañana" : `en ${proxima.dias_restantes} días`}` : panel ? `Invitaciones: ${panel.invitaciones.usadas} de ${panel.invitaciones.cupo} este mes` : undefined)}
             {stat("Entrevistas esta semana", r.entrevistas_semana, entrevista?.vacante_titulo)}
             {stat("Match promedio", matchPromedio == null ? "—" : `${matchPromedio}%`, "de tus interesados")}
           </div>
@@ -298,19 +299,15 @@ export default function DashboardPage() {
                 </section>
                 {panel && (
                   <>
-                    <Lista titulo="Esperan respuesta hace más de 7 días" vacio="Nadie espera más de 7 días.">
-                      {panel.esperan_mas_de_7_dias.map((p) => (
-                        <Fila key={p.postulacion_id} href={`/recruiter/vacancies/${p.vacante_id}?candidate=${p.postulacion_id}`} titulo={`${p.es_super_like ? "★ " : ""}${p.estudiante_nombre}`} sub={`${p.vacante_titulo} · ${hace(p.interes_en)}`} />
-                      ))}
-                    </Lista>
+                    <EnEspera items={panel.esperan_mas_de_7_dias} />
                     <Lista titulo="Entrevistas esta semana" vacio="No hay entrevistas esta semana.">
                       {panel.entrevistas_semana.map((e) => (
                         <Fila key={e.id} href={`/recruiter/vacancies/${e.vacante_id}?candidate=${e.postulacion_id}`} titulo={e.estudiante_nombre} sub={`${e.vacante_titulo} · ${e.inicia_en ? fechaHora(e.inicia_en) : "por agendar"}`} />
                       ))}
                     </Lista>
-                    <Lista titulo="Cierran pronto" vacio="Ninguna cierra en los próximos días.">
+                    <Lista titulo="Fecha límite próxima" vacio="Ninguna llega a su fecha límite en los próximos días.">
                       {panel.cierran_pronto.map((v) => (
-                        <Fila key={v.id} href={`/recruiter/vacancies/${v.id}`} titulo={v.titulo} sub={`Cierra el ${fecha(v.fecha_limite)} · ${v.dias_restantes === 0 ? "hoy" : v.dias_restantes === 1 ? "falta 1 día" : `faltan ${v.dias_restantes} días`}`} />
+                        <Fila key={v.id} href={`/recruiter/vacancies/${v.id}`} titulo={v.titulo} sub={`Recibe aplicaciones hasta el ${fecha(v.fecha_limite)} · ${v.dias_restantes === 0 ? "hoy" : v.dias_restantes === 1 ? "falta 1 día" : `faltan ${v.dias_restantes} días`}`} />
                       ))}
                     </Lista>
                   </>
@@ -334,6 +331,55 @@ export default function DashboardPage() {
         />
       )}
     </div>
+  );
+}
+
+/** Candidatos que esperan a la empresa 7+ días, por vacante y con su urgencia (versión 8) */
+function EnEspera({ items: todos }: { items: Panel["esperan_mas_de_7_dias"] }) {
+  const items = todos.filter((p) => p.espera); // un backend sin la versión 8 no manda `espera`
+  const cuenta = (n: NivelDeEspera) => items.filter((p) => p.espera.nivel === n).length;
+  const vacantes = [...new Set(items.map((p) => p.vacante_id))];
+  return (
+    <section>
+      <h2 style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.02em", margin: "0 0 4px" }}>Esperan tu respuesta</h2>
+      {items.length === 0 ? (
+        <p style={{ margin: 0, fontSize: 14, color: C.muted }}>Nadie espera más de 7 días. ¡Bien!</p>
+      ) : (
+        <>
+          <p style={{ margin: "0 0 10px", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Si nadie los mueve, se cierran solos a los 30 días con un mensaje amable.</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+            {(["por_cerrar", "urgente", "atencion"] as NivelDeEspera[]).map((n) =>
+              cuenta(n) ? (
+                <span key={n} style={{ padding: "3px 10px", borderRadius: 999, fontSize: 12, fontWeight: 700, background: NIVEL_DE_ESPERA[n].fondo, color: NIVEL_DE_ESPERA[n].color }}>
+                  {cuenta(n)} {NIVEL_DE_ESPERA[n].titulo.toLowerCase()}
+                </span>
+              ) : null,
+            )}
+          </div>
+          {vacantes.map((vid) => {
+            const xs = items.filter((p) => p.vacante_id === vid);
+            return (
+              <div key={vid} style={{ marginTop: 10 }}>
+                <p style={{ margin: "0 0 2px", fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: C.muted }}>{xs[0].vacante_titulo}</p>
+                <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+                  {xs.map((p) => (
+                    <li key={p.postulacion_id} style={{ borderBottom: `1px solid ${C.border}` }}>
+                      <Link href={`/recruiter/vacancies/${p.vacante_id}?candidate=${p.postulacion_id}`} className="lp-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", margin: "0 -8px", borderRadius: 10, textDecoration: "none", color: "inherit" }}>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: "block", fontSize: 15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.es_super_like ? "★ " : ""}{p.estudiante_nombre}</span>
+                          <span style={{ display: "block", fontSize: 12, color: C.muted }}>{p.etiqueta_reclutador} · {textoDeEspera(p.espera).split(" · ")[1]}</span>
+                        </span>
+                        <EsperaChip espera={p.espera} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </>
+      )}
+    </section>
   );
 }
 
