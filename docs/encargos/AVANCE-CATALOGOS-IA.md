@@ -17,7 +17,11 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - [x] 3. Unir y deshacer, sin IA: `app/consultas/unir.py` (`unir_habilidades`, `unir_carreras`, `corregir_nombre_habilidad`, `deshacer`, `pares_deshechos`). 284 pruebas. La ruta de deshacer va en la etapa 5.
 - [x] 4. La IA: `app/ia.py` (ConfiguracionIA, ClienteAnthropic, instrucciones, revisar_decisiones, unir_catalogos), dentro de `correr_tareas` con el mismo candado (backend cada hora y `python -m scripts.tareas`). `anthropic==2.18.0` en requirements. 300 pruebas.
 - [x] 5. `GET /v1/admin/ia/costos`, `GET /v1/admin/ia/uniones`, `POST /v1/admin/ia/uniones/{id}/deshacer` (`app/rutas/admin_ia.py`) y `python -m scripts.costos_ia --dias 7`. La prueba general de seguridad las recorre (comprobado). 305 pruebas.
-- [ ] 6. Prueba de calidad con la IA de verdad.
+- [x] 6. Prueba de calidad (`python -m scripts.prueba_ia`, casos en `backend/tests/datos/casos_ia.json`: 28 de habilidades y 7 de carreras). 306 pruebas.
+  - Vuelta 1: 31/35 bien, **2 uniones equivocadas** («exel» → SQL, «tableu» → JavaScript), 1 faltó (Tableau/tableu), 1 sin respuesta válida (Eccel → número de R, que no venía). La IA acertaba la idea pero copiaba mal el número. US$ 0.000838 + 0.000336.
+  - Ajuste: la IA contesta también `unir_con_nombre` y la revisión exige que número y nombre coincidan (si no, busca el número por el nombre; si no hay uno solo, se ignora).
+  - Vuelta 2: 35/35, 0 equivocadas, 0 faltaron (DuckDB quedó «duckdb»: no corrigió la escritura; no es error). US$ 0.001010 + 0.000401 (se escribió la caché).
+  - Vuelta 3 (igual, para ver que sea estable): 35/35, 0 equivocadas; leyó la caché: US$ 0.000635 + 0.000183.
 - [ ] 7. Revisión inicial en Supabase.
 - [ ] 8. Cierre (api.md, publicar.md, informe).
 
@@ -46,6 +50,8 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - Las pruebas nunca llaman a la IA: usan un cliente falso; la del registro usa la librería de verdad contra `http://127.0.0.1:1` (no sale a internet).
 
 - La tabla de costos trae también `errores` (llamadas que fallaron) por día.
+
+- Casos adaptados al catálogo real: no hay PowerPoint ni «Aprendizaje de máquina» ni «Ciencias de la Computación»; `dbt`, `pandas`, Java, C, C++, C#, R, MySQL y Tableau sí existen. Para probar que no se une con lo parecido, al caso se le **quita del catálogo** su propio nombre (así es como llegaría una propuesta). «PowerBI» sustituye a «Power point», «Aprendizaje automático» a «Machine learning» (que ya resuelve la capa 1), «duckdb» a «dbt». «Computer Science» se espera `nueva`.
 
 ## Pendiente
 

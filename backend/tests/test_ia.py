@@ -1,4 +1,5 @@
 """La IA que une catálogos, con un cliente falso: nunca se llama a la IA de verdad desde aquí."""
+import json
 import threading
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -36,7 +37,15 @@ class ClienteFalso:
                               "pendientes_texto": pendientes_texto})
         if self._error:
             raise ErrorDeIA(self._error)
-        return Respuesta(self._decidir(ids, catalogo), dict(USO))
+        nombres = {}
+        for linea in (catalogo_texto + "\n" + pendientes_texto).splitlines():
+            if "\t" in linea:
+                numero, resto = linea.split("\t", 1)
+                nombres[int(numero)] = json.loads(resto.rsplit(" (", 1)[0] if resto.endswith(")") else resto)
+        decisiones = self._decidir(ids, catalogo)
+        for d in decisiones:     # como contesta la IA: el nombre de la línea del número (si la prueba no lo pone)
+            d.setdefault("unir_con_nombre", nombres.get(d.get("unir_con"), ""))
+        return Respuesta(decisiones, dict(USO))
 
 
 def ia_falsa(cliente, **cambios):
@@ -285,3 +294,13 @@ def test_ningun_registro_contiene_la_llave(conexion, monkeypatch):
     assert conexion.execute(text("SELECT error FROM uso_ia")).scalar_one() == "No se pudo conectar con la API."
     texto = "\n".join(CAPTURA.lineas[antes:]) + repr(config(anthropic_api_key=llave))
     assert llave not in texto
+
+
+def test_numero_que_no_corresponde_al_nombre_se_corrige_o_se_ignora():
+    nombres = {1: "Python", 2: "SQL", 3: "Excel", 10: "exel", 11: "pithon", 12: "zzz"}
+    destino, _, ignorado = revisar_decisiones(
+        [{"id": 10, "unir_con": 2, "unir_con_nombre": "Excel"},       # número mal, nombre bien: se usa el nombre
+         {"id": 11, "unir_con": 1, "unir_con_nombre": "Python"},      # todo bien
+         {"id": 12, "unir_con": 2, "unir_con_nombre": "Kotlin"}],     # el nombre no existe: se ignora
+        {10, 11, 12}, {1, 2, 3}, set(), nombres)
+    assert destino == {10: 3, 11: 1} and len(ignorado) == 1
