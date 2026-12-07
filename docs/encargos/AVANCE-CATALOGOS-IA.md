@@ -16,7 +16,7 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - [x] 2. Capa 1: `app/normalizar.py`, proponer (200 con la existente / 201 con `parecidas`) y buscar en equivalencias. 273 pruebas.
 - [x] 3. Unir y deshacer, sin IA: `app/consultas/unir.py` (`unir_habilidades`, `unir_carreras`, `corregir_nombre_habilidad`, `deshacer`, `pares_deshechos`). 284 pruebas. La ruta de deshacer va en la etapa 5.
 - [x] 4. La IA: `app/ia.py` (ConfiguracionIA, ClienteAnthropic, instrucciones, revisar_decisiones, unir_catalogos), dentro de `correr_tareas` con el mismo candado (backend cada hora y `python -m scripts.tareas`). `anthropic==2.18.0` en requirements. 300 pruebas.
-- [ ] 5. Costos y uniones para el administrador; scripts/costos_ia.py.
+- [x] 5. `GET /v1/admin/ia/costos`, `GET /v1/admin/ia/uniones`, `POST /v1/admin/ia/uniones/{id}/deshacer` (`app/rutas/admin_ia.py`) y `python -m scripts.costos_ia --dias 7`. La prueba general de seguridad las recorre (comprobado). 305 pruebas.
 - [ ] 6. Prueba de calidad con la IA de verdad.
 - [ ] 7. Revisión inicial en Supabase.
 - [ ] 8. Cierre (api.md, publicar.md, informe).
@@ -44,6 +44,8 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 - Un pendiente que la IA no contestó, o cuya decisión no pasó la revisión, se queda sin revisar y se vuelve a preguntar la siguiente hora.
 - La tarea corre con `IA(ConfiguracionIA())`: una configuración aparte, sólo con las variables de la IA, para que `scripts/tareas.py` no necesite la del backend completo. La llave también se tacha del registro (`Configuracion.anthropic_api_key`).
 - Las pruebas nunca llaman a la IA: usan un cliente falso; la del registro usa la librería de verdad contra `http://127.0.0.1:1` (no sale a internet).
+
+- La tabla de costos trae también `errores` (llamadas que fallaron) por día.
 
 ## Pendiente
 
