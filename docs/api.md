@@ -202,6 +202,8 @@ Cualquier cambio que no se permite da 422 `regla_de_negocio` con un mensaje prop
 
 `GET /v1/admin/empresas?estado=` · `POST /v1/admin/empresas/{id}/verificar` o `/rechazar` (rechazar le quita el dominio a la empresa, para que no bloquee a la real) · `GET /v1/admin/propuestas` · `POST /v1/admin/propuestas/{valores|habilidades}/{id}/{aprobar|rechazar}` (rechazar la quita de quien la usaba y la borra).
 
+Versión 8: `GET /v1/admin/yo` (200 si eres administrador de Scout, si no 403; lo usa `/admin` en la web). Al aprobar se puede corregir el nombre con `{"nombre": "…"}` (422 `validacion` en `nombre` si ya existe otra igual). `POST /v1/admin/propuestas/habilidades/{id}/fusionar` con `{"con": <habilidad aprobada>}` pasa a estudiantes y vacantes a la aprobada (sin duplicarla) y borra la propuesta; `movidos` dice a cuántos se les cambió (404 si alguna no existe o `con` no está aprobada; 422 si la propuesta ya está aprobada).
+
 ## Errores
 
 Todos los errores, sin excepción (también el 401, 403, 404, 405, 413, 422 y 500), tienen este formato:
