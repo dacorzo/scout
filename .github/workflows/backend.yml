@@ -4,7 +4,7 @@ name: Pruebas del backend
 
 on:
   push:
-    branches: [backend, reclutador]
+    branches: [backend, reclutador, catalogos-ia]
     paths: ["backend/**", "db/**", ".github/workflows/backend.yml"]
   pull_request:
     branches: [main]
