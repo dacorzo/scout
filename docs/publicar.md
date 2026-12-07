@@ -24,6 +24,11 @@ En **Environment** (nunca en el repositorio):
 | `ENTORNO` | `produccion` |
 | `TAREAS_AUTOMATICAS` | `true` (cierra vacantes y ofertas vencidas, y manda los recordatorios cada hora; con 2 procesos o varios servicios, un candado de la base hace que corran una sola vez) |
 | `LIMITE_CONSULTA_MS` | Opcional (5000) |
+| `ANTHROPIC_API_KEY` | La llave de la API de Anthropic del espacio de trabajo «Scout» (console.anthropic.com → API Keys). Sin ella, la tarea que une habilidades y carreras escritas distinto no hace nada (y lo dice una vez al día en el registro); lo demás funciona igual |
+| `IA_UNIR_CATALOGOS` | Opcional (`true`). `false` apaga esa tarea |
+| `IA_MODELO` | Opcional (`claude-haiku-5-5`, el más barato) |
+| `IA_TOPE_DIARIO_USD` | Opcional (`0.10`). Lo más que se gasta en la IA por día, en hora de México; al llegar, lo pendiente queda para el día siguiente. El espacio de trabajo tiene además un tope de 3 dólares al mes en la consola de Anthropic |
+| `IA_PRECIO_ENTRADA`, `IA_PRECIO_SALIDA`, `IA_PRECIO_CACHE_LECTURA`, `IA_PRECIO_CACHE_ESCRITURA` | Opcionales (0.10, 0.50, 0.01 y 0.125 dólares por millón de tokens, al 7-dic-2026). Sólo sirven para calcular el costo que ve el administrador; si Anthropic cambia sus precios, se cambian aquí |
 
 No hacen falta en Render: `SUPABASE_JWT_SECRET` (el proyecto firma con llaves públicas ES256), `SUPABASE_ANON_KEY` y `ADMIN_SCOUT_CORREO` (sólo los usan los scripts).
 

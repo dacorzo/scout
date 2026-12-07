@@ -27,7 +27,7 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
   - `--solo-ver` (1): uniría **Excel (3) → «Excel Avanzado» (125)**, que choca con I4. No se aplicó; se ajustaron las instrucciones (vuelta 4 de la etapa 6).
   - `--solo-ver` (2): no uniría nada. 4 llamadas, 168 términos, US$ 0.004598 (no queda en `uso_ia`: se deshace).
   - Aplicada: **no unió nada**; 168 términos quedaron revisados (`revisada_por_ia_en`). 4 llamadas, US$ 0.003414, anotadas en `uso_ia`.
-- [ ] 8. Cierre (api.md, publicar.md, informe).
+- [x] 8. Cierre: `docs/api.md`, `docs/publicar.md` e `INFORME-UNIR-CATALOGOS-CON-IA.md`. 307 pruebas.
 
 ## Decidido sobre la marcha
 
@@ -59,4 +59,6 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 
 ## Pendiente
 
-(nada todavía)
+- Ver GitHub Actions de la rama (privado; sin `gh` ni sesión): Juan Pablo.
+- «Eccel» de punta a punta en Supabase: no autorizado (crearía datos); cubierto por pruebas.
+- En producción: `ANTHROPIC_API_KEY` y `TAREAS_AUTOMATICAS=true`.

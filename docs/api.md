@@ -198,11 +198,30 @@ Cualquier cambio que no se permite da 422 `regla_de_negocio` con un mensaje prop
 
 «Otro»: `POST /v1/catalogos/habilidades` (`{"nombre": "Polars", "tipo": "tecnica"}`) y `POST /v1/catalogos/valores` (`{"nombre": "Bienestar"}`, sólo reclutadores). Se crean sin aprobar: sólo los ve quien los propuso (y su empresa, en valores) hasta que un administrador de Scout los apruebe. Si ya existe aprobado, contesta 200 con ese. Una habilidad en revisión que propuso otra persona también contesta 200 con esa y se puede usar (versión 8: así la vacante que la pide y el estudiante que la tiene hacen match); un valor en revisión de otra empresa sigue dando 409.
 
+**Versión 9 (unir catálogos con IA) — proponer una habilidad puede regresar una que ya existía: usa siempre el `id` que regresa.** Antes de crear la propuesta, lo escrito se normaliza (minúsculas, sin acentos ni espacios de más; `+`, `#` y `.` cuentan: C, C++ y C# son distintas) y se busca en los nombres del catálogo y en las escrituras que ya se unieron, sin importar si es técnica o blanda: «comunicacion» regresa Comunicación y, una vez que la IA unió «Eccel» con Excel, proponer «Eccel» regresa **200** con Excel sin crear nada. Si no aparece, se crea como antes (**201**) y la respuesta trae además `parecidas`: hasta 3 habilidades aprobadas con letras parecidas, para mostrar «¿Quisiste decir Excel?» (`[]` cuando no hay; también `[]` en los 200). Las parecidas nunca se unen solas.
+
+```json
+{"id": 140, "nombre": "Exel avanzado", "tipo": "tecnica", "aprobada": false,
+ "parecidas": [{"id": 3, "nombre": "Excel", "tipo": "tecnica", "aprobada": true}]}
+```
+
+`GET /v1/catalogos/habilidades?buscar=` también busca en esas escrituras: `buscar=eccel` trae Excel.
+
+Cada hora (con `TAREAS_AUTOMATICAS=true`), una IA (Claude Haiku 5.5) revisa las propuestas nuevas y las carreras que no ha visto, y une las que son lo mismo escrito distinto (errores, mayúsculas, acentos, siglas, traducciones, con o sin marca): lo de B pasa a A sin repetidos (gana el nivel más alto y el peso más fuerte) y el match lo cuenta solo. En duda no une; lo parecido no se une (Pandas no es Python, Java no es JavaScript). Lo que decide que es nuevo sigue esperando al administrador.
+
 ## Administrador de Scout
 
 `GET /v1/admin/empresas?estado=` · `POST /v1/admin/empresas/{id}/verificar` o `/rechazar` (rechazar le quita el dominio a la empresa, para que no bloquee a la real) · `GET /v1/admin/propuestas` · `POST /v1/admin/propuestas/{valores|habilidades}/{id}/{aprobar|rechazar}` (rechazar la quita de quien la usaba y la borra).
 
 Versión 8: `GET /v1/admin/yo` (200 si eres administrador de Scout, si no 403; lo usa `/admin` en la web). Al aprobar se puede corregir el nombre con `{"nombre": "…"}` (422 `validacion` en `nombre` si ya existe otra igual). `POST /v1/admin/propuestas/habilidades/{id}/fusionar` con `{"con": <habilidad aprobada>}` pasa a estudiantes y vacantes a la aprobada (sin duplicarla) y borra la propuesta; `movidos` dice a cuántos se les cambió (404 si alguna no existe o `con` no está aprobada; 422 si la propuesta ya está aprobada).
+
+Versión 9 (la IA que une catálogos):
+
+- `GET /v1/admin/ia/costos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` (por omisión, los últimos 30 días; máximo 92): una fila por día, con la fecha de la Ciudad de México (una llamada a las 23:30 cuenta para ese día), con `llamadas`, `tokens_entrada`, `tokens_salida`, `tokens_cache_lectura`, `tokens_cache_escritura`, `costo_usd`, `terminos_revisados`, `uniones` y `errores`; los días sin llamadas salen en cero. Trae `total` del periodo. 422 `validacion` si `desde` > `hasta` o son más de 92 días.
+- `GET /v1/admin/ia/uniones` (por páginas, la más nueva primero): `catalogo`, `b_id`/`b_nombre` (la que desapareció), `a_id`/`a_nombre` (la que quedó), `capa` (`al_proponer`, `ia` o `revision_inicial`), `unida_en`, `deshecha_en`, `uso_ia_id`.
+- `POST /v1/admin/ia/uniones/{id}/deshacer`: vuelve a crear B con su mismo número, nombre y estado, le regresa lo que se movió y borra su equivalencia; la IA no la vuelve a unir sola. 404 si no existe; 422 `regla_de_negocio` (con el motivo) si ya se deshizo, se resolvió al proponer o algo cambió desde entonces.
+- Fusionar a mano ahora también guarda la equivalencia: la próxima vez esa escritura se resuelve sola. Rechazar una propuesta borra también sus equivalencias.
+- En la terminal: `python -m scripts.costos_ia --dias 7` (la misma tabla de costos), `python -m scripts.unir_catalogos --todo --solo-ver` (revisión de todo el catálogo, sin cambiar nada) y `python -m scripts.prueba_ia` (prueba de calidad con la IA de verdad; no toca la base).
 
 ## Errores
 
