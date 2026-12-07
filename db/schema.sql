@@ -1,5 +1,5 @@
 -- =====================================================================
--- Scout — esquema de la base de datos (versión 5, 30-nov-2026)
+-- Scout — esquema de la base de datos (versión 9, 7-dic-2026)
 -- PostgreSQL 17 en Supabase.
 --
 -- Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y
@@ -10,6 +10,9 @@
 -- revisión, ofertas, liga para agendar, cupo de invitaciones, reglas de
 -- qué estado sigue a cuál). La versión 5 (30-nov-2026, migración 0004)
 -- agrega quién propuso un valor, quién hizo cada cambio de estado e índices.
+-- Las versiones 6 a 8 (migraciones 0005 a 0008): tres niveles de habilidad, mensaje de
+-- entrevista, cierres y espera. La versión 9 (7-dic-2026, migración 0009) agrega las
+-- equivalencias de habilidades y carreras, las uniones hechas con IA y su costo.
 --
 -- Cómo encaja con Supabase:
 --   · Las cuentas (correo y contraseña, Google, Microsoft) las
@@ -70,9 +73,11 @@ CREATE TYPE tipo_notificacion    AS ENUM (
     'invitacion', 'entrevista_agendada', 'cambio_de_estado', 'vistas_al_perfil', 'oferta', 'rechazo',
     -- para el reclutador
     'nuevo_interes', 'super_like', 'nueva_aplicacion', 'entrevista_hoy', 'oferta_aceptada',
-    'cierra_pronto', 'nuevos_interesados', 'recordatorio_borrador', 'candidatos_en_espera',
+    'cierra_pronto', 'nuevos_interesados', 'recordatorio_borrador',
     -- para todos
-    'sistema'
+    'sistema',
+    -- para el reclutador (versión 8; va al final, como lo deja la migración 0007)
+    'candidatos_en_espera'
 );
 
 -- ---------------------------------------------------------------------
@@ -93,7 +98,8 @@ CREATE TABLE universidad (
 
 CREATE TABLE carrera (
     id      INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nombre  VARCHAR(150) NOT NULL UNIQUE
+    nombre  VARCHAR(150) NOT NULL UNIQUE,
+    revisada_por_ia_en  TIMESTAMPTZ          -- versión 9: ya la vio la IA (unir lo escrito distinto)
 );
 
 CREATE TABLE area_interes (
@@ -125,6 +131,7 @@ CREATE TABLE habilidad (
     tipo           tipo_habilidad NOT NULL,
     aprobada       BOOLEAN NOT NULL DEFAULT TRUE,   -- FALSE = propuesta por un estudiante, pendiente de revisar
     propuesta_por  UUID REFERENCES usuario(id) ON DELETE SET NULL,
+    revisada_por_ia_en  TIMESTAMPTZ,         -- versión 9: ya la vio la IA (unir lo escrito distinto)
     UNIQUE (nombre, tipo)
 );
 
@@ -1157,6 +1164,62 @@ SELECT em.id AS empresa_id,
   FROM empresa em
   LEFT JOIN primera_respuesta r ON r.empresa_id = em.id
  GROUP BY em.id;
+
+-- ---------------------------------------------------------------------
+-- Versión 9: unir con IA lo que está escrito distinto (habilidades y carreras)
+-- ---------------------------------------------------------------------
+-- Una fila por llamada a la IA: tokens, costo en dólares y qué se hizo con la respuesta.
+CREATE TABLE uso_ia (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    creada_en               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    tarea                   VARCHAR(40) NOT NULL,             -- unir_catalogos, revision_inicial, prueba_ia
+    catalogo                VARCHAR(20) NOT NULL CHECK (catalogo IN ('habilidad', 'carrera')),
+    modelo                  VARCHAR(60) NOT NULL,
+    tokens_entrada          INTEGER NOT NULL DEFAULT 0 CHECK (tokens_entrada >= 0),
+    tokens_salida           INTEGER NOT NULL DEFAULT 0 CHECK (tokens_salida >= 0),
+    tokens_cache_lectura    INTEGER NOT NULL DEFAULT 0 CHECK (tokens_cache_lectura >= 0),
+    tokens_cache_escritura  INTEGER NOT NULL DEFAULT 0 CHECK (tokens_cache_escritura >= 0),
+    costo_usd               NUMERIC(12,6) NOT NULL DEFAULT 0 CHECK (costo_usd >= 0),
+    terminos_revisados      INTEGER NOT NULL DEFAULT 0,
+    uniones                 INTEGER NOT NULL DEFAULT 0,
+    error                   VARCHAR(500)
+);
+CREATE INDEX uso_ia_creada_en ON uso_ia (creada_en);
+
+-- Qué se unió con qué («B dentro de A») y lo que se movió, para poder deshacerlo.
+CREATE TABLE union_catalogo (
+    id            INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    catalogo      VARCHAR(20) NOT NULL CHECK (catalogo IN ('habilidad', 'carrera')),
+    b_nombre      VARCHAR(150) NOT NULL,     -- el nombre que desapareció (o el texto que se propuso)
+    b_id          INTEGER,                   -- su número (NULL si se resolvió al proponer y nunca existió)
+    a_id          INTEGER NOT NULL,          -- la que queda
+    capa          VARCHAR(20) NOT NULL CHECK (capa IN ('al_proponer', 'ia', 'revision_inicial')),
+    movido        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    uso_ia_id     INTEGER REFERENCES uso_ia(id) ON DELETE SET NULL,
+    unida_en      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deshecha_en   TIMESTAMPTZ,
+    deshecha_por  UUID REFERENCES usuario(id) ON DELETE SET NULL
+);
+CREATE INDEX union_catalogo_unida_en ON union_catalogo (unida_en DESC);
+CREATE INDEX union_catalogo_b ON union_catalogo (catalogo, b_id) WHERE b_id IS NOT NULL;
+
+-- Una escritura (minúsculas, sin acentos ni espacios de más) que ya se sabe a qué habilidad o carrera va.
+-- Si la habilidad o carrera se borra (rechazar una propuesta), su equivalencia se va con ella.
+CREATE TABLE habilidad_equivalencia (
+    texto_normalizado  VARCHAR(100) PRIMARY KEY,
+    habilidad_id       INTEGER NOT NULL REFERENCES habilidad(id) ON DELETE CASCADE,
+    creada_en          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    union_id           INTEGER REFERENCES union_catalogo(id) ON DELETE SET NULL
+);
+CREATE INDEX habilidad_equivalencia_habilidad ON habilidad_equivalencia (habilidad_id);
+
+CREATE TABLE carrera_equivalencia (
+    texto_normalizado  VARCHAR(150) PRIMARY KEY,
+    carrera_id         INTEGER NOT NULL REFERENCES carrera(id) ON DELETE CASCADE,
+    creada_en          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    union_id           INTEGER REFERENCES union_catalogo(id) ON DELETE SET NULL
+);
+CREATE INDEX carrera_equivalencia_carrera ON carrera_equivalencia (carrera_id);
 
 -- ---------------------------------------------------------------------
 -- Nadie entra por la interfaz automática de Supabase: seguridad por

@@ -12,7 +12,7 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 ## Etapas
 
 - [x] 0. Ubicarse — commit en la línea de abajo.
-- [ ] 1. Migración (0009, versión 9), aplicada en Supabase.
+- [x] 1. Migración (0009, versión 9), aplicada en Supabase (`alembic current` = 0009). Firmas: subir → bajar a 0008 = 0008 desde cero; resubir = igual; `schema.sql` v9 desde cero = migraciones (con el archivo en LF). 266 pruebas.
 - [ ] 2. Capa 1: normalizar, proponer y buscar.
 - [ ] 3. Unir y deshacer, sin IA.
 - [ ] 4. La IA: cliente, instrucciones, revisión, tarea, uso_ia, topes y fallas.
@@ -25,6 +25,8 @@ Si la sesión se corta: leer esto y seguir desde la primera etapa sin marcar.
 
 - **La migración es la 0009 y el esquema la versión 9**, no 0005/versión 6: cuando se escribió el encargo `main` ya traía hasta la 0008 (tres niveles de habilidad, mensaje de entrevista, cierres y espera, cancelar sin hora). Se baja «a la 0008» en vez de «a la 0004».
 - `catalogos-ia` se agregó a las ramas del workflow `backend.yml`, para que GitHub corra las pruebas en cada push.
+
+- La firma de `schema.sql` no coincidía desde antes en el orden del tipo `tipo_notificacion` (`candidatos_en_espera` lo agrega la 0007 al final). Se movió en `schema.sql` al final; ahora las firmas son idénticas. Los md5 de funciones sólo difieren si `schema.sql` se carga con saltos CRLF (checkout de Windows).
 
 ## Pendiente
 
