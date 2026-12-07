@@ -503,7 +503,7 @@ def retirar_oferta(oferta_id: int, request: Request, reclutador: ReclutadorActua
     description=(
         "Pasa la postulación a `rechazado` desde `interesado`, `invitado`, `aplico` o `entrevista` (desde otro estado: "
         "422 con el mensaje propio). `motivo` es el que elige el reclutador (el estudiante nunca lo ve); `mensaje` es "
-        "el que ve el estudiante. Al estudiante le llega `rechazo` con ese mensaje (o uno general). Contesta con la "
+        "el que ve el estudiante (obligatorio). Al estudiante le llega `rechazo` con ese mensaje. Contesta con la "
         "postulación."
     ),
     responses=con_ejemplo({**EJEMPLO_DETALLE, "estado": "rechazado"}, *_ERR),

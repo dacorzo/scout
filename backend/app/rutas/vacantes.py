@@ -243,7 +243,7 @@ _DESCRIPCIONES_DE_LISTAS = {
     "habilidades": ("Habilidades (paso 3)",
                     "`{\"habilidades\": [{\"habilidad_id\": 1, \"peso\": \"necesaria\"}, …]}`. `necesaria` = "
                     "«Indispensable», `suma_puntos` = «Deseable». El orden en que llegan es el de importancia dentro "
-                    "de cada peso. Sólo habilidades aprobadas o propuestas por quien llama."),
+                    "de cada peso. Aprobadas o en revisión (versión 8: una propuesta en revisión la puede usar cualquiera)."),
     "responsabilidades": ("Responsabilidades (paso 4)", "`{\"textos\": [\"…\", \"…\"]}`, en orden."),
     "beneficios": ("Beneficios (paso 4)", "`{\"textos\": [\"…\"]}`, en orden."),
     "preguntas": ("Preguntas para candidatos (paso 5)",

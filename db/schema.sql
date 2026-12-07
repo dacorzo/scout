@@ -591,7 +591,7 @@ CREATE TABLE entrevista (
     estado          estado_entrevista NOT NULL DEFAULT 'por_agendar',
     creada_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (estado <> 'por_agendar' OR enlace_agenda IS NOT NULL),
-    CHECK (estado = 'por_agendar' OR inicia_en IS NOT NULL)
+    CHECK (estado IN ('por_agendar', 'cancelada') OR inicia_en IS NOT NULL)   -- versión 8: cancelada sin hora (0008)
 );
 
 -- Oferta: los términos los pone la empresa; el estudiante acepta o rechaza

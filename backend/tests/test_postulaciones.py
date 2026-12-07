@@ -131,7 +131,8 @@ def test_camino_completo_hasta_contratado(cliente, conexion, almacen, esc):
     # Notificaciones: cada una a quien debe y a nadie más.
     est = esc.est
     assert esc.avisos() == [(est, "invitacion"), *_reclutadores_a("nueva_aplicacion"), (est, "entrevista_agendada"),
-                            (est, "entrevista_agendada"), (est, "oferta"), *_reclutadores_a("oferta_aceptada")]
+                            (est, "entrevista_agendada"), *_reclutadores_a("sistema"), (est, "oferta"),
+                            *_reclutadores_a("oferta_aceptada")]
     # La empresa B, el otro estudiante y el estudiante de siempre no recibieron nada.
     for nadie in (RECLUTADOR_B, ESTUDIANTE):
         assert conexion.execute(text("SELECT count(*) FROM notificacion WHERE usuario_id = :u"), {"u": nadie}).scalar_one() == 0
@@ -177,7 +178,7 @@ def test_rechazado_desde_cada_estado(cliente, conexion, ids, estado):
     assert esc.estado() == "rechazado"
     rechazo = conexion.execute(text("SELECT usuario_id, cuerpo FROM notificacion WHERE postulacion_id = :p AND tipo = 'rechazo'"),
                                {"p": esc.pid}).all()
-    assert [f[0] for f in rechazo] == [esc.est] and "No continuarás" in rechazo[0][1]
+    assert [f[0] for f in rechazo] == [esc.est] and rechazo[0][1] == "Gracias por tu interés"
 
 
 @pytest.mark.parametrize("estado", ["oferta"])
@@ -473,6 +474,9 @@ def test_candidatos_de_una_vacante_y_panel(cliente, conexion, ids, esc):
     otro.vacante = esc.vacante
     otro.interes(super_like=True)
     conexion.execute(text("UPDATE postulacion SET interes_en = now() - INTERVAL '8 days' WHERE id = :p"), {"p": otro.pid})
+    # La espera cuenta desde que entró a su estado (historial)
+    conexion.execute(text("UPDATE postulacion_historial SET cambiado_en = now() - INTERVAL '8 days' WHERE postulacion_id = :p"),
+                     {"p": otro.pid})
     L = f"{R}/vacantes/{esc.vacante}/postulaciones"
     r = cliente.get(L, headers=con_sesion(ADMIN_A))
     assert r.status_code == 200 and {p["id"] for p in r.json()["elementos"]} == {esc.pid, otro.pid}
@@ -491,7 +495,8 @@ def test_candidatos_de_una_vacante_y_panel(cliente, conexion, ids, esc):
     # Marcar revisada
     r = cliente.post(f"{R}/postulaciones/{otro.pid}/revisada", headers=con_sesion(ADMIN_A))
     assert r.json()["revisada_en"] is not None
-    assert cliente.get(f"{R}/panel", headers=con_sesion(MIEMBRO_A)).json()["esperan_mas_de_7_dias"] == []
+    # Versión 8: revisar no es responder; sigue esperando hasta que la empresa lo mueva de estado.
+    assert [x["postulacion_id"] for x in cliente.get(f"{R}/panel", headers=con_sesion(MIEMBRO_A)).json()["esperan_mas_de_7_dias"]] == [otro.pid]
 
 
 def test_sugeridos_buscar_perfil_cv_y_guardados(cliente, conexion, ids, esc):
@@ -612,7 +617,7 @@ def test_cerrar_vacante_con_candidatos_en_proceso(cliente, conexion, ids):
     assert r.status_code == 422 and r.json()["error"]["campos"][0]["campo"] == "mensaje"
     r = cliente.post(f"{R}/vacantes/{esc.vacante}/cerrar", json={"mensaje": "Gracias, ya cubrimos la vacante."},
                      headers=con_sesion(ADMIN_A))
-    assert r.status_code == 200 and r.json()["estado"] == "cerrada"
+    assert r.status_code == 200 and r.json()["estado"] == "cerrada", r.text
     p = cliente.get(f"{E}/postulaciones/{esc.pid}", headers=con_sesion(esc.est)).json()
     assert p["estado"] == "cerrado" and p["cierre"] == "vacante" and p["mensaje_rechazo"] == "Gracias, ya cubrimos la vacante."
     assert all(e["estado"] == "cancelada" for e in p["entrevistas"])
