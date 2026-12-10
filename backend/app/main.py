@@ -21,6 +21,7 @@ from app.rutas import (admin, catalogos, empresa, estudiante, estudiante_documen
                        estudiante_vacantes, notificaciones, reclutador, reclutador_candidatos,
                        reclutador_postulaciones,
                        salud, vacantes)
+from app.rutas import admin_ia
 from app.rutas import registro as rutas_registro
 from app.sesion import RevisorDeComprobantes
 
@@ -123,8 +124,9 @@ def crear_app(config: Configuracion | None = None, base: Base | None = None,
     async def ciclo_de_vida(app: FastAPI):
         tareas = None
         if config.tareas_automaticas and hasattr(app.state.base, "motor"):
+            from app.ia import IA, ConfiguracionIA
             from app.tareas import TareasEnSegundoPlano
-            tareas = TareasEnSegundoPlano(app.state.base.motor)
+            tareas = TareasEnSegundoPlano(app.state.base.motor, ia=IA(ConfiguracionIA()))
             tareas.iniciar()
         yield
         if tareas is not None:
@@ -157,6 +159,7 @@ def crear_app(config: Configuracion | None = None, base: Base | None = None,
     app.include_router(empresa.router)
     app.include_router(catalogos.router)
     app.include_router(admin.router)
+    app.include_router(admin_ia.router)
     app.include_router(notificaciones.router)
     app.include_router(vacantes.router)
     app.include_router(estudiante.router)

@@ -215,27 +215,40 @@ TAREAS = (
 )
 
 
-def correr_tareas(conexion: Connection, ahora: datetime | None = None) -> dict | None:
-    """Corre todas las tareas en la transacción de `conexion`. Si otro ya las corre (candado), devuelve None."""
+def correr_tareas(conexion: Connection, ahora: datetime | None = None, ia=None) -> dict | None:
+    """Corre todas las tareas en la transacción de `conexion`. Si otro ya las corre (candado), devuelve None.
+
+    `ia` (app.ia.IA): si se pasa, también `unir_catalogos` (une con IA lo escrito distinto en habilidades y
+    carreras). Va en su propio punto de guardado: si falla, las demás tareas no se pierden."""
     if not conexion.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": CANDADO_DE_TAREAS}).scalar_one():
         return None
     conexion.execute(text("SELECT set_config('scout.usuario_id', '', true)"))       # lo hace el sistema, no un usuario
     c = _cuando(conexion, ahora)
-    return {nombre: tarea(conexion, c) for nombre, tarea in TAREAS}
+    resultado = {nombre: tarea(conexion, c) for nombre, tarea in TAREAS}
+    if ia is not None:
+        from app.ia import unir_catalogos
+        try:
+            with conexion.begin_nested():
+                resultado["unir_catalogos"] = unir_catalogos(conexion, ia, c["ahora"])["uniones"]
+        except Exception:
+            registro.exception("tareas: unir_catalogos falló; se vuelve a intentar en la próxima vuelta")
+            resultado["unir_catalogos"] = 0
+    return resultado
 
 
-def correr_con_motor(motor) -> dict | None:
+def correr_con_motor(motor, ia=None) -> dict | None:
     """Una corrida completa con su propia conexión y transacción (la usan el script y el hilo del backend)."""
     with motor.connect() as conexion:
         with conexion.begin():
-            return correr_tareas(conexion)
+            return correr_tareas(conexion, ia=ia)
 
 
 class TareasEnSegundoPlano:
     """Cada hora, en un hilo aparte, mientras el backend esté prendido (TAREAS_AUTOMATICAS=true)."""
 
-    def __init__(self, motor, cada_segundos: float = 3600, primera_en: float = 60):
+    def __init__(self, motor, cada_segundos: float = 3600, primera_en: float = 60, ia=None):
         self.motor = motor
+        self.ia = ia
         self.cada = cada_segundos
         self.primera_en = primera_en
         self._alto = threading.Event()
@@ -251,7 +264,7 @@ class TareasEnSegundoPlano:
         espera = self.primera_en
         while not self._alto.wait(espera):
             try:
-                resultado = correr_con_motor(self.motor)
+                resultado = correr_con_motor(self.motor, self.ia) if self.ia else correr_con_motor(self.motor)
                 if resultado is None:
                     registro.info("tareas: otro backend ya las está corriendo")
                 else:

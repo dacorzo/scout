@@ -69,6 +69,10 @@ class Habilidad(Salida):
     aprobada: bool
 
 
+class HabilidadPropuesta(Habilidad):
+    parecidas: list[Habilidad] = []
+
+
 class PaginaDeHabilidades(Salida):
     elementos: list[Habilidad]
     siguiente: str | None

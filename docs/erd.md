@@ -1,8 +1,8 @@
-# Scout — Diagrama entidad-relación (versión 5)
+# Scout — Diagrama entidad-relación (versión 9)
 
 25-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web), de las decisiones del 24-nov-2026 (abajo) y de lo que trajo el esquema que escribió David el 25-nov-2026 (ver «Lo que se tomó del esquema de David»). El esquema completo está en [`db/schema.sql`](../db/schema.sql): 49 tablas, 20 tipos fijos, 15 reglas automáticas y 6 vistas.
 
-Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql); la 5 (30-nov-2026) sale de la 4 con [`0004`](../db/migraciones/0004_lo_que_pide_el_backend_completo.sql), que sólo agrega: quién propuso un valor (`valor.propuesta_por`), quién hizo cada cambio de estado (`postulacion_historial.cambiado_por`, lo pone el backend), dos reglas para que borrar una empresa o una cuenta no falle, y cuatro índices. Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
+Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql); la 5 (30-nov-2026) sale de la 4 con [`0004`](../db/migraciones/0004_lo_que_pide_el_backend_completo.sql), que sólo agrega: quién propuso un valor (`valor.propuesta_por`), quién hizo cada cambio de estado (`postulacion_historial.cambiado_por`, lo pone el backend), dos reglas para que borrar una empresa o una cuenta no falle, y cuatro índices. Las versiones 6 a 8 salen con las migraciones 0005 a 0008 (tres niveles de habilidad, mensaje de entrevista, cierres y espera). La 9 (7-dic-2026) sale de la 8 con [`0009`](../db/migraciones/0009_unir_catalogos_con_ia.sql), que sólo agrega: las equivalencias de habilidades y carreras (una escritura normalizada → la que le toca), las uniones que hace la IA (para poder deshacerlas), el uso de la IA con su costo y `revisada_por_ia_en` en habilidad y carrera. Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
 
 GitHub dibuja el diagrama solo al abrir este archivo. Para que se lea, cada tabla muestra sus llaves y las columnas que explican la relación; las demás están en `db/schema.sql`.
 
@@ -13,6 +13,12 @@ erDiagram
     USUARIO ||--o| RECLUTADOR : "es"
     USUARIO ||--o{ NOTIFICACION : "recibe"
     USUARIO |o--o{ HABILIDAD : "propone"
+    HABILIDAD ||--o{ HABILIDAD_EQUIVALENCIA : "también se escribe"
+    CARRERA ||--o{ CARRERA_EQUIVALENCIA : "también se escribe"
+    UNION_CATALOGO |o--o{ HABILIDAD_EQUIVALENCIA : "la dejó"
+    UNION_CATALOGO |o--o{ CARRERA_EQUIVALENCIA : "la dejó"
+    USO_IA |o--o{ UNION_CATALOGO : "decidió"
+    USUARIO |o--o{ UNION_CATALOGO : "deshizo"
 
     CIUDAD |o--o{ ESTUDIANTE : "vive en"
     UNIVERSIDAD |o--o{ ESTUDIANTE : "estudia en"
@@ -153,6 +159,33 @@ erDiagram
         varchar nombre UK
         bool aprobado
         uuid propuesta_por FK
+    }
+    HABILIDAD_EQUIVALENCIA {
+        varchar texto_normalizado PK
+        int habilidad_id FK
+        int union_id FK
+    }
+    CARRERA_EQUIVALENCIA {
+        varchar texto_normalizado PK
+        int carrera_id FK
+        int union_id FK
+    }
+    UNION_CATALOGO {
+        int id PK
+        varchar catalogo "habilidad o carrera"
+        int b_id "la que desapareció"
+        int a_id "la que queda"
+        varchar capa "al_proponer, ia, revision_inicial"
+        jsonb movido "para deshacer"
+        int uso_ia_id FK
+        uuid deshecha_por FK
+    }
+    USO_IA {
+        int id PK
+        timestamptz creada_en
+        int tokens_entrada
+        int tokens_salida
+        numeric costo_usd
     }
     HABILIDAD {
         int id PK

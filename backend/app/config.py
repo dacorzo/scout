@@ -36,6 +36,7 @@ class Configuracion(BaseSettings):
     limite_archivo_bytes: int = Field(default=5 * MB, gt=0)
     limite_peticion_bytes: int = Field(default=6 * MB, gt=0)
     tareas_automaticas: bool = False      # true: el backend corre las tareas cada hora (app/tareas.py)
+    anthropic_api_key: SecretStr | None = None   # la usa app/ia.py; aquí sólo para tacharla del registro
 
     @field_validator("supabase_url")
     @classmethod
@@ -55,7 +56,7 @@ class Configuracion(BaseSettings):
             raise ValueError("no se permite «*»")
         return ",".join(origenes)
 
-    @field_validator("supabase_jwt_secret", "supabase_service_role_key", mode="before")
+    @field_validator("supabase_jwt_secret", "supabase_service_role_key", "anthropic_api_key", mode="before")
     @classmethod
     def _vacio_es_nada(cls, valor):
         return None if isinstance(valor, str) and not valor.strip() else valor
@@ -71,7 +72,7 @@ class Configuracion(BaseSettings):
     def valores_secretos(self) -> list[str]:
         """Lo que nunca debe aparecer en el registro ni en una respuesta."""
         secretos = [self.database_url.get_secret_value()]
-        for s in (self.supabase_jwt_secret, self.supabase_service_role_key):
+        for s in (self.supabase_jwt_secret, self.supabase_service_role_key, self.anthropic_api_key):
             if s is not None:
                 secretos.append(s.get_secret_value())
         return [s for s in secretos if s]
