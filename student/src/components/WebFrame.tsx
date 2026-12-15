@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
 
 import { AlertHost } from "@/components/AlertHost";
+import { WakingNotice } from "@/components/WakingNotice";
 import { colors } from "@/constants/theme";
 
 /**
@@ -36,13 +37,20 @@ export function WebFrame({ children }: { children: ReactNode }) {
     document.head.appendChild(tag);
     return () => tag.remove();
   }, []);
-  if (Platform.OS !== "web") return <>{children}</>;
+  if (Platform.OS !== "web")
+    return (
+      <>
+        {children}
+        <WakingNotice />
+      </>
+    );
   const wide = isWide(width);
   return (
     <View style={styles.outer}>
       {/* transform makes position: fixed children stay inside the column */}
       <View style={[styles.column, wide && { width: FRAME_WIDTH, transform: "translateZ(0)" }]}>
         {children}
+        <WakingNotice />
         <AlertHost />
       </View>
     </View>

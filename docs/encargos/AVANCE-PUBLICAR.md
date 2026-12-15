@@ -10,7 +10,7 @@ Rama `publicar` (desde `origin/main` 843cd6d).
 ## Etapas
 - [x] 0. Ubicarse — commit «Publicar etapa 0»
 - [x] 1. Estudiante en navegador — commit «Publicar etapa 1» (subidas con File en navegador, lib/alert.ts + AlertHost, WebFrame 430 px, /restablecer, emailRedirectTo, student/.env.example). Revisado en navegador: columna a 1280, error de «¿Olvidaste…?» sin correo, /restablecer con enlace vencido. Prueba completa en etapa 4.
-- [ ] 2. Aviso de que está prendiendo
+- [x] 2. Aviso de que está prendiendo — commit «Publicar etapa 2» (frontend: lib/despertar.ts + components/Despertando.tsx; student: lib/waking.ts + components/WakingNotice.tsx; límite de 90 s). La prueba con backend de 20 s se hace en la etapa 4 con un puente lento (no hay llamadas sin sesión).
 - [ ] 3. render.yaml
 - [ ] 4. Prueba de punta a punta
 - [ ] 5. Historial
