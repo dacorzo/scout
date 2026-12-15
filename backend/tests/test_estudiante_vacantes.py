@@ -25,6 +25,8 @@ def test_descubrir_filtra_y_ordena_por_match(cliente, conexion, ids):
     a = ids["empresa_a"]
     py = _hab(conexion, "Python")
     conexion.execute(text("INSERT INTO estudiante_habilidad VALUES (:e, :h, 'domina')"), {"e": est, "h": py})
+    # Versión 10: sin preferencias activas el match sale sólo de las habilidades
+    conexion.execute(text("DELETE FROM estudiante_area_interes WHERE estudiante_id = :e"), {"e": est})
     alta = vacante_publicada(conexion, a, "Con Python")
     conexion.execute(text("INSERT INTO vacante_habilidad VALUES (:v, :h, 'necesaria', 1)"), {"v": alta, "h": py})
     baja = vacante_publicada(conexion, a, "Con R")

@@ -56,7 +56,8 @@ def elegir_cual_queda(x: dict, y: dict) -> tuple[dict, dict]:
 
 def _filas_vacante(conexion: Connection, vacante_id: int) -> list[dict]:
     filas = [dict(f) for f in conexion.execute(
-        text("SELECT habilidad_id, peso::text AS peso, orden FROM vacante_habilidad WHERE vacante_id = :v"),
+        text("SELECT habilidad_id, peso::text AS peso, orden, nivel_requerido::text AS nivel_requerido "
+             "FROM vacante_habilidad WHERE vacante_id = :v"),
         {"v": vacante_id}).mappings()]
     return sorted(filas, key=lambda f: (f["peso"], f["orden"], f["habilidad_id"]))
 
@@ -65,9 +66,11 @@ def _poner_filas_vacante(conexion: Connection, vacante_id: int, filas: list[dict
     conexion.execute(text("DELETE FROM vacante_habilidad WHERE vacante_id = :v"), {"v": vacante_id})
     for f in filas:
         conexion.execute(
-            text("INSERT INTO vacante_habilidad (vacante_id, habilidad_id, peso, orden) "
-                 "VALUES (:v, :h, CAST(:p AS peso_habilidad), :o)"),
-            {"v": vacante_id, "h": f["habilidad_id"], "p": f["peso"], "o": f["orden"]})
+            text("INSERT INTO vacante_habilidad (vacante_id, habilidad_id, peso, orden, nivel_requerido) "
+                 "VALUES (:v, :h, CAST(:p AS peso_habilidad), :o, CAST(:n AS nivel_habilidad))"),
+            # Las uniones de antes de la versión 10 no guardaron el nivel pedido: Básico
+            {"v": vacante_id, "h": f["habilidad_id"], "p": f["peso"], "o": f["orden"],
+             "n": f.get("nivel_requerido") or "basico"})
 
 
 def _ordenar(filas: list[dict]) -> list[dict]:
@@ -90,11 +93,13 @@ def _vacante_unida(filas: list[dict], a_id: int, b_id: int) -> list[dict]:
             peso, orden = fuerte["peso"], fuerte["orden"]
         else:
             peso, orden = fa["peso"], min(fa["orden"], fb["orden"])
-        # Va justo antes de la que tenía ese lugar (el lugar más alto de las dos).
-        resto.append({"habilidad_id": a_id, "peso": peso, "orden": orden - 0.5})
+        # Va justo antes de la que tenía ese lugar (el lugar más alto de las dos); pide el nivel más alto.
+        nivel = max(fa.get("nivel_requerido") or "basico", fb.get("nivel_requerido") or "basico", key=NIVELES.get)
+        resto.append({"habilidad_id": a_id, "peso": peso, "orden": orden - 0.5, "nivel_requerido": nivel})
     else:
         f = fa or fb
-        resto.append({"habilidad_id": a_id, "peso": f["peso"], "orden": f["orden"]})
+        resto.append({"habilidad_id": a_id, "peso": f["peso"], "orden": f["orden"],
+                      "nivel_requerido": f.get("nivel_requerido") or "basico"})
     return _ordenar(resto)
 
 

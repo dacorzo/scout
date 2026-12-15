@@ -252,7 +252,8 @@ def duplicar(conexion: Connection, vacante_id: int, empresa_id: int, creada_por:
     for sql in (
         "INSERT INTO vacante_carrera SELECT :n, carrera_id FROM vacante_carrera WHERE vacante_id = :v",
         "INSERT INTO vacante_universidad SELECT :n, universidad_id FROM vacante_universidad WHERE vacante_id = :v",
-        "INSERT INTO vacante_habilidad SELECT :n, habilidad_id, peso, orden FROM vacante_habilidad WHERE vacante_id = :v",
+        "INSERT INTO vacante_habilidad (vacante_id, habilidad_id, peso, orden, nivel_requerido) "
+        "SELECT :n, habilidad_id, peso, orden, nivel_requerido FROM vacante_habilidad WHERE vacante_id = :v",
         "INSERT INTO vacante_responsabilidad (vacante_id, orden, texto) "
         "SELECT :n, orden, texto FROM vacante_responsabilidad WHERE vacante_id = :v",
         "INSERT INTO vacante_beneficio (vacante_id, orden, texto) SELECT :n, orden, texto FROM vacante_beneficio WHERE vacante_id = :v",

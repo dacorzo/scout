@@ -1,8 +1,8 @@
-# Scout — Diagrama entidad-relación (versión 9)
+# Scout — Diagrama entidad-relación (versión 10)
 
-25-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web), de las decisiones del 24-nov-2026 (abajo) y de lo que trajo el esquema que escribió David el 25-nov-2026 (ver «Lo que se tomó del esquema de David»). El esquema completo está en [`db/schema.sql`](../db/schema.sql): 49 tablas, 20 tipos fijos, 15 reglas automáticas y 6 vistas.
+25-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web), de las decisiones del 24-nov-2026 (abajo) y de lo que trajo el esquema que escribió David el 25-nov-2026 (ver «Lo que se tomó del esquema de David»). El esquema completo está en [`db/schema.sql`](../db/schema.sql): 54 tablas, 21 tipos fijos, 17 reglas automáticas y 7 vistas.
 
-Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql); la 5 (30-nov-2026) sale de la 4 con [`0004`](../db/migraciones/0004_lo_que_pide_el_backend_completo.sql), que sólo agrega: quién propuso un valor (`valor.propuesta_por`), quién hizo cada cambio de estado (`postulacion_historial.cambiado_por`, lo pone el backend), dos reglas para que borrar una empresa o una cuenta no falle, y cuatro índices. Las versiones 6 a 8 salen con las migraciones 0005 a 0008 (tres niveles de habilidad, mensaje de entrevista, cierres y espera). La 9 (7-dic-2026) sale de la 8 con [`0009`](../db/migraciones/0009_unir_catalogos_con_ia.sql), que sólo agrega: las equivalencias de habilidades y carreras (una escritura normalizada → la que le toca), las uniones que hace la IA (para poder deshacerlas), el uso de la IA con su costo y `revisada_por_ia_en` en habilidad y carrera. Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
+Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql); la 5 (30-nov-2026) sale de la 4 con [`0004`](../db/migraciones/0004_lo_que_pide_el_backend_completo.sql), que sólo agrega: quién propuso un valor (`valor.propuesta_por`), quién hizo cada cambio de estado (`postulacion_historial.cambiado_por`, lo pone el backend), dos reglas para que borrar una empresa o una cuenta no falle, y cuatro índices. Las versiones 6 a 8 salen con las migraciones 0005 a 0008 (tres niveles de habilidad, mensaje de entrevista, cierres y espera). La 9 (7-dic-2026) sale de la 8 con [`0009`](../db/migraciones/0009_unir_catalogos_con_ia.sql), que sólo agrega: las equivalencias de habilidades y carreras (una escritura normalizada → la que le toca), las uniones que hace la IA (para poder deshacerlas), el uso de la IA con su costo y `revisada_por_ia_en` en habilidad y carrera. La 10 (15-dic-2026) sale de la 9 con [`0010`](../db/migraciones/0010_match_nuevo.sql): el match nuevo (abajo), con el nivel que pide la vacante por habilidad (`vacante_habilidad.nivel_requerido`), sus requisitos mínimos (`promedio_minimo`, `solo_carreras_preferidas`, `solo_universidades_preferidas`), el orden de importancia de las preferencias de cada estudiante (`estudiante_prioridad`) y con qué fórmula se calculó el match al aplicar (`postulacion.match_formula`). Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
 
 GitHub dibuja el diagrama solo al abrir este archivo. Para que se lea, cada tabla muestra sus llaves y las columnas que explican la relación; las demás están en `db/schema.sql`.
 
@@ -31,6 +31,7 @@ erDiagram
     ESTUDIANTE ||--o{ ESTUDIANTE_CIUDAD_DESEADA : "quiere trabajar en"
     CIUDAD ||--o{ ESTUDIANTE_CIUDAD_DESEADA : ""
     ESTUDIANTE ||--o{ ESTUDIANTE_HABILIDAD : "domina, conoce o básico"
+    ESTUDIANTE ||--o{ ESTUDIANTE_PRIORIDAD : "ordena sus preferencias"
     HABILIDAD ||--o{ ESTUDIANTE_HABILIDAD : ""
     ESTUDIANTE ||--o{ ESTUDIANTE_IDIOMA : "habla"
     IDIOMA ||--o{ ESTUDIANTE_IDIOMA : ""
@@ -210,6 +211,11 @@ erDiagram
         uuid estudiante_id PK, FK
         int ciudad_id PK, FK
     }
+    ESTUDIANTE_PRIORIDAD {
+        uuid estudiante_id PK, FK
+        enum preferencia PK "area_interes, tipo_puesto, modalidad, ciudad, sueldo, disponibilidad"
+        smallint posicion "1 = la más importante"
+    }
     ESTUDIANTE_HABILIDAD {
         uuid estudiante_id PK, FK
         int habilidad_id PK, FK
@@ -290,6 +296,9 @@ erDiagram
         numeric sueldo_minimo
         numeric sueldo_maximo
         smallint semestre_minimo
+        numeric promedio_minimo
+        bool solo_carreras_preferidas
+        bool solo_universidades_preferidas
         date fecha_limite
         enum estado "borrador, activa, pausada, cerrada"
     }
@@ -306,6 +315,7 @@ erDiagram
         int habilidad_id PK, FK
         enum peso "necesaria, suma_puntos"
         smallint orden
+        enum nivel_requerido "basico, conoce, domina"
     }
     VACANTE_UNIVERSIDAD {
         int vacante_id PK, FK
@@ -365,6 +375,7 @@ erDiagram
         uuid invitado_por FK
         timestamptz aplico_en
         smallint match_al_postular
+        varchar match_formula
         varchar mensaje_rechazo
     }
     POSTULACION_DOCUMENTO {
@@ -482,14 +493,26 @@ Cambios permitidos: interesado → invitado, rechazado o retirado · invitado �
 
 | Vista | Qué da | Dónde se ve |
 |---|---|---|
-| `match_estudiante_vacante` | % de match y compatibilidad alta (≥ 70 %), media (51–69 %) o baja (≤ 50 %); habilidades necesarias que cumple | Descubrir, Ficha, Panel, Detalle de vacante, Perfil del candidato |
+| `match_estudiante_vacante` | % de match y compatibilidad alta (≥ 70 %), media (50–69 %) o baja (≤ 49 %); si cumple los requisitos mínimos y cuáles le faltan; las dos partes (habilidades y preferencias); habilidades necesarias que cumple | Descubrir, Ficha, Panel, Detalle de vacante, Perfil del candidato |
 | `perfil_completo` | % de perfil completo, diez apartados de 10 % | Inicio y Perfil del estudiante |
 | `resumen_estudiante` | Vistas al perfil, postulaciones activas, entrevistas, guardadas, prioridades disponibles, horas típicas de respuesta | Inicio, Perfil del estudiante, Perfil del candidato |
 | `resumen_vacante` | Interesados, aplicaron, por revisar, visualizaciones, tasa de interés, días restantes, match promedio | Mis vacantes, Detalle de vacante, Panel |
 | `resumen_empresa` | Candidatos activos, sin revisar, esperan más de 7 días, entrevistas de la semana, visitas al perfil, estudiantes que la guardaron, contratados | Panel, Perfil de empresa |
 | `respuesta_empresa` | Tasa de respuesta y días típicos de respuesta, sobre las últimas 30 postulaciones | Perfil de empresa (las dos versiones) |
 
-Fórmula del match: 60 % habilidades necesarias + 15 % habilidades que suman + 10 % carrera + 10 % modalidad + 5 % semestre mínimo.
+Fórmula del match (versión 10, fórmula «2026-12-15»; fuente de verdad: `backend/app/services/match.py`, y la vista da lo mismo):
+
+```
+match        = ∏ BM_i · √(habilidades · preferencias)
+habilidades  = 0.8·M + 0.2·G        M = Σ min(nivel_k / nivel pedido_k, 1) / |indispensables|, G igual con las deseables
+preferencias = Σ SP_j·α_j / Σ α_j   α_j = 1 − (lugar_j − 1)/n   (lugar 1 = la más importante; n = preferencias activas)
+```
+
+- **Requisitos mínimos (BM):** semestre mínimo, promedio mínimo, carrera (sólo con «sólo carreras preferidas») y universidad (igual). Si falta uno, el match es 0 y no es elegible: no sale en Descubrir y el reclutador ve cuál le falta.
+- **Niveles:** Básico 1, Intermedio 2, Avanzado 3 (`basico`, `conoce`, `domina`); sin la habilidad, 0. Sin nivel pedido, Básico.
+- **Preferencias del estudiante:** área de interés, tipo de puesto, modalidad, ciudad (una vacante remota la cumple), sueldo (sueldo no visible = no la cumple) y disponibilidad (desde cuándo y horas). Sólo cuentan las que llenó, en el orden de `estudiante_prioridad`; sin orden, pesan igual.
+- **Casos:** sin deseables, habilidades = M; sin indispensables, = G; sin habilidades ni preferencias, no hay match (`NULL`); si falta un término, cuenta el otro. El super like no suma.
+- **Redondeo:** floor(100·match + 0.5). Alta ≥ 70, media 50–69, baja ≤ 49.
 
 ## Reglas que pone la base de datos
 
@@ -522,7 +545,7 @@ Fórmula del match: 60 % habilidades necesarias + 15 % habilidades que suman + 1
 | 2.1 | Dónde vive la prioridad | En la postulación, como super like (lo resolvieron las pantallas del reclutador) |
 | 2.2 | Qué hace la estrella de Descubrir | Super like |
 | 2.3 | La empresa ve la prioridad | Sí («Dio super like a la vacante») |
-| 2.4 | Fórmula del match | La de arriba |
+| 2.4 | Fórmula del match | La de arriba (versión 10; antes 60/15/10/10/5) |
 | 2.5 | Se puede postular sin CV | Mostrar interés, sí; aplicar, no (y también hacen falta los documentos que pida la vacante) |
 | 3.1 | Reclutadores por empresa | Varios; uno es administrador |
 | 3.2 | Verificación de empresa | Sola si el dominio del correo coincide con el sitio web; si no, queda en revisión y se revisa a mano en 1–2 días hábiles |
@@ -555,8 +578,6 @@ No se tomó, y por qué:
 
 - **Quién habla con Supabase:** su esquema supone que el frontend lee y escribe directo; lo acordado es que todo pase por el backend.
 - **La estrella de Descubrir:** en su esquema es «guardar»; en el panel del reclutador aparece «Dio super like».
-- **Niveles de habilidad:** su esquema usa básico, intermedio y avanzado; el perfil del candidato muestra «Domina» y «Conoce».
-- **Fórmula del match:** la suya es (60 % necesarias + 25 % deseables + 15 % afinidad) × (0.7 + 0.3 × perfil completo); la de la versión 4 es 60/15/10/10/5. Sólo cambia una vista.
 - **Super likes:** él cuenta 5 por semana de lunes a domingo; la versión 4 cuenta los últimos 7 días.
 - **Etiquetas que ve el estudiante:** su esquema usa «Te interesa», «Te invitaron», «Postulada», «Cerrada»; antes había dicho que sí a «Enviada» y «En revisión». No cambia la base.
 - **«Privada / Compartida»:** él la interpreta como «el estudiante no la ve», pero Revisión de documentos muestra la respuesta del estudiante a una pregunta privada.

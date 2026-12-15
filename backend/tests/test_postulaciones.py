@@ -503,6 +503,9 @@ def test_sugeridos_buscar_perfil_cv_y_guardados(cliente, conexion, ids, esc):
     py = conexion.execute(text("SELECT id FROM habilidad WHERE nombre = 'Python'")).scalar_one()
     conexion.execute(text("INSERT INTO vacante_habilidad VALUES (:v, :h, 'necesaria', 1)"), {"v": esc.vacante, "h": py})
     conexion.execute(text("INSERT INTO estudiante_habilidad VALUES (:e, :h, 'domina')"), {"e": esc.est, "h": py})
+    # Versión 10: su única preferencia (el área de interés) se cumple, para que el match dependa de Python
+    conexion.execute(text("UPDATE vacante SET area_interes_id = (SELECT min(id) FROM area_interes) WHERE id = :v"),
+                     {"v": esc.vacante})
     sin_python = estudiante_nuevo(conexion, nombre="Sin Python")
     oculto = estudiante_nuevo(conexion, nombre="Oculto", visible=False)
     conexion.execute(text("INSERT INTO estudiante_habilidad VALUES (:e, :h, 'domina')"), {"e": oculto, "h": py})
