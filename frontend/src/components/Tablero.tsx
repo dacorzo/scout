@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { NIVEL_DE_ESPERA, textoDeEspera } from "@/components/Espera";
 import MoveBlockedToast from "@/components/MoveBlockedToast";
 import { PIPELINE_DRAG_CSS, dropZoneStyle, usePipelineDrag } from "@/components/usePipelineDrag";
 import { iniciales } from "@/lib/format";
-import type { EstadoPostulacion, PostulacionEnLista } from "@/lib/types";
+import type { Compatibilidad, EstadoPostulacion, PostulacionEnLista, Requisito } from "@/lib/types";
 
 /**
  * Tablero de candidatos con el diseño original (columnas sin fondo, tarjetas redondas, verde oscuro
@@ -54,12 +55,30 @@ export function porQueNo(desde: EstadoPostulacion, destino: EstadoPostulacion): 
   return "Ese cambio no se puede hacer desde el tablero.";
 }
 
-/** Match (CLAUDE.md): Alta ≥ 85 · Media 70–84 · Baja < 70; el backend manda la compatibilidad */
+/** Match (CLAUDE.md, versión 10): Alta 70–100 · Media 50–69 · Baja 0–49; el backend manda la compatibilidad */
 const TIER = {
   alta: { label: "Alta", dot: "#3f7a1c" },
   media: { label: "Media", dot: "#f0a500" },
-  baja: { label: "Baja", dot: "#a3a39d" },
+  baja: { label: "Baja", dot: "#6b6b6b" },
 } as const;
+
+/** Las tres secciones de cada columna cuando el tablero se agrupa por match */
+export const BANDAS: { k: Compatibilidad; label: string }[] = [
+  { k: "alta", label: "Alta compatibilidad" },
+  { k: "media", label: "Compatibilidad media" },
+  { k: "baja", label: "Baja compatibilidad" },
+];
+
+/** Requisito mínimo que no cumple, como se dice en la tarjeta */
+export const REQUISITO: Record<Requisito, string> = { semestre: "semestre mínimo", promedio: "promedio mínimo", carrera: "carrera", universidad: "universidad" };
+
+/** Sin match (null) o sin cumplir un requisito (0 %) van a Baja: se ven, no se esconden */
+export const bandaDe = (p: PostulacionEnLista): Compatibilidad => (p.compatibilidad === "alta" || p.compatibilidad === "media" ? p.compatibilidad : "baja");
+
+const fechaDe = (p: PostulacionEnLista) => Date.parse(p.aplico_en ?? p.creada_en);
+/** Dentro de una sección: super like primero, luego el match más alto, luego quien llegó antes */
+export const ordenEnBanda = (a: PostulacionEnLista, b: PostulacionEnLista) =>
+  Number(b.es_super_like) - Number(a.es_super_like) || (b.porcentaje_match ?? -1) - (a.porcentaje_match ?? -1) || fechaDe(a) - fechaDe(b) || a.id - b.id;
 
 type Drag = { id: number };
 
@@ -69,6 +88,7 @@ export function Tablero({
   onMover,
   conVacante,
   filtrando,
+  agruparPorMatch,
 }: {
   items: PostulacionEnLista[];
   onOpen: (p: PostulacionEnLista) => void;
@@ -77,8 +97,14 @@ export function Tablero({
   /** En el Panel (varias vacantes): el nombre de la vacante en cada tarjeta */
   conVacante?: Record<number, string>;
   filtrando?: boolean;
+  /** Detalle de vacante: cada columna en tres secciones plegables (alta, media, baja). Rechazados no se agrupan. */
+  agruparPorMatch?: boolean;
 }) {
   const [bloqueado, setBloqueado] = useState<{ title: string; detail: string; at: number } | null>(null);
+  // Qué secciones están abiertas, por columna (sin guardar: se reinicia al volver). Alta abierta; Media y Baja plegadas.
+  const [abiertas, setAbiertas] = useState<Record<string, boolean>>({});
+  const abierta = (col: EstadoPostulacion, k: Compatibilidad) => abiertas[`${col}:${k}`] ?? k === "alta";
+  const reducir = useReducedMotion();
   const titulo = (e: EstadoPostulacion) => items.find((p) => p.estado === e)?.etiqueta_reclutador ?? G2[e];
 
   const drag = usePipelineDrag<Drag>({
@@ -103,7 +129,10 @@ export function Tablero({
 
   return (
     <>
-      <style>{PIPELINE_DRAG_CSS}</style>
+      <style>{PIPELINE_DRAG_CSS + `
+        .tb-banda:hover > span:nth-child(2) { color: #0d0d0d; }
+        .tb-banda:focus-visible { outline: 2px solid #103713; outline-offset: 2px; border-radius: 8px; }
+      `}</style>
       <div className="m-kanban" ref={drag.gridRef} role="list" aria-label="Tablero de candidatos" style={{ display: "grid", gridTemplateColumns: `repeat(${COLUMNAS.length}, minmax(0, 1fr))`, gap: 16, alignItems: "stretch", ["--kanban-cols" as string]: COLUMNAS.length }}>
         {COLUMNAS.map((col, i) => {
           const xs = items.filter((p) => p.estado === col);
@@ -118,6 +147,52 @@ export function Tablero({
                   <div style={{ minHeight: 96, border: "1px dashed #c9c9c3", borderRadius: 25, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#a3a39d", textAlign: "center", padding: 8 }}>
                     {filtrando ? "Ninguno con este filtro" : "Sin candidatos"}
                   </div>
+                ) : agruparPorMatch ? (
+                  BANDAS.map(({ k, label }) => {
+                    const ys = xs.filter((p) => bandaDe(p) === k).sort(ordenEnBanda);
+                    if (ys.length === 0) return null;
+                    const open = abierta(col, k);
+                    const id = `banda-${col}-${k}`;
+                    return (
+                      <div key={k} data-testid={id}>
+                        <button
+                          type="button"
+                          className="tb-banda"
+                          aria-expanded={open}
+                          aria-controls={id + "-lista"}
+                          onClick={() => setAbiertas((a) => ({ ...a, [`${col}:${k}`]: !open }))}
+                          style={{ width: "100%", border: 0, background: "transparent", padding: "6px 2px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", color: "#0d0d0d", cursor: "pointer", textAlign: "left" }}
+                        >
+                          <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: TIER[k].dot, flexShrink: 0 }} />
+                          <span style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: 400, letterSpacing: "0.14em", textTransform: "uppercase", color: "#6b6b6b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+                          <span style={{ fontSize: 12, fontWeight: 800 }}>{ys.length}</span>
+                          <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6b6b6b" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: reducir ? undefined : "transform .2s" }}>
+                            <path d="M6 9l6 6 6-6" />
+                          </svg>
+                        </button>
+                        <AnimatePresence initial={false}>
+                          {open && (
+                            <motion.div
+                              key="lista"
+                              id={id + "-lista"}
+                              initial={{ height: 0, opacity: 0 }}
+                              animate={{ height: "auto", opacity: 1 }}
+                              exit={{ height: 0, opacity: 0 }}
+                              transition={{ duration: reducir ? 0 : 0.22, ease: [0.2, 0.85, 0.25, 1] }}
+                              style={{ overflow: "hidden" }}
+                            >
+                              {/* padding: que la sombra y el -1px del hover no se corten */}
+                              <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "4px 2px 6px" }}>
+                                {ys.map((p) => (
+                                  <Tarjeta key={p.id} p={p} vacante={conVacante?.[p.vacante_id]} arrastrando={drag.dragFrom !== null} onOpen={() => onOpen(p)} onDragStart={(e) => drag.startDrag(e, { id: p.id }, i)} />
+                                ))}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    );
+                  })
                 ) : (
                   xs.map((p) => (
                     <Tarjeta key={p.id} p={p} vacante={conVacante?.[p.vacante_id]} arrastrando={drag.dragFrom !== null} onOpen={() => onOpen(p)} onDragStart={(e) => drag.startDrag(e, { id: p.id }, i)} />
@@ -175,7 +250,10 @@ export function Tablero({
 }
 
 function Tarjeta({ p, vacante, arrastrando, onOpen, onDragStart }: { p: PostulacionEnLista; vacante?: string; arrastrando: boolean; onOpen: () => void; onDragStart: (e: React.PointerEvent<HTMLElement>) => void }) {
+  // TODO(decisión 4): la tarjeta oscura va en toda la banda Alta (≥ 70). Alternativa: sólo una franja de arriba.
   const dark = p.compatibilidad === "alta";
+  // No cumple un requisito mínimo: sale en Baja (0 %) y la tarjeta dice cuál
+  const falta = p.match && !p.match.elegible ? p.match.faltantes.map((r) => REQUISITO[r]).join(", ") : "";
   const sub = dark ? "rgba(245,245,240,0.6)" : "#6b6b6b";
   const tier = p.compatibilidad ? TIER[p.compatibilidad] : null;
   // Espera (versión 8): un marco de color suave con una franja arriba, como las prioridades de un tablero
@@ -193,6 +271,7 @@ function Tarjeta({ p, vacante, arrastrando, onOpen, onDragStart }: { p: Postulac
         )}
       </div>
       {datos && <p style={{ margin: "8px 0 0", fontSize: 12, color: sub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{datos}</p>}
+      {falta && <p style={{ margin: "8px 0 0", fontSize: 12, fontWeight: 800, color: "#c0392b" }}>No cumple: {falta}</p>}
       <p style={{ margin: "10px 0 0", display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
         {tier && <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: dark ? "#abeb68" : tier.dot, flexShrink: 0 }} />}
         {p.porcentaje_match != null && <span style={{ fontWeight: 700 }}>{p.porcentaje_match}%</span>}
@@ -208,7 +287,7 @@ function Tarjeta({ p, vacante, arrastrando, onOpen, onDragStart }: { p: Postulac
       role="button"
       tabIndex={0}
       title={p.espera?.nivel ? textoDeEspera(p.espera) : undefined}
-      aria-label={`Ver a ${p.estudiante.nombre_completo}${p.porcentaje_match != null ? `, ${p.porcentaje_match}% de match` : ""}${p.espera?.nivel ? `. ${textoDeEspera(p.espera)}` : ""}. Arrastra para moverlo de etapa.`}
+      aria-label={`Ver a ${p.estudiante.nombre_completo}${p.porcentaje_match != null ? `, ${p.porcentaje_match}% de match` : ""}${falta ? `. No cumple: ${falta}` : ""}${p.espera?.nivel ? `. ${textoDeEspera(p.espera)}` : ""}. Arrastra para moverlo de etapa.`}
       className={`kc${dark ? " kc-dark" : ""}`}
       onClick={onOpen}
       onPointerDown={onDragStart}

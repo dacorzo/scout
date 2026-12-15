@@ -75,7 +75,7 @@ export function VistaPrevia({ perfil, onGuardar, arriba, abajo }: { perfil: Perf
       </div>
 
       <div style={{ marginTop: -88, display: "flex", flexDirection: "column", alignItems: "center", position: "relative" }}>
-        {perfil.match && (
+        {perfil.match?.porcentaje_match != null && (
           <span style={{ position: "relative", zIndex: 1, marginBottom: -14, background: "#abeb68", color: "#0d0d0d", padding: "6px 14px", borderRadius: 999, fontSize: 14, fontWeight: 800, transform: "rotate(-3deg)", boxShadow: "0 4px 12px rgba(0,0,0,0.2)" }}>
             {perfil.match.porcentaje_match}% match
           </span>
@@ -96,7 +96,7 @@ export function VistaPrevia({ perfil, onGuardar, arriba, abajo }: { perfil: Perf
       <div style={{ padding: "16px 32px 32px", display: "flex", flexDirection: "column", gap: 28 }}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <div style={{ background: "#abeb68", color: "#0d0d0d", borderRadius: 20, padding: "18px 20px" }}>
-            <p style={{ margin: 0, fontSize: 52, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>{perfil.match ? `${perfil.match.porcentaje_match}%` : "—"}</p>
+            <p style={{ margin: 0, fontSize: 52, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>{perfil.match?.porcentaje_match != null ? `${perfil.match.porcentaje_match}%` : "—"}</p>
             <p style={{ margin: "8px 0 0", fontSize: 13, lineHeight: 1.35 }}>{perfil.match ? "Compatibilidad con la vacante" : "Ábrelo desde una vacante para ver su match"}</p>
           </div>
           <div style={{ background: "#1a4a1e", borderRadius: 20, padding: "18px 20px" }}>

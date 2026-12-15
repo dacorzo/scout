@@ -120,14 +120,20 @@ La app del reclutador no usa datos de muestra: todo sale del backend (`docs/api.
 
 ## Match
 
-Fórmula: 60 % habilidades necesarias + 15 % habilidades que suman + 10 % carrera + 10 % modalidad + 5 % semestre mínimo.
+Versión 10 (fórmula «2026-12-15»). Fuente de verdad: `backend/app/services/match.py` (pruebas en `tests/test_match.py`); la vista `match_estudiante_vacante` hace la misma cuenta y `tests/test_match_vista.py` revisa que den lo mismo. Detalle en `docs/erd.md`.
 
-Tiers visuales:
-- **Alta** ≥ 85 % → dot `#3f7a1c`, card oscura (`#103713`)
-- **Media** 70–84 % → dot `#f0a500`, card blanca
-- **Baja** < 70 % → dot `#a3a39d`, card blanca
+```
+match = ∏ requisitos mínimos · √(habilidades · preferencias)
+habilidades = 0.8·indispensables + 0.2·deseables  (crédito = min(nivel / nivel pedido, 1); Básico 1, Intermedio 2, Avanzado 3)
+preferencias = las del estudiante, pesadas por su orden (estudiante_prioridad)
+```
 
-(La DB usa ≥ 70 % = alta, 51–69 % = media — ajustar cuando se conecte Supabase.)
+Una sola definición de bandas (sobre el entero ya redondeado, web y app):
+- **Alta** 70–100 → dot `#3f7a1c`, card oscura (`#103713`)
+- **Media** 50–69 → dot `#f0a500`, card blanca
+- **Baja** 0–49 → dot `#6b6b6b`, card blanca. Quien no cumple un requisito mínimo sale aquí con 0 % y la tarjeta dice cuál; sin match (`null`) también va aquí.
+
+En Detalle de vacante el tablero agrupa cada columna por banda (`Tablero` con `agruparPorMatch`): Alta abierta, Media y Baja plegadas; dentro, super like primero, luego match, luego el más antiguo. El super like no suma puntos. Decisiones abiertas: busca `TODO(decisión` en el código.
 
 ## Reglas permanentes
 
@@ -144,7 +150,8 @@ Todas conectadas al backend (encargo «Arreglar reclutador», rama `reclutador`;
 ## Pendiente
 
 - Links reales para "Descarga la app" (login) y Términos / Aviso de privacidad (signup).
-- Nivel por habilidad de la vacante (D12) y agregar universidades nuevas (D13): necesitan cambiar la base.
+- Nivel por habilidad de la vacante (D12): la base y la API ya lo tienen (versión 10: `nivel_requerido`, y también `promedio_minimo`, `solo_carreras_preferidas`, `solo_universidades_preferidas`); falta pedirlos en `VacancyForm`.
+- Agregar universidades nuevas (D13): necesita cambiar la base.
 
 ## Polish backlog (prioridades)
 

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { api, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { conZonaMx, DOCUMENTO, dinero, fecha, fechaHora, hace, iniciales, MODALIDAD } from "@/lib/format";
-import type { DocumentoEnviado, Entrevista, EstadoPostulacion, Nota, PerfilDeEstudiante, Postulacion, Vacante } from "@/lib/types";
+import type { DocumentoEnviado, Entrevista, EstadoPostulacion, Match, Nota, PerfilDeEstudiante, Postulacion, Vacante } from "@/lib/types";
+import { REQUISITO } from "@/components/Tablero";
 import { ErrorBox, Notice } from "@/components/ui";
 import { PasoModal, type Paso } from "@/components/Pasos";
 import { textoDeEspera } from "@/components/Espera";
@@ -344,6 +345,7 @@ function Tarjeta({ p, perfil, pide, s, accion, guardar, botones, espera, setPaso
             <div style={{ background: "#abeb68", color: "#0d0d0d", borderRadius: 20, padding: "18px 20px" }}>
               <p style={{ margin: 0, fontSize: 52, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>{p.porcentaje_match != null ? `${p.porcentaje_match}%` : "—"}</p>
               <p style={{ margin: "8px 0 0", fontSize: 13, lineHeight: 1.35 }}>Compatibilidad con la vacante</p>
+              <MatchDesglose m={p.match} />
             </div>
             <div style={{ background: "#1a4a1e", borderRadius: 20, padding: "18px 20px" }}>
               <p style={{ margin: 0, fontSize: 52, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>{necesarias ? `${perfil?.match?.necesarias_tiene ?? 0}/${necesarias}` : "—"}</p>
@@ -946,5 +948,22 @@ function Notas({ p, yo, onChanged, tema }: { p: Postulacion; yo: string; onChang
         </div>
       )}
     </Seccion>
+  );
+}
+
+/** Las dos partes del match (habilidades y preferencias del estudiante) y, si no es elegible, qué requisito le falta */
+function MatchDesglose({ m }: { m: Match | null }) {
+  if (!m) return null;
+  const pct = (x: number | null) => (x == null ? "—" : `${Math.floor(x * 100 + 0.5)} %`);
+  return (
+    <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.45 }}>
+      {!m.elegible && m.faltantes.length > 0 ? (
+        <span style={{ fontWeight: 800 }}>No cumple: {m.faltantes.map((r) => REQUISITO[r]).join(", ")}</span>
+      ) : (
+        <>
+          Habilidades {pct(m.puntaje_habilidades)} · Preferencias {pct(m.puntaje_preferencias)}
+        </>
+      )}
+    </p>
   );
 }

@@ -175,6 +175,23 @@ export type NivelDeEspera = "atencion" | "urgente" | "por_cerrar";
 export type Espera = { dias: number; nivel: NivelDeEspera | null; cierra_en_dias: number };
 export type Compatibilidad = "alta" | "media" | "baja";
 
+/** Requisito mínimo de la vacante que el estudiante no cumple (versión 10) */
+export type Requisito = "semestre" | "promedio" | "carrera" | "universidad";
+
+/**
+ * El match (versión 10, fórmula en docs/erd.md). Alta ≥ 70 · media 50–69 · baja ≤ 49.
+ * `porcentaje_match` null: no hay con qué calcularlo. `elegible` false: no cumple un requisito mínimo (0 %).
+ */
+export type Match = {
+  porcentaje_match: number | null;
+  compatibilidad: Compatibilidad | null;
+  elegible: boolean;
+  faltantes: Requisito[];
+  puntaje_habilidades: number | null;
+  puntaje_preferencias: number | null;
+  formula: string;
+};
+
 export type EstudianteCorto = {
   id: string;
   nombre_completo: string;
@@ -207,6 +224,7 @@ export type PostulacionEnLista = {
   actualizada_en: string;
   porcentaje_match: number | null;
   compatibilidad: Compatibilidad | null;
+  match: Match | null;
   estudiante: EstudianteCorto;
 };
 
@@ -316,7 +334,7 @@ export type PerfilDeEstudiante = EstudianteTarjeta & {
   guardado: boolean;
   /** false: todavía no aplica a ninguna vacante de la empresa → vista previa (sin CV, proyectos, ligas, promedio ni idiomas) */
   perfil_completo_visible: boolean;
-  match: { porcentaje_match: number; compatibilidad: Compatibilidad; necesarias_tiene?: number; necesarias?: number; suman_tiene?: number; suman?: number } | null;
+  match: (Match & { necesarias_tiene?: number; necesarias?: number; suman_tiene?: number; suman?: number }) | null;
 };
 
 // ─── Notificaciones ──────────────────────────────────────────────────────────

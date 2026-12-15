@@ -270,7 +270,7 @@ export default function DashboardPage() {
                     <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
                       {ultimas.map((p) => {
                         const alta = p.compatibilidad === "alta";
-                        const dot = p.compatibilidad === "alta" ? "#3f7a1c" : p.compatibilidad === "media" ? "#f0a500" : "#a3a39d";
+                        const dot = p.compatibilidad === "alta" ? "#3f7a1c" : p.compatibilidad === "media" ? "#f0a500" : "#6b6b6b";
                         return (
                           <li key={p.id} style={{ borderBottom: "1px solid #e8e8e3" }}>
                             <Link href={`/recruiter/vacancies/${p.vacante_id}?candidate=${p.id}`} className="lp-row" aria-label={`${p.estudiante.nombre_completo}${p.porcentaje_match != null ? `, ${p.porcentaje_match}% de match` : ""}. Abrir`} style={{ padding: "10px 8px", margin: "0 -8px", borderRadius: 10, display: "flex", alignItems: "center", gap: 12, textDecoration: "none", color: "inherit" }}>

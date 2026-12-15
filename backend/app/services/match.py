@@ -32,6 +32,8 @@ NIVEL_SI_NO_DICE = "basico"              # una habilidad sin nivel pedido se tom
 # Si se cambia, cambiar también la vista (busca «decisión 1» en la migración 0010) y la fecha de FORMULA.
 COMBINAR_HABILIDADES = "aditiva"
 
+# TODO(decisión 5): las preferencias de la empresa como tercer término (después del MVP).
+
 ALTA = 70                                # alta ≥ 70, media 50–69, baja ≤ 49 (sobre el entero ya redondeado)
 MEDIA = 50
 

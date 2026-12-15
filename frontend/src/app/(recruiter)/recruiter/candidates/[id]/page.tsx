@@ -188,7 +188,7 @@ function Perfil({ id }: { id: string }) {
         <div style={{ position: "relative", marginTop: -96 }}>
           {p.match && (
             <span style={{ position: "absolute", left: "50%", top: -14, zIndex: 2, transform: "translateX(-50%) rotate(-3deg)", whiteSpace: "nowrap", height: 28, padding: "0 12px", borderRadius: 6, background: C.lime, color: C.ink, fontSize: 13, fontWeight: 700, display: "inline-flex", alignItems: "center" }}>
-              {p.match.porcentaje_match}% match · {p.match.compatibilidad === "alta" ? "Alta" : p.match.compatibilidad === "media" ? "Media" : "Baja"}
+              {p.match.porcentaje_match != null ? `${p.match.porcentaje_match}% match · ${p.match.compatibilidad === "alta" ? "Alta" : p.match.compatibilidad === "media" ? "Media" : "Baja"}` : "Sin match"}
             </span>
           )}
           <span aria-hidden style={{ width: 176, height: 176, boxSizing: "border-box", borderRadius: 25, border: `5px solid ${C.lime}`, background: C.forest, color: C.lime, fontSize: 64, fontWeight: 800, letterSpacing: "-0.05em", boxShadow: "0 16px 36px rgba(0,0,0,0.2)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
@@ -228,7 +228,7 @@ function Perfil({ id }: { id: string }) {
 
       {/* Cifras */}
       <div className="m-2col m-pad" style={{ padding: "28px 40px 0", display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 14 }}>
-        <Stat value={p.match ? String(p.match.porcentaje_match) : "—"} suffix={p.match ? "%" : undefined} caption={p.match ? "Compatibilidad con la vacante" : "Abre su perfil desde una vacante para ver su match"} bg={C.lime} fg={C.ink} />
+        <Stat value={p.match?.porcentaje_match != null ? String(p.match.porcentaje_match) : "—"} suffix={p.match?.porcentaje_match != null ? "%" : undefined} caption={p.match ? "Compatibilidad con la vacante" : "Abre su perfil desde una vacante para ver su match"} bg={C.lime} fg={C.ink} />
         <Stat value={p.match?.necesarias ? String(p.match.necesarias_tiene ?? 0) : "—"} suffix={p.match?.necesarias ? `/${p.match.necesarias}` : undefined} caption="Skills indispensables que cumple" bg={C.forest} fg={C.off} />
         <Stat value={String(p.habilidades.length)} caption={p.habilidades.length === 1 ? "habilidad en su perfil" : "habilidades en su perfil"} bg={C.ink} fg={C.off} />
         <Stat value={String(p.postulaciones.length)} caption={p.postulaciones.length === 1 ? "vacante tuya en la que está" : "vacantes tuyas en las que está"} bg="#ffffff" fg={C.ink} border={`1px solid ${C.border}`} />
