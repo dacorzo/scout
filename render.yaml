@@ -1,0 +1,76 @@
+# Render: crea los tres servicios de Scout de una vez (docs/publicar.md).
+# Las llaves secretas van con `sync: false`: Render las pide al crear y no quedan aquí.
+# SUPABASE_URL y la llave publicable (sb_publishable_…) no son secretas: llegan a cada navegador.
+# Si Render da otra dirección (el nombre está ocupado), cambia aquí las tres direcciones.
+services:
+  # Backend (FastAPI + agente de IA)
+  - type: web
+    name: scout-fdd-api
+    runtime: docker
+    plan: free
+    region: oregon          # la base de Supabase está en us-west-2
+    branch: main
+    rootDir: backend
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        value: https://zyfhmvufllxwkbkauhkp.supabase.co
+      - key: ORIGENES_PERMITIDOS
+        value: https://scout-fdd-reclutador.onrender.com,https://scout-fdd-estudiante.onrender.com
+      - key: ENTORNO
+        value: produccion
+      - key: TAREAS_AUTOMATICAS
+        value: "true"
+      - key: WEB_CONCURRENCY   # un solo proceso: poca memoria y pocas conexiones a Supabase
+        value: "1"
+
+  # App del reclutador (Next.js)
+  - type: web
+    name: scout-fdd-reclutador
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    rootDir: frontend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_PUBLIC_API_URL
+        value: https://scout-fdd-api.onrender.com
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        value: https://zyfhmvufllxwkbkauhkp.supabase.co
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        value: sb_publishable_ySy1ei1vDVmz1zwHZ8-0vA_3ye8Eo0J
+
+  # App del estudiante en navegador (Expo para web, sitio estático; sin plan ni región: va en la CDN de Render)
+  - type: web
+    name: scout-fdd-estudiante
+    runtime: static
+    branch: main
+    rootDir: student
+    buildCommand: npm ci --include=dev && npx expo export -p web
+    staticPublishPath: ./dist
+    routes:
+      # Cualquier ruta abre la app (si no, recargar /discover da error)
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: EXPO_PUBLIC_API_URL
+        value: https://scout-fdd-api.onrender.com
+      - key: EXPO_PUBLIC_SUPABASE_URL
+        value: https://zyfhmvufllxwkbkauhkp.supabase.co
+      - key: EXPO_PUBLIC_SUPABASE_KEY
+        value: sb_publishable_ySy1ei1vDVmz1zwHZ8-0vA_3ye8Eo0J
+      - key: EXPO_PUBLIC_WEB_URL
+        value: https://scout-fdd-estudiante.onrender.com

@@ -11,7 +11,7 @@ Rama `publicar` (desde `origin/main` 843cd6d).
 - [x] 0. Ubicarse — commit «Publicar etapa 0»
 - [x] 1. Estudiante en navegador — commit «Publicar etapa 1» (subidas con File en navegador, lib/alert.ts + AlertHost, WebFrame 430 px, /restablecer, emailRedirectTo, student/.env.example). Revisado en navegador: columna a 1280, error de «¿Olvidaste…?» sin correo, /restablecer con enlace vencido. Prueba completa en etapa 4.
 - [x] 2. Aviso de que está prendiendo — commit «Publicar etapa 2» (frontend: lib/despertar.ts + components/Despertando.tsx; student: lib/waking.ts + components/WakingNotice.tsx; límite de 90 s). La prueba con backend de 20 s se hace en la etapa 4 con un puente lento (no hay llamadas sin sesión).
-- [ ] 3. render.yaml
+- [x] 3. render.yaml — commit «Publicar etapa 3». Válido contra https://render.com/schema/render.yaml.json (0 errores). Probado: backend con su Dockerfile, ENTORNO=produccion, WEB_CONCURRENCY=1, PORT=10000 → /health ok y /health/listo 0009; reclutador con npm ci --include=dev && npm run build && npm start; estudiante con expo export y regla «todo a /index.html» (/discover da 200). Nota: el sitio estático no lleva plan ni region (Render no los acepta ahí).
 - [ ] 4. Prueba de punta a punta
 - [ ] 5. Historial
 - [ ] 6. Documentos
