@@ -9,11 +9,13 @@ import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { DocsEditor } from "@/components/DocsEditor";
+import { PriorityList } from "@/components/PriorityList";
 import { Field, OptionSheet, SelectField } from "@/components/ui";
 import { colors, fonts } from "@/constants/theme";
 import { EASE_OUT } from "@/lib/motion";
 import { fetchAreas } from "@/lib/live";
 import { LEVELS, MONTH_NAMES, periodOf, rangeLabel, type Experience, type Profile, type SkillLevel } from "@/lib/profile-data";
+import { ordenCompleto } from "@/lib/priorities";
 import { useStudent } from "@/lib/student-store";
 
 const AREAS = ["Finanzas", "Tecnología", "Marketing", "Consultoría", "Sostenibilidad", "Datos y analítica", "Diseño", "Operaciones"];
@@ -55,6 +57,9 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
   const [cities, setCities] = useState(p.preferences.ciudad);
   const [jobTypes, setJobTypes] = useState(p.preferences.tipoPuesto.split(" · ").filter(Boolean));
   const [hours, setHours] = useState(p.preferences.disponible);
+  // Orden de las preferencias: sólo se guarda si lo mueve (sin mover, se queda como estaba)
+  const [prio, setPrio] = useState(() => ordenCompleto(p.prioridades));
+  const [prioMoved, setPrioMoved] = useState(false);
   const [experience, setExperience] = useState(p.experience);
   const [docs, setDocs] = useState(p.documents);
   const [tech, setTech] = useState(p.skills.tecnicas);
@@ -130,6 +135,7 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
         ciudad: cities.trim(),
         disponible: hours,
       },
+      prioridades: prioMoved ? prio : p.prioridades,
       experience,
       documents: docs,
       skills: { tecnicas: tech, blandas: soft },
@@ -239,6 +245,21 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
                     onPress={() => setPicker({ title: "Horas por semana", options: HOURS, value: hours, onSelect: setHours })}
                   />
                 </Labeled>
+              </View>
+
+              {/* ── Qué te importa más (orden de las preferencias para el match) ── */}
+              <View>
+                <SectionLabel>¿Qué te importa más?</SectionLabel>
+                <Text style={[styles.fieldLabel, { marginBottom: 12 }]}>
+                  Arrastra para ordenar: lo de arriba pesa más en tu match. Sólo cuenta lo que llenaste en tu perfil.
+                </Text>
+                <PriorityList
+                  order={prio}
+                  onChange={(next) => {
+                    setPrio(next);
+                    setPrioMoved(true);
+                  }}
+                />
               </View>
 
               {/* ── Experiencia ── */}

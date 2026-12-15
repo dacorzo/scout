@@ -94,3 +94,46 @@ def calcular(conexion: Connection, estudiante_id: UUID, vacante_id: int) -> dict
         return None
     return {**formula.match(x["bm"], x["must"], x["good"], x["student_skills"], x["prefs"]),
             "faltantes": x["faltantes"]}
+
+
+# --- El objeto `match` de las respuestas -------------------------------------------------------
+
+# Lo que trae cada respuesta en `match` (sale de la vista match_estudiante_vacante)
+CAMPOS = ("porcentaje_match", "compatibilidad", "elegible", "faltantes", "puntaje_habilidades",
+          "puntaje_preferencias", "formula")
+DE_LA_VISTA = ", ".join(CAMPOS)
+
+
+def columnas(alias: str = "m", cuando: str | None = None) -> str:
+    """Las columnas de la vista con prefijo `m_` (para `sacar`). Con `cuando`, sólo si se cumple (si no, NULL)."""
+    def col(c):
+        return f"CASE WHEN {cuando} THEN {alias}.{c} END" if cuando else f"{alias}.{c}"
+    return ", ".join(f"{col(c)} AS m_{c}" for c in CAMPOS)
+
+
+def sacar(d: dict) -> dict | None:
+    """Quita las columnas `m_…` de la fila y arma `match` (None si no hay fila de la vista o no se califica)."""
+    m = {c: d.pop(f"m_{c}") for c in CAMPOS}
+    if m["formula"] is None:
+        return None
+    m["faltantes"] = list(m["faltantes"] or [])
+    return m
+
+
+def en_fila(d: dict) -> dict:
+    """`match` y, como antes, `porcentaje_match` y `compatibilidad` sueltos (NULL si no hay match)."""
+    m = sacar(d)
+    d["match"] = m
+    d["porcentaje_match"] = m["porcentaje_match"] if m else None
+    d["compatibilidad"] = m["compatibilidad"] if m else None
+    return d
+
+
+def de_un_par(conexion: Connection, estudiante_id, vacante_id: int, con_conteos: bool = False) -> dict | None:
+    extra = ", necesarias_tiene, necesarias, suman_tiene, suman" if con_conteos else ""
+    fila = conexion.execute(
+        text(f"SELECT {DE_LA_VISTA}{extra} FROM match_estudiante_vacante WHERE estudiante_id = :e AND vacante_id = :v"),
+        {"e": estudiante_id, "v": vacante_id}).mappings().one_or_none()
+    if fila is None:
+        return None
+    return {**fila, "faltantes": list(fila["faltantes"] or [])}

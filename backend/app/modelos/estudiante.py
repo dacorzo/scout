@@ -78,6 +78,14 @@ class Modalidades(Entrada):
     modalidades: Annotated[list[Modalidad], Field(max_length=3)]
 
 
+# Versión 10: las preferencias que cuentan para el match, en orden de importancia (la primera, la más importante)
+Preferencia = Literal["area_interes", "tipo_puesto", "modalidad", "ciudad", "sueldo", "disponibilidad"]
+
+
+class Prioridades(Entrada):
+    preferencias: Annotated[list[Preferencia], Field(max_length=6)]
+
+
 class HabilidadDelEstudiante(Entrada):
     habilidad_id: IdDeCatalogo
     nivel: Literal["domina", "conoce", "basico"] = "conoce"   # Avanzado · Intermedio · Básico

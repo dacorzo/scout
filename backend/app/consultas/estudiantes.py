@@ -86,6 +86,12 @@ def modalidades(conexion: Connection, estudiante_id: UUID) -> list[str]:
                                       "ORDER BY modalidad"), {"e": estudiante_id}).scalars())
 
 
+def prioridades(conexion: Connection, estudiante_id: UUID) -> list[str]:
+    """Sus preferencias para el match en orden de importancia (versión 10). Vacía = todas pesan igual."""
+    return list(conexion.execute(text("SELECT preferencia::text FROM estudiante_prioridad WHERE estudiante_id = :e "
+                                      "ORDER BY posicion"), {"e": estudiante_id}).scalars())
+
+
 def ciudades_deseadas(conexion: Connection, estudiante_id: UUID) -> list[dict]:
     return [dict(f) for f in conexion.execute(
         text("SELECT c.id, c.nombre, c.estado FROM estudiante_ciudad_deseada ec JOIN ciudad c ON c.id = ec.ciudad_id "
@@ -120,6 +126,7 @@ def reemplazar(conexion: Connection, cual: str, estudiante_id: UUID, filas: list
         "ciudades-deseadas": ("estudiante_ciudad_deseada", ("ciudad_id",), {}),
         "habilidades": ("estudiante_habilidad", ("habilidad_id", "nivel"), {"nivel": "nivel_habilidad"}),
         "idiomas": ("estudiante_idioma", ("idioma_id", "nivel", "certificacion"), {"nivel": "nivel_idioma"}),
+        "prioridades": ("estudiante_prioridad", ("preferencia", "posicion"), {"preferencia": "preferencia_estudiante"}),
     }[cual]
     conexion.execute(text(f"DELETE FROM {tabla} WHERE estudiante_id = :e"), {"e": estudiante_id})
     valores = ", ".join(f"CAST(:{c} AS {tipos[c]})" if c in tipos else f":{c}" for c in columnas)

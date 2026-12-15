@@ -4,6 +4,8 @@
  * come from the student store, not from here.
  */
 
+import type { Prioridad } from "@/lib/priorities";
+
 export type SkillLevel = 1 | 2 | 3; // Básico / Intermedio / Avanzado
 export const LEVELS = ["Básico", "Intermedio", "Avanzado"] as const;
 
@@ -17,6 +19,8 @@ export type Profile = {
   bioLong: string; // "Sobre mí"
   intereses: string[];
   preferences: { tipoPuesto: string; modalidad: string; ciudad: string; disponible: string };
+  /** Orden de importancia de las preferencias para el match (vacío o ausente = todas pesan igual) */
+  prioridades?: Prioridad[];
   experience: Experience[];
   skills: { tecnicas: { name: string; level: SkillLevel }[]; blandas: { name: string; level: SkillLevel }[] };
   documents: ProfileDoc[];

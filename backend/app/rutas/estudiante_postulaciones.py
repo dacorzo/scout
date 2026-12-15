@@ -13,6 +13,7 @@ from sqlalchemy import Connection
 from app import archivos, estados
 from app.base_de_datos import DependenciaDeConexion, DependenciaDeTransaccion, Transaccion
 from app.consultas import estudiantes as consultas_estudiantes
+from app.consultas import match as consultas_match
 from app.consultas import notificaciones as consultas_notificaciones
 from app.consultas import postulaciones as consultas
 from app.consultas import proceso as consultas_proceso
@@ -24,7 +25,9 @@ from app.paginas import PedidoDePagina, armar_pagina, pedido_de_pagina
 from app.permisos import EstudianteActual, estudiante_actual
 from app.proceso import NOMBRE_DE_DOCUMENTO, a_la_empresa, al_estudiante, documentos_con_liga, mover
 from app.rutas.empresa import ligas_publicas
+from app.registro import registro
 from app.rutas.estudiante_vacantes import EJEMPLO_POSTULACION, postulacion_para_estudiante
+from app.services import match as formula_del_match
 
 router = APIRouter(prefix="/v1/estudiante", tags=["estudiante: postulaciones"])
 
@@ -54,6 +57,9 @@ def detalle(conexion: Connection, request: Request, estudiante: EstudianteActual
     d["respuestas"] = consultas_proceso.respuestas(conexion, postulacion_id, con_privadas=True)
     d["entrevistas"] = consultas_proceso.entrevistas(conexion, postulacion_id, con_quien=False)
     d["oferta"] = consultas_proceso.oferta_de_postulacion(conexion, postulacion_id, con_quien=False)
+    # El match de hoy (el de cuando aplicó es `match_al_postular`); null si la vacante ya no está a la vista
+    a_la_vista = descubrir.vacante_visible(conexion, estudiante.usuario_id, d["vacante_id"])["a_la_vista"]
+    d["match"] = consultas_match.de_un_par(conexion, estudiante.usuario_id, d["vacante_id"]) if a_la_vista else None
     return d
 
 
@@ -128,6 +134,7 @@ def postulaciones(request: Request, estado: Literal[estados.ESTADOS] | None = Qu
         d = postulacion_para_estudiante(f)
         logo = d.pop("empresa_logo_ruta")
         d["empresa"] = {"id": d.pop("empresa_id"), "nombre": d.pop("empresa_nombre"), "logo_url": liga(logo) if logo else None}
+        d["match"] = consultas_match.sacar(d)          # null si la vacante ya no está a la vista
         elementos.append(d)
     return {"elementos": elementos, "siguiente": pagina["siguiente"]}
 
@@ -283,9 +290,13 @@ def aplicar(postulacion_id: int, datos: Aplicacion, request: Request,
     for r in buenas:
         consultas_proceso.guardar_respuesta(conexion, postulacion_id, r["pregunta_id"], r["texto"], r["si_no"], r["opcion_id"])
     from sqlalchemy import text
+    # Foto del match al aplicar, con la fuente de verdad (Python); no cambia después. Se anota el porcentaje
+    # (no sólo la banda) y la fecha de la fórmula, para ajustar los pesos contra lo que pase de verdad.
+    m = consultas_match.calcular(conexion, estudiante.usuario_id, p["vacante_id"])
+    registro.info("match al aplicar: postulacion=%s porcentaje=%s banda=%s habilidades=%s preferencias=%s formula=%s",
+                  postulacion_id, m["percent"], m["band"], m["skills"], m["prefs"], formula_del_match.FORMULA)
     mover(conexion, p, "aplico", para="estudiante", aplico_en=conexion.execute(text("SELECT now()")).scalar_one(),
-          match_al_postular=consultas_proceso.match_actual(conexion, estudiante.usuario_id, p["vacante_id"]),
-          nota_empresa=datos.nota_empresa)
+          match_al_postular=m["percent"], match_formula=formula_del_match.FORMULA, nota_empresa=datos.nota_empresa)
     a_la_empresa(conexion, p, "nueva_aplicacion", f"{p['estudiante_nombre']} aplicó", p["vacante_titulo"])
     return detalle(conexion, request, estudiante, postulacion_id)
 

@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 from app.modelos import largos
 from app.modelos.base import Entrada
 from app.modelos.empresa import IdDeCatalogo
-from app.modelos.tipos import HorasPorSemana, Semestre, Sueldo, Texto
+from app.modelos.tipos import HorasPorSemana, Promedio, Semestre, Sueldo, Texto
 
 # Columnas TEXT del esquema: el límite lo pone el backend.
 TEXTO_LARGO_MAXIMO = 5000
@@ -43,6 +43,10 @@ class DatosDeVacante(Entrada):
     fecha_limite: date | None = None
     candidato_ideal: TextoLargo | None = None
     semestre_minimo: Semestre | None = None
+    # Versión 10: requisitos mínimos del match (quien no los cumple tiene 0 % y no ve la vacante en Descubrir)
+    promedio_minimo: Promedio | None = None
+    solo_carreras_preferidas: bool | None = None
+    solo_universidades_preferidas: bool | None = None
     descripcion: TextoLargo | None = None
     cultura: TextoLargo | None = None
     duracion_meses: Meses | None = None
@@ -76,6 +80,8 @@ class ListaDeIds(Entrada):
 class HabilidadDeVacante(Entrada):
     habilidad_id: IdDeCatalogo
     peso: Literal["necesaria", "suma_puntos"]
+    # Versión 10: el nivel que pide. basico = Básico, conoce = Intermedio, domina = Avanzado (como el estudiante)
+    nivel_requerido: Literal["basico", "conoce", "domina"] = "basico"
 
 
 class HabilidadesDeVacante(Entrada):
@@ -123,11 +129,13 @@ EJEMPLO_VACANTE = {
     "sueldo_maximo": "15000.00", "sueldo_visible": True, "moneda": "MXN", "fecha_limite": "2026-12-20",
     "candidato_ideal": "Alguien curioso…", "semestre_minimo": 6, "descripcion": "Vas a construir tableros…",
     "cultura": "Equipo pequeño…", "duracion_meses": 6, "fecha_inicio": "2027-01-11",
+    "promedio_minimo": None, "solo_carreras_preferidas": False, "solo_universidades_preferidas": False,
     "creada_por": "6f1c2a9e-1b2c-4d3e-8f90-123456789abc", "creada_en": "2026-11-28T15:00:00Z",
     "publicada_en": "2026-11-29T10:00:00Z", "cerrada_en": None,
     "carreras": [{"id": 12, "nombre": "Ciencia de Datos"}],
     "universidades": [{"id": 4, "nombre": "Instituto Tecnológico Autónomo de México", "siglas": "ITAM"}],
-    "habilidades": [{"id": 1, "nombre": "Python", "tipo": "tecnica", "peso": "necesaria", "orden": 1}],
+    "habilidades": [{"id": 1, "nombre": "Python", "tipo": "tecnica", "peso": "necesaria", "orden": 1,
+                     "nivel_requerido": "conoce"}],
     "responsabilidades": ["Construir tableros en Power BI"], "beneficios": ["Mentora asignada"],
     "preguntas": [{"id": 9, "orden": 1, "texto": "¿Qué herramienta usas más?", "tipo": "opcion_multiple",
                    "privada": False, "obligatoria": True,

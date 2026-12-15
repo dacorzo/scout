@@ -13,6 +13,7 @@ from app import estados
 from app.base_de_datos import DependenciaDeConexion
 from app.consultas import descubrir as consultas
 from app.consultas import estudiantes as consultas_estudiantes
+from app.consultas import match as consultas_match
 from app.consultas import notificaciones
 from app.consultas import postulaciones as consultas_postulaciones
 from app.consultas import vacantes as consultas_vacantes
@@ -39,6 +40,8 @@ EJEMPLO_TARJETA = {
     "fecha_limite": "2026-12-20", "publicada_en": "2026-11-29T10:00:00Z", "estado": "activa",
     "empresa": {"id": 1, "nombre": "Nopal Analytics", "logo_url": "https://…/fotos/empresas/1/logo/….png"},
     "porcentaje_match": 82, "compatibilidad": "alta",
+    "match": {"porcentaje_match": 82, "compatibilidad": "alta", "elegible": True, "faltantes": [],
+              "puntaje_habilidades": 0.9, "puntaje_preferencias": 0.75, "formula": "2026-12-15"},
 }
 EJEMPLO_POSTULACION = {
     "id": 12, "vacante_id": 3, "estado": "interesado", "etiqueta_reclutador": "Mostró interés",
@@ -57,7 +60,7 @@ def tarjeta(fila: dict, liga) -> dict:
     d["empresa"] = {"id": d.pop("empresa_id"), "nombre": d.pop("empresa_nombre"), "logo_url": liga(logo) if logo else None}
     for k in ("ciudad_id", "ciudad_nombre", "ciudad_estado"):
         d.pop(k)
-    return d
+    return consultas_match.en_fila(d)
 
 
 def postulacion_para_estudiante(fila: dict | None) -> dict | None:
@@ -71,7 +74,10 @@ def postulacion_para_estudiante(fila: dict | None) -> dict | None:
     summary="Descubrir",
     description=(
         "Las vacantes para el estudiante (E2): activas, con fecha límite vacía o de hoy en adelante, de empresas "
-        "verificadas, sin postulación suya y sin X. Ordenadas por match y luego por la más reciente, por páginas. "
+        "verificadas, sin postulación suya, sin X y en las que cumple los requisitos mínimos (una vacante con "
+        "`elegible = false` no sale, en vez de salir con 0 %). Ordenadas por match (sin match cuenta como 0) y luego "
+        "por la más reciente, por páginas. Cada una trae `match` (porcentaje, banda y las dos partes) y, como antes, "
+        "`porcentaje_match` y `compatibilidad` (`null` si no hay con qué calcularlo). "
         "Filtros opcionales: `modalidad`, `tipo`, `ciudad_id`, `area_interes_id`. El sueldo sólo viene si la "
         "empresa lo hace visible. Sin registro terminado: 409 `registro_incompleto`."
     ),
@@ -84,7 +90,7 @@ def descubrir(request: Request, modalidad: Modalidad | None = Query(None), tipo:
               conexion: Connection = DependenciaDeConexion):
     filtros = {"modalidad": modalidad, "tipo": tipo, "ciudad_id": ciudad_id, "area_interes_id": area_interes_id}
     filas = consultas.descubrir(conexion, estudiante.usuario_id, filtros, **parametros_por_match(pedido))
-    pagina = armar_pagina_por_match(filas, pedido, lambda f: f["porcentaje_match"], lambda f: f["publicada_en"],
+    pagina = armar_pagina_por_match(filas, pedido, lambda f: f["m_porcentaje_match"] or 0, lambda f: f["publicada_en"],
                                     lambda f: f["id"])
     liga = ligas_publicas(request)
     return {"elementos": [tarjeta(f, liga) for f in pagina["elementos"]], "siguiente": pagina["siguiente"]}
@@ -238,7 +244,7 @@ def deshacer_interes(vacante_id: int, estudiante: EstudianteActual = Depends(est
 # --- Ficha de vacante ---------------------------------------------------------------------
 
 EJEMPLO_FICHA = {
-    **{k: v for k, v in EJEMPLO_TARJETA.items() if k not in ("porcentaje_match", "compatibilidad")},
+    **{k: v for k, v in EJEMPLO_TARJETA.items() if k not in ("porcentaje_match", "compatibilidad", "match")},
     "candidato_ideal": "Alguien curioso…", "semestre_minimo": 6, "descripcion": "Vas a construir tableros…",
     "cultura": "Equipo pequeño…", "duracion_meses": 6, "fecha_inicio": "2027-01-11", "colonia": "Roma Norte",
     "area_interes": {"id": 2, "nombre": "Datos"},
@@ -250,8 +256,9 @@ EJEMPLO_FICHA = {
     "preguntas": [{"id": 9, "orden": 1, "texto": "¿Herramienta?", "tipo": "si_no", "privada": False,
                    "obligatoria": True, "opciones": []}],
     "documentos_requeridos": ["cv", "kardex"],
-    "match": {"porcentaje_match": 82, "compatibilidad": "alta", "necesarias_tiene": 2, "necesarias": 2,
-              "suman_tiene": 0, "suman": 1},
+    "match": {"porcentaje_match": 82, "compatibilidad": "alta", "elegible": True, "faltantes": [],
+              "puntaje_habilidades": 0.9, "puntaje_preferencias": 0.75, "formula": "2026-12-15",
+              "necesarias_tiene": 2, "necesarias": 2, "suman_tiene": 0, "suman": 1},
     "guardada": False, "postulacion": None,
 }
 
@@ -261,7 +268,8 @@ EJEMPLO_FICHA = {
     summary="Ficha de vacante",
     description=(
         "La vacante si está a la vista (activa, no vencida, de empresa verificada) o si tiene una postulación suya; si "
-        "no, 404. Trae el match detallado, las habilidades que tiene y las que le faltan, las preguntas **no "
+        "no, 404. Trae el match detallado (porcentaje, banda, `elegible`, `faltantes`, `puntaje_habilidades`, "
+        "`puntaje_preferencias`, `formula`; `null` si la vacante ya no está a la vista), las habilidades que tiene y las que le faltan, las preguntas **no "
         "privadas** (G3), los documentos que pide, si la guardó y su postulación (o `null`). El sueldo sólo si la "
         "empresa lo hace visible. Pide registro terminado (409 `registro_incompleto`)."
     ),
@@ -270,7 +278,7 @@ EJEMPLO_FICHA = {
 def ficha(vacante_id: int, request: Request,
           estudiante: EstudianteActual = Depends(estudiante_con_registro_terminado),
           conexion: Connection = DependenciaDeConexion):
-    _visible(conexion, estudiante, vacante_id)
+    visible = _visible(conexion, estudiante, vacante_id)
     d = armar_vacante(conexion, consultas_vacantes.detalle(conexion, vacante_id), con_privadas=False)
     for k in ("creada_por", "creada_en", "cerrada_en", "empresa_id"):
         d.pop(k, None)
@@ -285,7 +293,8 @@ def ficha(vacante_id: int, request: Request,
     logo = empresa.pop("logo_ruta")
     empresa["logo_url"] = ligas_publicas(request)(logo) if logo else None
     d["empresa"] = empresa
-    d["match"] = consultas.match(conexion, estudiante.usuario_id, vacante_id)
+    # Una vacante cerrada o vencida (la ve por su postulación) ya no se califica
+    d["match"] = consultas.match(conexion, estudiante.usuario_id, vacante_id) if visible["a_la_vista"] else None
     d["guardada"] = consultas.vacante_guardada(conexion, estudiante.usuario_id, vacante_id)
     d["postulacion"] = postulacion_para_estudiante(
         consultas_postulaciones.del_estudiante(conexion, estudiante.usuario_id, vacante_id=vacante_id))

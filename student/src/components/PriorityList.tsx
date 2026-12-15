@@ -1,0 +1,125 @@
+import { StyleSheet, Text, View } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
+import Svg, { Circle } from "react-native-svg";
+import { scheduleOnRN } from "react-native-worklets";
+
+import { colors, fonts } from "@/constants/theme";
+import { PRIORIDADES, type Prioridad } from "@/lib/priorities";
+
+const ROW_H = 56;
+const GAP = 8;
+const STEP = ROW_H + GAP;
+const SETTLE = { duration: 180 };
+
+/**
+ * «¿Qué te importa más?»: las preferencias del match en orden. Se arrastra cada fila desde su asa
+ * (mantener presionado un momento, para no pelear con el scroll). Con lector de pantalla: acciones
+ * «Subir» y «Bajar» en cada fila.
+ */
+export function PriorityList({ order, onChange }: { order: Prioridad[]; onChange: (next: Prioridad[]) => void }) {
+  const active = useSharedValue(-1); // índice de la fila que se arrastra (-1: ninguna)
+  const dragY = useSharedValue(0);
+
+  const move = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= order.length) return;
+    const next = [...order];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    onChange(next);
+  };
+
+  return (
+    <View style={{ height: order.length * STEP - GAP }}>
+      {order.map((key, i) => (
+        <Row key={key} prioridad={key} index={i} count={order.length} active={active} dragY={dragY} onMove={move} />
+      ))}
+    </View>
+  );
+}
+
+function Row({ prioridad, index, count, active, dragY, onMove }: { prioridad: Prioridad; index: number; count: number; active: SharedValue<number>; dragY: SharedValue<number>; onMove: (from: number, to: number) => void }) {
+  const info = PRIORIDADES.find((p) => p.key === prioridad)!;
+
+  const pan = usePanGesture({
+    activateAfterLongPress: 180,
+    onActivate: () => {
+      "worklet";
+      active.set(index);
+      dragY.set(0);
+    },
+    onUpdate: (e) => {
+      "worklet";
+      // Sin salirse de la lista
+      dragY.set(Math.min(Math.max(e.translationY, -index * STEP), (count - 1 - index) * STEP));
+    },
+    onFinalize: () => {
+      "worklet";
+      if (active.get() !== index) return;
+      const to = Math.min(Math.max(Math.round(index + dragY.get() / STEP), 0), count - 1);
+      active.set(-1);
+      dragY.set(0);
+      scheduleOnRN(onMove, index, to);
+    },
+  });
+
+  const style = useAnimatedStyle(() => {
+    const a = active.get();
+    if (a === index) return { top: index * STEP, zIndex: 2, transform: [{ translateY: dragY.get() }, { scale: 1.02 }], opacity: 0.96 };
+    let shift = 0;
+    if (a >= 0) {
+      const target = Math.min(Math.max(Math.round(a + dragY.get() / STEP), 0), count - 1);
+      if (a < index && index <= target) shift = -STEP;
+      else if (target <= index && index < a) shift = STEP;
+    }
+    return { top: index * STEP, zIndex: 1, transform: [{ translateY: withTiming(shift, SETTLE) }, { scale: 1 }], opacity: 1 };
+  });
+
+  return (
+    <Animated.View
+      style={[styles.row, style]}
+      accessible
+      accessibilityLabel={`${index + 1}. ${info.label}. ${info.hint}`}
+      accessibilityHint="Mantén presionada el asa y arrastra para cambiar su lugar"
+      accessibilityActions={[
+        ...(index > 0 ? [{ name: "increment", label: "Subir" }] : []),
+        ...(index < count - 1 ? [{ name: "decrement", label: "Bajar" }] : []),
+      ]}
+      onAccessibilityAction={(e) => onMove(index, e.nativeEvent.actionName === "increment" ? index - 1 : index + 1)}
+    >
+      <Text style={styles.rank}>{index + 1}</Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.label} numberOfLines={1}>{info.label}</Text>
+        <Text style={styles.hint} numberOfLines={1}>{info.hint}</Text>
+      </View>
+      <GestureDetector gesture={pan}>
+        <View style={styles.handle} hitSlop={8} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Svg width={14} height={20} viewBox="0 0 14 20">
+            {[4, 10, 16].map((y) => [3, 11].map((x) => <Circle key={`${x}-${y}`} cx={x} cy={y} r={1.6} fill={colors.textMuted} />))}
+          </Svg>
+        </View>
+      </GestureDetector>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: ROW_H,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingLeft: 14,
+    borderRadius: 14,
+    backgroundColor: colors.forestField,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
+  rank: { width: 22, fontFamily: fonts.black, fontSize: 18, color: colors.lime, textAlign: "center" },
+  label: { fontFamily: fonts.semibold, fontSize: 15, color: colors.offWhite },
+  hint: { marginTop: 2, fontFamily: fonts.light, fontSize: 12, color: colors.textMuted },
+  handle: { width: 48, height: ROW_H, alignItems: "center", justifyContent: "center" },
+});

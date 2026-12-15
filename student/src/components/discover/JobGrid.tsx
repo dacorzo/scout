@@ -11,7 +11,7 @@ const GAP = 8;
 const TILE_H = 196;
 
 /** Match tiers (CLAUDE.md): ≥ 85 high, 70–84 medium, < 70 low */
-const tierColor = (m: number) => (m >= 85 ? colors.lime : m >= 70 ? colors.amber : colors.placeholder);
+const tierColor = (m: number) => (m >= 70 ? colors.lime : m >= 50 ? colors.amber : colors.placeholder); // alta ≥ 70 · media 50–69 · baja ≤ 49
 
 /**
  * Grid mode: two columns of short, even tiles — company and ↗ on top, the title big at the

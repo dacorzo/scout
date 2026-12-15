@@ -1,6 +1,7 @@
 import { File as FsFile } from "expo-file-system";
 
 import type { RegisterDraft } from "@/components/register/draft";
+import type { Prioridad } from "@/lib/priorities";
 import { api, ApiError, supabase } from "@/lib/api";
 import { findJob, registerJobs, type Job, type Modality } from "@/lib/jobs";
 import type { Notif } from "@/lib/notifications";
@@ -38,6 +39,8 @@ export type Yo = {
   tipos_puesto: string[];
   modalidades: string[];
   ciudades_deseadas: Named[];
+  /** Versión 10: orden de importancia de sus preferencias para el match */
+  prioridades?: string[];
   habilidades: (Named & { tipo: "tecnica" | "blanda"; nivel: Nivel })[];
   experiencias: { id: number; organizacion: string; puesto: string; fecha_inicio: string; fecha_fin: string | null; descripcion: string | null }[];
   actividades: { id: number; titulo: string; organizacion: string | null; descripcion: string | null; fecha_inicio: string | null; fecha_fin: string | null }[];
@@ -54,7 +57,8 @@ type Tarjeta = {
   sueldo_maximo: string | null;
   sueldo_visible: boolean | null;
   empresa: { id: number; nombre: string; logo_url: string | null };
-  porcentaje_match: number;
+  /** null: la vacante no pide habilidades y el perfil no tiene preferencias (no hay con qué calcularlo) */
+  porcentaje_match: number | null;
 };
 
 type Ficha = Omit<Tarjeta, "porcentaje_match" | "empresa"> & {
@@ -70,7 +74,7 @@ type Ficha = Omit<Tarjeta, "porcentaje_match" | "empresa"> & {
   responsabilidades: string[];
   beneficios: string[];
   habilidades: { nombre: string; peso: "necesaria" | "suma_puntos"; la_tengo: boolean }[];
-  match: { porcentaje_match: number } | null;
+  match: { porcentaje_match: number | null } | null;
 };
 
 // ─── Session ─────────────────────────────────────────────────────────────────
@@ -109,6 +113,7 @@ export function profileFromYo(yo: Yo): Profile {
     bio: yo.bio ?? "",
     bioLong: yo.sobre_mi ?? "",
     intereses: yo.areas_interes.map((a) => a.nombre),
+    prioridades: (yo.prioridades ?? []) as Prioridad[],
     preferences: {
       tipoPuesto: yo.tipos_puesto.map((t) => TYPE[t] ?? t).join(" · "),
       modalidad: yo.modalidades.map((m) => MODE[m] ?? m).join(" · "),
@@ -407,7 +412,7 @@ export async function fetchFeed(): Promise<Job[]> {
   const jobs = await Promise.all(
     page.elementos.map(async (t) => {
       try {
-        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match);
+        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match ?? 0);
       } catch {
         return null;
       }
@@ -607,6 +612,8 @@ export async function saveProfile(prev: Profile, next: Profile): Promise<{ profi
     if (lost.length) warnings.push(`No pudimos guardar ${lost.length === 1 ? "la habilidad" : "las habilidades"} ${lost.join(", ")}. Intenta de nuevo.`);
     puts.push(api("/estudiante/perfil/habilidades", { method: "PUT", body: { habilidades } }));
   }
+  if (!same(next.prioridades ?? [], prev.prioridades ?? []))
+    puts.push(api("/estudiante/perfil/prioridades", { method: "PUT", body: { preferencias: next.prioridades ?? [] } }));
   await Promise.all(puts);
 
   await saveExperience(prev.experience, next.experience);
@@ -715,7 +722,7 @@ export async function fetchCompany(id: number): Promise<LiveCompany> {
   const jobs = await Promise.all(
     e.vacantes.map(async (t) => {
       try {
-        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match);
+        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match ?? 0);
       } catch {
         return null;
       }
@@ -743,7 +750,7 @@ export async function fetchCompany(id: number): Promise<LiveCompany> {
         title: t.titulo,
         mode: MODE[t.modalidad ?? "presencial"] ?? "Presencial",
         city: t.modalidad === "remoto" ? "" : t.ciudad?.nombre === "Ciudad de México" ? "CDMX" : (t.ciudad?.nombre ?? ""),
-        match: t.porcentaje_match,
+        match: t.porcentaje_match ?? 0,
       }))
       .sort((a, b) => b.match - a.match),
   };

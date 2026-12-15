@@ -8,6 +8,8 @@ from datetime import datetime
 
 from sqlalchemy import Connection, text
 
+from app.consultas import match as consultas_match
+from app.consultas.descubrir import A_LA_VISTA
 from app.consultas.postulaciones import COLUMNAS_PARA_ESTUDIANTE
 from app.consultas.vacantes import HOY_MX
 
@@ -42,11 +44,10 @@ def de_vacante(conexion: Connection, vacante_id: int, empresa_id: int, filtros: 
         ordenar = "p.creada_en DESC, p.id DESC"
     filas = conexion.execute(
         text(f"""
-            WITH m AS (SELECT estudiante_id, porcentaje_match, compatibilidad
+            WITH m AS (SELECT estudiante_id, {consultas_match.DE_LA_VISTA}
                          FROM match_estudiante_vacante WHERE vacante_id = :v)
             SELECT {COLUMNAS_PARA_RECLUTADOR}, {_ESTUDIANTE_EN_LISTA}, ep.dias_en_espera,
-                   COALESCE(m.porcentaje_match, 0) AS porcentaje_match,
-                   COALESCE(m.compatibilidad, 'baja') AS compatibilidad
+                   {consultas_match.columnas("m")}
               FROM postulacion p
               JOIN vacante v ON v.id = p.vacante_id
               {_JOIN_ESTUDIANTE}
@@ -80,12 +81,9 @@ def para_reclutador(conexion: Connection, postulacion_id: int, empresa_id: int) 
     if fila is None:
         return None
     # El match se pide con el estudiante y la vacante ya conocidos: así la vista se filtra antes (rápido).
-    m = conexion.execute(
-        text("SELECT porcentaje_match, compatibilidad FROM match_estudiante_vacante "
-             "WHERE estudiante_id = :e AND vacante_id = :v"),
-        {"e": fila["estudiante_id"], "v": fila["vacante_id"]}).mappings().one_or_none()
-    return {**fila, "porcentaje_match": m["porcentaje_match"] if m else 0,
-            "compatibilidad": m["compatibilidad"] if m else "baja"}
+    m = consultas_match.de_un_par(conexion, fila["estudiante_id"], fila["vacante_id"])
+    return {**fila, "match": m, "porcentaje_match": m["porcentaje_match"] if m else None,
+            "compatibilidad": m["compatibilidad"] if m else None}
 
 
 def marcar_revisada(conexion: Connection, postulacion_id: int) -> None:
@@ -168,12 +166,6 @@ def guardar_respuesta(conexion: Connection, postulacion_id: int, pregunta_id: in
                 ON CONFLICT (postulacion_id, pregunta_id)
                 DO UPDATE SET texto = EXCLUDED.texto, si_no = EXCLUDED.si_no, opcion_id = EXCLUDED.opcion_id"""),
         {"p": postulacion_id, "q": pregunta_id, "t": texto, "s": si_no, "o": opcion_id})
-
-
-def match_actual(conexion: Connection, estudiante_id, vacante_id: int) -> int | None:
-    return conexion.execute(
-        text("SELECT porcentaje_match FROM match_estudiante_vacante WHERE estudiante_id = :e AND vacante_id = :v"),
-        {"e": estudiante_id, "v": vacante_id}).scalar_one_or_none()
 
 
 # --- Entrevistas ---------------------------------------------------------------------------
@@ -309,8 +301,11 @@ def del_estudiante_lista(conexion: Connection, estudiante_id, estado: str | None
     filas = conexion.execute(
         text(f"""
             SELECT {COLUMNAS_PARA_ESTUDIANTE}, v.titulo AS vacante_titulo, v.estado::text AS vacante_estado,
-                   e.id AS empresa_id, e.nombre AS empresa_nombre, e.logo_ruta AS empresa_logo_ruta
+                   e.id AS empresa_id, e.nombre AS empresa_nombre, e.logo_ruta AS empresa_logo_ruta,
+                   {consultas_match.columnas("m", cuando=A_LA_VISTA)}
               FROM postulacion p JOIN vacante v ON v.id = p.vacante_id JOIN empresa e ON e.id = v.empresa_id
+              LEFT JOIN LATERAL (SELECT {consultas_match.DE_LA_VISTA} FROM match_estudiante_vacante mv
+                                  WHERE mv.estudiante_id = p.estudiante_id AND mv.vacante_id = p.vacante_id) m ON true
              WHERE p.estudiante_id = :est
                AND (CAST(:estado AS text) IS NULL OR p.estado = CAST(:estado AS estado_postulacion))
                AND (CAST(:despues_fecha AS timestamptz) IS NULL
