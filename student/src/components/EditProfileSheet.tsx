@@ -1,7 +1,8 @@
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useEffect, useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import { GestureDetector, GestureHandlerRootView, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,7 +41,7 @@ const initialsOf = (name: string) => {
  */
 export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdit; onClose: () => void; onSave: (v: ProfileEdit) => void }) {
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height } = useFrameDimensions();
 
   // ── Form state (a copy of the profile) ──
   const p = value.profile;

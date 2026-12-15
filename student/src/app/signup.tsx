@@ -7,7 +7,7 @@ import { Eye, EyeOff } from "@/components/icons";
 import { Text } from "@/components/Text";
 import { Checkbox, Divider, EMAIL_RE, Field, FieldError, PrimaryButton, Progress, SocialButtons } from "@/components/ui";
 import { colors, fonts, type } from "@/constants/theme";
-import { authMessage, supabase } from "@/lib/auth";
+import { authMessage, supabase, WEB_URL } from "@/lib/auth";
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
 const MIN_PW = 8;
@@ -53,7 +53,7 @@ export default function Signup() {
     setTried(true);
     if (!ready || !emailOk || !pwOk) return;
     run(async () => {
-      const { data, error: e } = await supabase.auth.signUp({ email: email.trim(), password: pw });
+      const { data, error: e } = await supabase.auth.signUp({ email: email.trim(), password: pw, options: WEB_URL ? { emailRedirectTo: WEB_URL } : undefined });
       if (e) throw new Error(authMessage(e.message));
       // Supabase answers an existing email with a user that has no identities
       if (data.user && data.user.identities?.length === 0) throw new Error("Ya existe una cuenta con este correo. Inicia sesión.");

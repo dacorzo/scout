@@ -1,6 +1,7 @@
 import { Tabs } from "expo-router";
 import { useEffect } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
+import { showAlert } from "@/lib/alert";
 
 import { BottomNav, type Tab } from "@/components/BottomNav";
 import { colors } from "@/constants/theme";
@@ -16,7 +17,7 @@ export default function TabsLayout() {
   const { error } = useStudent();
   useEffect(() => {
     if (!error) return;
-    Alert.alert("No se pudo enviar", error);
+    showAlert("No se pudo enviar", error);
     store.clearError();
   }, [error]);
 

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { SplashOverlay } from "@/components/SplashOverlay";
+import { WebFrame } from "@/components/WebFrame";
 import { colors } from "@/constants/theme";
 
 // Keep the native splash (real builds) up until our in-app splash is on screen
@@ -27,9 +28,12 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.forest }}>
       <StatusBar style="light" />
-      {/* Screens wait for the fonts, so text never flashes in the system font */}
-      {ready && <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.forest } }} />}
-      {!splashDone && <SplashOverlay ready={ready} onDone={() => setSplashDone(true)} />}
+      {/* In a wide browser window: a centred phone-width column (nothing changes on the phone) */}
+      <WebFrame>
+        {/* Screens wait for the fonts, so text never flashes in the system font */}
+        {ready && <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.forest } }} />}
+        {!splashDone && <SplashOverlay ready={ready} onDone={() => setSplashDone(true)} />}
+      </WebFrame>
     </GestureHandlerRootView>
   );
 }

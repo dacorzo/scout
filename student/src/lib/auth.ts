@@ -1,6 +1,21 @@
 import { supabase } from "@/lib/api";
 import { fetchActivity, fetchDocuments, fetchFeed, fetchNotifications, fetchViews, profileFromYo, signOut, whereTo, type Yo } from "@/lib/live";
 import { store } from "@/lib/student-store";
+import { Platform } from "react-native";
+
+/**
+ * Address of the student app in a browser (EXPO_PUBLIC_WEB_URL). Links in Supabase's emails
+ * (confirm the account, reset the password) always open there, also when asked from the phone.
+ * Without it, a browser uses its own address and the phone leaves it to Supabase's Site URL.
+ */
+export const WEB_URL: string | undefined =
+  process.env.EXPO_PUBLIC_WEB_URL?.replace(/\/$/, "") || (Platform.OS === "web" && typeof window !== "undefined" ? window.location.origin : undefined);
+
+/** "¿Olvidaste tu contraseña?": Supabase emails a link that opens /restablecer */
+export async function requestPasswordReset(email: string) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, WEB_URL ? { redirectTo: `${WEB_URL}/restablecer` } : undefined);
+  if (error) throw new Error(authMessage(error.message));
+}
 
 /**
  * Real accounts. After Supabase signs someone in, the backend decides where they go:

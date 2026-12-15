@@ -9,7 +9,7 @@ Rama `publicar` (desde `origin/main` 843cd6d).
 
 ## Etapas
 - [x] 0. Ubicarse — commit «Publicar etapa 0»
-- [ ] 1. Estudiante en navegador
+- [x] 1. Estudiante en navegador — commit «Publicar etapa 1» (subidas con File en navegador, lib/alert.ts + AlertHost, WebFrame 430 px, /restablecer, emailRedirectTo, student/.env.example). Revisado en navegador: columna a 1280, error de «¿Olvidaste…?» sin correo, /restablecer con enlace vencido. Prueba completa en etapa 4.
 - [ ] 2. Aviso de que está prendiendo
 - [ ] 3. render.yaml
 - [ ] 4. Prueba de punta a punta

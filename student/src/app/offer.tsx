@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { showAlert } from "@/lib/alert";
 import Animated, { Easing, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -239,7 +240,7 @@ function LiveOfferScreen() {
       }
       else load();
     } catch (e) {
-      Alert.alert("No pudimos mandar tu respuesta", errorMessage(e));
+      showAlert("No pudimos mandar tu respuesta", errorMessage(e));
     } finally {
       setBusy(false);
     }

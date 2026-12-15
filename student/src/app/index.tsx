@@ -1,7 +1,8 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -61,7 +62,7 @@ export default function Welcome() {
   };
 
 
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useFrameDimensions();
   const insets = useSafeAreaInsets();
   const [textBottom, setTextBottom] = useState(0); // where the logo + heading + subtitle block ends
 

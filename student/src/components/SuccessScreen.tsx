@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import Animated, { LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -34,7 +35,7 @@ export function SuccessScreen({
   style?: StyleProp<ViewStyle>;
 }) {
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height } = useFrameDimensions();
   // 422pt illustration area with a 300pt badge; shorter phones scale it down
   const area = Math.min(422, height * 0.5);
   const art = Math.min(300, area - 16 - insets.top, height * 0.36);

@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { showAlert } from "@/lib/alert";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -272,7 +273,7 @@ export default function Discover() {
               exiting={exiting}
               onSwipe={swipe}
               canSuperLike={superLikesLeft(student) > 0}
-              onNoSuperLikes={() => Alert.alert("Sin Super likes esta semana", `Ya usaste tus ${SUPER_LIKES_PER_WEEK} Super likes de esta semana. Puedes guardar la vacante o mostrar interés sin prioridad.`)}
+              onNoSuperLikes={() => showAlert("Sin Super likes esta semana", `Ya usaste tus ${SUPER_LIKES_PER_WEEK} Super likes de esta semana. Puedes guardar la vacante o mostrar interés sin prioridad.`)}
               onSuperLike={() => jobs[index] && setStarJob(jobs[index])}
               onExited={exited}
               onOpen={openJob}
