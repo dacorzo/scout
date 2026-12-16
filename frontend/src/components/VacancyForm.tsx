@@ -223,7 +223,6 @@ export default function VacancyForm({ id }: { id?: number }) {
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ tone: "ok" | "error" | "warn"; text: ReactNode } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [tipoNueva, setTipoNueva] = useState<"tecnica" | "blanda">("tecnica");
   const serverRef = useRef<Vacante | null>(null);
   const creando = useRef<Promise<Vacante> | null>(null);
   const [veniaDePublicar] = useState(() => !!sp.get("publicar"));
@@ -462,7 +461,7 @@ export default function VacancyForm({ id }: { id?: number }) {
               <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
                 {step === 1 && <Paso1 f={f} set={set} err={err} />}
                 {step === 2 && <Paso2 f={f} set={set} err={err} />}
-                {step === 3 && <Paso3 f={f} set={set} err={err} tipoNueva={tipoNueva} setTipoNueva={setTipoNueva} />}
+                {step === 3 && <Paso3 f={f} set={set} err={err} />}
                 {step === 4 && <Paso4 f={f} set={set} err={err} id={server?.id} />}
                 {step === 5 && <Paso5 f={f} set={set} err={err} bloqueadas={bloqueadas} />}
               </div>
@@ -752,9 +751,10 @@ function Imprescindible({ label, on, onChange }: { label: string; on: boolean; o
 
 const NIVELES: [NivelHabilidad, string][] = [["basico", "Básico"], ["conoce", "Intermedio"], ["domina", "Avanzado"]];
 
-function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva: "tecnica" | "blanda"; setTipoNueva: (t: "tecnica" | "blanda") => void }) {
-  const proponer = async (nombre: string): Promise<Opcion> => {
-    const h = await api<{ id: number; nombre: string; aprobada: boolean }>("/catalogos/habilidades", { method: "POST", body: { nombre, tipo: tipoNueva } });
+function Paso3({ f, set, err }: PasoProps) {
+  // Una habilidad que no existe se agrega como técnica o blanda desde la misma lista
+  const proponer = async (nombre: string, tipo = "tecnica"): Promise<Opcion> => {
+    const h = await api<{ id: number; nombre: string; aprobada: boolean }>("/catalogos/habilidades", { method: "POST", body: { nombre, tipo } });
     return { id: h.id, nombre: h.nombre, detalle: h.aprobada ? undefined : "propuesta, en revisión" };
   };
   const listas = { necesarias: f.necesarias, suman: f.suman };
@@ -793,7 +793,7 @@ function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva
           <span style={{ fontSize: 12, opacity: 0.6 }}>{items.length}</span>
         </div>
         <div style={{ marginTop: 14 }}>
-          <CatalogPicker id={`vf-${lista}`} catalogo="habilidades" value={[]} onChange={agregar(lista)} placeholder="Agregar skill" onCreate={proponer} dark={dark} invalid={dark && !!err("habilidades")} />
+          <CatalogPicker id={`vf-${lista}`} catalogo="habilidades" value={[]} onChange={agregar(lista)} placeholder="Agregar skills" onCreate={proponer} createTipos={[["tecnica", "técnica"], ["blanda", "blanda"]]} keepOpen excluir={[...f.necesarias, ...f.suman].map((h) => h.id)} dark={dark} invalid={dark && !!err("habilidades")} />
         </div>
         <ul ref={sort.listRef(lista)} style={{ margin: "12px 0 0", padding: `0 0 ${sort.listPad(lista)}px`, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, minHeight: 50, transition: "padding 200ms cubic-bezier(.2,.8,.2,1)" }}>
           {items.map((h, i) => (
@@ -842,11 +842,6 @@ function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva
         {columna("necesarias")}
         {columna("suman")}
       </div>
-      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend style={labelStyle}>Si agregas una habilidad que no está en la lista, es</legend>
-        <Toggle label="Tipo de habilidad nueva" options={[["tecnica", "Técnica"], ["blanda", "Blanda"]]} value={tipoNueva} onChange={setTipoNueva} />
-        <p style={helper}>Las habilidades nuevas las revisa Scout; mientras, sólo las ve tu empresa.</p>
-      </fieldset>
     </>
   );
 }

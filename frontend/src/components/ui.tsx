@@ -211,6 +211,8 @@ async function buscarEn(catalogo: string, texto: string, extra = ""): Promise<Op
 /**
  * Lista desplegable con buscador. `multiple`: chips; si no, un solo valor.
  * `onCreate`: ofrece «Agregar “…”» cuando no hay coincidencia exacta (sólo donde el backend lo permite).
+ * `createTipos`: una opción de «Agregar» por tipo (p. ej. técnica / blanda); el tipo llega a `onCreate`.
+ * `keepOpen`: para agregar varios seguidos (un solo valor que se va pasando a `onChange`): no cierra la lista al elegir.
  */
 export function CatalogPicker({
   id,
@@ -222,6 +224,9 @@ export function CatalogPicker({
   max,
   placeholder = "Escribe para buscar",
   onCreate,
+  createTipos,
+  keepOpen,
+  excluir,
   invalid,
   disabled,
   dark,
@@ -234,7 +239,11 @@ export function CatalogPicker({
   multiple?: boolean;
   max?: number;
   placeholder?: string;
-  onCreate?: (nombre: string) => Promise<Opcion>;
+  onCreate?: (nombre: string, tipo?: string) => Promise<Opcion>;
+  createTipos?: [string, string][];
+  keepOpen?: boolean;
+  /** Ids que no se ofrecen (ya elegidos en otro lado) */
+  excluir?: number[];
   invalid?: boolean;
   disabled?: boolean;
   /** Para los formularios de fondo verde (registro) */
@@ -243,8 +252,13 @@ export function CatalogPicker({
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Opcion[]>([]);
+  const [buscadoPara, setBuscadoPara] = useState<string | null>(null);   // el texto de los resultados que hay
+  const pickRef = useRef<(o: Opcion) => void>(() => {});
+  const ocultos = useRef<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // Enter mientras todavía busca: se elige la coincidencia exacta en cuanto llegan los resultados
+  const enterPending = useRef(false);
   const wrap = useRef<HTMLDivElement>(null);
   const listId = `${id}-lista`;
   const full = !!max && value.length >= max;
@@ -255,8 +269,22 @@ export function CatalogPicker({
     const t = setTimeout(() => {
       setBusy(true);
       buscarEn(catalogo, text, extra)
-        .then((r) => alive && setItems(r))
-        .catch(() => alive && setItems([]))
+        .then((r) => {
+          if (!alive) return;
+          setItems(r);
+          setBuscadoPara(text);
+          if (enterPending.current) {
+            enterPending.current = false;
+            const igual = r.find((o) => o.nombre.toLowerCase() === text.trim().toLowerCase() && !ocultos.current.includes(o.id));
+            if (igual) pickRef.current(igual);
+          }
+        })
+        .catch(() => {
+          if (!alive) return;
+          setItems([]);
+          setBuscadoPara(text);
+          enterPending.current = false;
+        })
         .finally(() => alive && setBusy(false));
     }, 200);
     return () => {
@@ -284,12 +312,13 @@ export function CatalogPicker({
     } else {
       onChange([o]);
       setText("");
-      setOpen(false);
+      if (!keepOpen) setOpen(false);
     }
   };
 
+  const buscando = open && buscadoPara !== text;
   const exact = items.some((i) => i.nombre.toLowerCase() === text.trim().toLowerCase());
-  const create = async () => {
+  const create = async (tipo?: string) => {
     if (!onCreate || !text.trim()) return;
     if (multiple && full) {
       setMsg(`Puedes elegir hasta ${max}. Quita uno para agregar otro.`);
@@ -297,7 +326,7 @@ export function CatalogPicker({
     }
     setBusy(true);
     try {
-      pick(await onCreate(text.trim()));
+      pick(await onCreate(text.trim(), tipo));
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "No pudimos agregarlo.");
     } finally {
@@ -305,7 +334,11 @@ export function CatalogPicker({
     }
   };
 
-  const shown = items.filter((i) => !value.some((v) => v.id === i.id));
+  const shown = items.filter((i) => !value.some((v) => v.id === i.id) && !excluir?.includes(i.id));
+  useEffect(() => {
+    pickRef.current = pick;
+    ocultos.current = [...value.map((v) => v.id), ...(excluir ?? [])];
+  });
   return (
     <div ref={wrap} style={{ position: "relative" }}>
       {multiple && value.length > 0 && (
@@ -332,14 +365,19 @@ export function CatalogPicker({
         value={!multiple && !open && value[0] ? value[0].nombre : text}
         placeholder={full ? `Ya elegiste ${max}` : !multiple && value[0] ? value[0].nombre : placeholder}
         onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
         onChange={(e) => {
           setText(e.target.value);
           setOpen(true);
+          enterPending.current = false;
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            if (shown[0] && shown[0].nombre.toLowerCase() === text.trim().toLowerCase()) pick(shown[0]);
+            const igual = shown.find((o) => o.nombre.toLowerCase() === text.trim().toLowerCase());
+            if (busy || buscando) enterPending.current = true;
+            else if (igual) pick(igual);
+            else if (onCreate && !createTipos && text.trim() && !exact) create();
           }
           if (e.key === "Escape") setOpen(false);
         }}
@@ -365,12 +403,16 @@ export function CatalogPicker({
               </button>
             </li>
           ))}
-          {onCreate && text.trim() && !exact && !busy && (
-            <li>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={create} className="ui-opt" style={{ width: "100%", textAlign: "left", padding: "8px 10px", border: 0, borderRadius: 8, background: "transparent", fontSize: 14, fontWeight: 700, color: C.dark }}>
-                Agregar «{text.trim()}» (queda en revisión de Scout)
-              </button>
-            </li>
+          {onCreate && text.trim() && !exact && !busy &&
+            (createTipos ?? [["", ""]]).map(([tipo, etiqueta]) => (
+              <li key={tipo || "uno"}>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => create(tipo || undefined)} className="ui-opt" style={{ width: "100%", textAlign: "left", padding: "8px 10px", border: 0, borderRadius: 8, background: "transparent", fontSize: 14, fontWeight: 700, color: C.dark }}>
+                  Agregar «{text.trim()}»{etiqueta ? <span style={{ fontWeight: 400 }}> · {etiqueta}</span> : " (queda en revisión de Scout)"}
+                </button>
+              </li>
+            ))}
+          {onCreate && createTipos && text.trim() && !exact && !busy && (
+            <li style={{ padding: "4px 10px 6px", fontSize: 11, color: C.muted }}>Las nuevas las revisa Scout; mientras, sólo las ve tu empresa.</li>
           )}
         </ul>
       )}
