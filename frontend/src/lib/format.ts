@@ -100,6 +100,8 @@ export const CAMPO_VACANTE: Record<string, string> = {
   tipo: "el tipo de puesto",
   ciudad_id: "la ciudad",
   fecha_limite: "la fecha límite",
+  sueldo_minimo: "el sueldo mínimo",
+  sueldo_maximo: "el sueldo máximo",
 };
 
 /** "Ciudad de México · Híbrido · Prácticas", sólo con lo que la vacante sí tiene. */

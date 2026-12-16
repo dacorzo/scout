@@ -126,6 +126,12 @@ export type VacanteEnLista = {
   fecha_limite: string | null;
   candidato_ideal: string | null;
   semestre_minimo: number | null;
+  /** Versión 11: sólo cuenta para el match si es imprescindible. */
+  semestre_minimo_imprescindible?: boolean;
+  promedio_minimo?: number | null;
+  promedio_minimo_imprescindible?: boolean;
+  solo_carreras_preferidas?: boolean;
+  solo_universidades_preferidas?: boolean;
   descripcion: string | null;
   cultura: string | null;
   duracion_meses: number | null;
@@ -146,10 +152,13 @@ export type Pregunta = {
   opciones: { id: number; orden: number; texto: string }[];
 };
 
+/** basico = Básico, conoce = Intermedio, domina = Avanzado (como en el perfil del estudiante). */
+export type NivelHabilidad = "basico" | "conoce" | "domina";
+
 export type Vacante = VacanteEnLista & {
   carreras: Ref[];
   universidades: (Ref & { siglas: string | null })[];
-  habilidades: (Ref & { tipo: "tecnica" | "blanda"; peso: "necesaria" | "suma_puntos"; orden: number })[];
+  habilidades: (Ref & { tipo: "tecnica" | "blanda"; peso: "necesaria" | "suma_puntos"; orden: number; nivel_requerido?: NivelHabilidad })[];
   responsabilidades: string[];
   beneficios: string[];
   preguntas: Pregunta[];

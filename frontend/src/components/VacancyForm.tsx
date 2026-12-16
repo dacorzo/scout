@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api, apiAll, ApiError, errorMessage, fieldErrors } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { CAMPO_VACANTE, DOCUMENTO, fecha, hoyMx, iniciales, MODALIDAD, sueldo, TIPO_PUESTO } from "@/lib/format";
-import type { Modalidad, TipoDocumento, TipoPregunta, TipoPuesto, Vacante } from "@/lib/types";
+import type { Modalidad, NivelHabilidad, TipoDocumento, TipoPregunta, TipoPuesto, Vacante } from "@/lib/types";
 import { Btn, C, CatalogPicker, ErrorBox, Loading, Notice, type Opcion } from "@/components/ui";
 import { useSortable } from "@/components/useSortable";
 
@@ -44,10 +44,18 @@ type F = {
   limite: string;
   ideal: string;
   semestre: number | null;
+  promedio: string;
+  // Versión 11: qué requisitos son imprescindibles (sin cumplirlos, 0 % y no ven la vacante)
+  semImp: boolean;
+  promImp: boolean;
+  soloCarreras: boolean;
+  soloUnis: boolean;
   carreras: Opcion[];
   universidades: Opcion[];
   necesarias: Opcion[];
   suman: Opcion[];
+  /** Nivel que pide por habilidad (id → nivel); sin entrada = Básico. */
+  niveles: Record<number, NivelHabilidad>;
   descripcion: string;
   responsabilidades: string;
   beneficios: string;
@@ -63,7 +71,10 @@ const nuevaQ = (): Q => ({ key: `q${++qk}`, texto: "", tipo: "texto_libre", priv
 function vacio(cultura: string): F {
   return {
     titulo: "", departamento: "", area: [], modalidad: null, ciudad: [], colonia: "", tipo: null, horas: "", smin: "", smax: "", svisible: true,
-    duracion: "", inicio: "", limite: "", ideal: "", semestre: null, carreras: [], universidades: [], necesarias: [], suman: [],
+    duracion: "", inicio: "", limite: "", ideal: "", semestre: null, promedio: "",
+    // TODO(decisión 2.1): ¿semestre y promedio imprescindibles por omisión? Hoy empiezan apagados (igual que la base).
+    semImp: false, promImp: false, soloCarreras: false, soloUnis: false,
+    carreras: [], universidades: [], necesarias: [], suman: [], niveles: {},
     descripcion: "", responsabilidades: "", beneficios: "", cultura, documentos: [], preguntas: [],
   };
 }
@@ -86,6 +97,12 @@ function toForm(v: Vacante): F {
     limite: v.fecha_limite ?? "",
     ideal: v.candidato_ideal ?? "",
     semestre: v.semestre_minimo,
+    promedio: v.promedio_minimo == null ? "" : String(Number(v.promedio_minimo)),
+    semImp: v.semestre_minimo_imprescindible ?? false,
+    promImp: v.promedio_minimo_imprescindible ?? false,
+    soloCarreras: v.solo_carreras_preferidas ?? false,
+    soloUnis: v.solo_universidades_preferidas ?? false,
+    niveles: Object.fromEntries(v.habilidades.map((h) => [h.id, h.nivel_requerido ?? "basico"])),
     carreras: v.carreras.map((c) => ({ id: c.id, nombre: c.nombre })),
     universidades: v.universidades.map((u) => ({ id: u.id, nombre: u.nombre, detalle: u.siglas ?? undefined })),
     necesarias: v.habilidades.filter((h) => h.peso === "necesaria").sort((a, b) => a.orden - b.orden).map((h) => ({ id: h.id, nombre: h.nombre })),
@@ -120,6 +137,11 @@ function datos(f: F): Record<string, unknown> {
     fecha_limite: f.limite || null,
     candidato_ideal: t(f.ideal),
     semestre_minimo: f.semestre,
+    semestre_minimo_imprescindible: f.semImp,
+    promedio_minimo: n(f.promedio),
+    promedio_minimo_imprescindible: f.promImp,
+    solo_carreras_preferidas: f.soloCarreras,
+    solo_universidades_preferidas: f.soloUnis,
     descripcion: t(f.descripcion),
     cultura: t(f.cultura),
     duracion_meses: n(f.duracion),
@@ -132,7 +154,12 @@ function listas(f: F): Record<string, unknown> {
   return {
     carreras: { ids: f.carreras.map((c) => c.id) },
     universidades: { ids: f.universidades.map((u) => u.id) },
-    habilidades: { habilidades: [...f.necesarias.map((h) => ({ habilidad_id: h.id, peso: "necesaria" })), ...f.suman.map((h) => ({ habilidad_id: h.id, peso: "suma_puntos" }))] },
+    habilidades: {
+      habilidades: [
+        ...f.necesarias.map((h) => ({ habilidad_id: h.id, peso: "necesaria", nivel_requerido: f.niveles[h.id] ?? "basico" })),
+        ...f.suman.map((h) => ({ habilidad_id: h.id, peso: "suma_puntos", nivel_requerido: f.niveles[h.id] ?? "basico" })),
+      ],
+    },
     responsabilidades: { textos: lineas(f.responsabilidades) },
     beneficios: { textos: lineas(f.beneficios) },
     preguntas: {
@@ -147,7 +174,8 @@ function listas(f: F): Record<string, unknown> {
 /** A qué paso pertenece cada campo que puede marcar el backend. */
 function pasoDe(campo: string): Step {
   const c = campo.split(".")[0];
-  if (["candidato_ideal", "semestre_minimo", "carreras", "universidades", "ids"].includes(c)) return 2;
+  if (["candidato_ideal", "semestre_minimo", "semestre_minimo_imprescindible", "promedio_minimo", "promedio_minimo_imprescindible",
+       "solo_carreras_preferidas", "solo_universidades_preferidas", "carreras", "universidades", "ids"].includes(c)) return 2;
   if (c === "habilidades") return 3;
   if (["descripcion", "responsabilidades", "beneficios", "cultura", "textos"].includes(c)) return 4;
   if (["preguntas", "documentos"].includes(c)) return 5;
@@ -610,17 +638,17 @@ function Paso1({ f, set, err }: PasoProps) {
             <span aria-hidden style={{ position: "absolute", right: 14, top: 14, fontSize: 13, color: C.muted, pointerEvents: "none", lineHeight: 1.2 }}>hrs/semana</span>
           </div>
         </Campo>
-        <Campo label="Rango de sueldo · MXN/mes" error={err("sueldo_minimo", "sueldo_maximo")}>
+        <Campo label="Rango de sueldo · MXN/mes" error={err("sueldo_minimo", "sueldo_maximo")} hint={f.svisible ? "Obligatorio para publicar." : "Los estudiantes que valoran el sueldo podrían verte con menos compatibilidad."}>
           <div className="vf-2" style={{ gap: 10 }}>
-            <input aria-label="Sueldo mínimo" className="pv-in pv-num" type="number" inputMode="numeric" min={0} step={500} value={f.smin} onChange={(e) => set("smin", e.target.value)} placeholder="Mínimo" style={bad(err("sueldo_minimo"))} />
-            <input aria-label="Sueldo máximo" className="pv-in pv-num" type="number" inputMode="numeric" min={0} step={500} value={f.smax} onChange={(e) => set("smax", e.target.value)} placeholder="Máximo" style={bad(err("sueldo_maximo"))} />
+            <input aria-label="Sueldo mínimo" className="pv-in pv-num" type="number" inputMode="numeric" required min={1} step={500} value={f.smin} onChange={(e) => set("smin", e.target.value)} placeholder="Mínimo" style={bad(err("sueldo_minimo"))} />
+            <input aria-label="Sueldo máximo" className="pv-in pv-num" type="number" inputMode="numeric" required min={1} step={500} value={f.smax} onChange={(e) => set("smax", e.target.value)} placeholder="Máximo" style={bad(err("sueldo_maximo"))} />
           </div>
           <label style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
             <input type="checkbox" checked={!f.svisible} onChange={(e) => set("svisible", !e.target.checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
             <span aria-hidden style={{ width: 16, height: 16, boxSizing: "border-box", borderRadius: 3, border: `1.5px solid ${!f.svisible ? C.forest : "#c9c9c3"}`, background: !f.svisible ? C.forest : "#fff", color: C.lime, fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
               {!f.svisible ? "✓" : ""}
             </span>
-            No mostrar el sueldo a los estudiantes
+            No mostrar sueldo a estudiantes
           </label>
         </Campo>
       </div>
@@ -653,31 +681,76 @@ function Paso1({ f, set, err }: PasoProps) {
 
 function Paso2({ f, set, err }: PasoProps) {
   const stepBtn: CSSProperties = { width: 36, height: 44, border: 0, background: "#fff", fontFamily: "inherit", fontSize: 18, color: C.ink, cursor: "pointer" };
+  // Los imprescindibles que de verdad cuentan (con algo que pedir)
+  const activos = [f.semImp && f.semestre !== null, f.promImp && f.promedio.trim() !== "", f.soloCarreras && f.carreras.length > 0, f.soloUnis && f.universidades.length > 0].filter(Boolean).length;
+  const ayuda = (on: boolean, vacio: boolean, que: string) =>
+    on ? (vacio ? `Agrega ${que} para que cuente.` : "Si lo activas, solo verán esta vacante quienes cumplan.") : "Solo informativo: se muestra en la vacante, pero no cambia la compatibilidad.";
   return (
     <>
       <Campo label="Candidato ideal" htmlFor="vf-ideal" error={err("candidato_ideal")}>
         <textarea id="vf-ideal" className="pv-in" rows={3} value={f.ideal} onChange={(e) => set("ideal", e.target.value)} placeholder="Ej. Buscamos a alguien curioso, con ganas de aprender y experiencia básica en Python" style={bad(err("candidato_ideal"))} />
       </Campo>
-      <Campo label="Universidades preferidas" htmlFor="vf-unis" error={err("universidades")} hint="Dejar vacío para aceptar cualquier universidad. Si no encuentras una, déjalo vacío: por ahora sólo Scout puede agregar universidades.">
-        <CatalogPicker id="vf-unis" catalogo="universidades" multiple max={30} value={f.universidades} onChange={(v) => set("universidades", v)} placeholder="Busca una universidad o sus siglas" invalid={!!err("universidades")} />
-      </Campo>
-      <Campo label="Semestre mínimo" error={err("semestre_minimo")}>
-        <div style={{ display: "inline-flex", border: `1px solid ${C.border}`, borderRadius: 6, overflow: "hidden" }}>
-          <button type="button" aria-label="Menos" onClick={() => set("semestre", f.semestre && f.semestre > 1 ? f.semestre - 1 : null)} disabled={f.semestre === null} style={{ ...stepBtn, opacity: f.semestre === null ? 0.35 : 1 }}>−</button>
-          <span aria-live="polite" style={{ minWidth: 110, height: 44, boxSizing: "border-box", borderLeft: `1px solid ${C.border}`, borderRight: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 600, background: "#fff" }}>
-            {f.semestre ? `${f.semestre}.º semestre` : "Cualquiera"}
-          </span>
-          <button type="button" aria-label="Más" onClick={() => set("semestre", Math.min(12, (f.semestre ?? 0) + 1))} disabled={(f.semestre ?? 0) >= 12} style={{ ...stepBtn, opacity: (f.semestre ?? 0) >= 12 ? 0.35 : 1 }}>+</button>
+      <div role="status" aria-live="polite" style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+        <span style={labelStyle}>Requisitos imprescindibles · {activos}</span>
+        {/* TODO(decisión 2.2): ¿más de 3 debería impedir publicar? Hoy sólo avisa. */}
+        {activos > 3 && <span style={{ fontSize: 12, color: "#8a5d00" }}>Más de 3 requisitos imprescindibles reduce mucho tus candidatos.</span>}
+      </div>
+      <div className="vf-2">
+        <Campo label="Semestre mínimo" error={err("semestre_minimo", "semestre_minimo_imprescindible")} hint={ayuda(f.semImp, f.semestre === null, "un semestre")}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+            <div style={{ display: "inline-flex", border: `1px solid ${C.border}`, borderRadius: 6, overflow: "hidden" }}>
+              <button type="button" aria-label="Menos" onClick={() => set("semestre", f.semestre && f.semestre > 1 ? f.semestre - 1 : null)} disabled={f.semestre === null} style={{ ...stepBtn, opacity: f.semestre === null ? 0.35 : 1 }}>−</button>
+              <span aria-live="polite" style={{ minWidth: 110, height: 44, boxSizing: "border-box", borderLeft: `1px solid ${C.border}`, borderRight: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 400, background: "#fff" }}>
+                {f.semestre ? `${f.semestre}.º semestre` : "Cualquiera"}
+              </span>
+              <button type="button" aria-label="Más" onClick={() => set("semestre", Math.min(12, (f.semestre ?? 0) + 1))} disabled={(f.semestre ?? 0) >= 12} style={{ ...stepBtn, opacity: (f.semestre ?? 0) >= 12 ? 0.35 : 1 }}>+</button>
+            </div>
+            <Imprescindible label="Semestre mínimo imprescindible" on={f.semImp} onChange={(v) => set("semImp", v)} />
+          </div>
+        </Campo>
+        <Campo label="Promedio mínimo" htmlFor="vf-promedio" error={err("promedio_minimo", "promedio_minimo_imprescindible")} hint={ayuda(f.promImp, f.promedio.trim() === "", "un promedio")}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+            <input id="vf-promedio" className="pv-in pv-num" type="number" inputMode="decimal" min={0} max={10} step={0.1} value={f.promedio} onChange={(e) => set("promedio", e.target.value)} placeholder="Ej. 8.5" style={{ width: 110, ...bad(err("promedio_minimo")) }} />
+            <Imprescindible label="Promedio mínimo imprescindible" on={f.promImp} onChange={(v) => set("promImp", v)} />
+          </div>
+        </Campo>
+      </div>
+      <Campo label="Universidades preferidas" htmlFor="vf-unis" error={err("universidades", "solo_universidades_preferidas")} hint={<>{ayuda(f.soloUnis, f.universidades.length === 0, "al menos una universidad")} Dejar vacío para aceptar cualquier universidad; por ahora sólo Scout puede agregar universidades.</>}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <CatalogPicker id="vf-unis" catalogo="universidades" multiple max={30} value={f.universidades} onChange={(v) => set("universidades", v)} placeholder="Busca una universidad o sus siglas" invalid={!!err("universidades")} />
+          </div>
+          <Imprescindible label="Universidades imprescindibles" on={f.soloUnis} onChange={(v) => set("soloUnis", v)} />
         </div>
       </Campo>
-      <Campo label="Carreras preferidas" htmlFor="vf-carreras" error={err("carreras")} hint="Dejar vacío para aceptar cualquier carrera.">
-        <CatalogPicker id="vf-carreras" catalogo="carreras" multiple max={30} value={f.carreras} onChange={(v) => set("carreras", v)} placeholder="Busca una carrera" invalid={!!err("carreras")} />
+      <Campo label="Carreras preferidas" htmlFor="vf-carreras" error={err("carreras", "solo_carreras_preferidas")} hint={<>{ayuda(f.soloCarreras, f.carreras.length === 0, "al menos una carrera")} Dejar vacío para aceptar cualquier carrera.</>}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <CatalogPicker id="vf-carreras" catalogo="carreras" multiple max={30} value={f.carreras} onChange={(v) => set("carreras", v)} placeholder="Busca una carrera" invalid={!!err("carreras")} />
+          </div>
+          <Imprescindible label="Carreras imprescindibles" on={f.soloCarreras} onChange={(v) => set("soloCarreras", v)} />
+        </div>
       </Campo>
     </>
   );
 }
 
+/** Interruptor «IMPRESCINDIBLE» (role=switch): forest con perilla lima cuando está activo. */
+function Imprescindible({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
+      style={{ display: "inline-flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", flex: "none" }}>
+      <span aria-hidden style={{ width: 34, height: 20, borderRadius: 999, background: on ? C.forest : "#d6d6d0", position: "relative", transition: "background 150ms" }}>
+        <span style={{ position: "absolute", top: 2, left: on ? 16 : 2, width: 16, height: 16, borderRadius: 999, background: on ? C.lime : "#fff", transition: "left 150ms cubic-bezier(.2,.8,.2,1)" }} />
+      </span>
+      <span style={{ fontSize: 11, fontWeight: on ? 800 : 400, letterSpacing: ".14em", textTransform: "uppercase", color: on ? C.ink : C.muted }}>Imprescindible</span>
+    </button>
+  );
+}
+
 /* ─── Paso 3 · Habilidades: dos columnas que se ordenan arrastrando ──────── */
+
+const NIVELES: [NivelHabilidad, string][] = [["basico", "Básico"], ["conoce", "Intermedio"], ["domina", "Avanzado"]];
 
 function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva: "tecnica" | "blanda"; setTipoNueva: (t: "tecnica" | "blanda") => void }) {
   const proponer = async (nombre: string): Promise<Opcion> => {
@@ -736,6 +809,18 @@ function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva
                 {h.nombre}
                 {h.detalle && <span style={{ fontWeight: 400, opacity: 0.6 }}> · {h.detalle}</span>}
               </span>
+              <select
+                aria-label={`Nivel que pides de ${h.nombre}`}
+                className="pv-qtype"
+                value={f.niveles[h.id] ?? "basico"}
+                onPointerDown={(e) => e.stopPropagation()}
+                onChange={(e) => set("niveles", { ...f.niveles, [h.id]: e.target.value as NivelHabilidad })}
+                style={{ color: "inherit", opacity: 0.8, borderBottomColor: dark ? "rgba(245,245,240,0.3)" : undefined, flex: "none" }}
+              >
+                {NIVELES.map(([v, l]) => (
+                  <option key={v} value={v} style={{ color: C.ink }}>{l}</option>
+                ))}
+              </select>
               <button type="button" aria-label={`Quitar ${h.nombre}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => set(lista, items.filter((x) => x.id !== h.id))} style={xBtn}>
                 ×
               </button>
@@ -745,7 +830,7 @@ function Paso3({ f, set, err, tipoNueva, setTipoNueva }: PasoProps & { tipoNueva
             <li style={{ height: 44, borderRadius: 6, border: `1px dashed ${dark ? "rgba(245,245,240,0.25)" : "#c9c9c3"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, opacity: 0.6 }}>Sin skills todavía</li>
           )}
         </ul>
-        <p style={{ ...helper, color: dark ? "rgba(245,245,240,0.55)" : C.muted, marginTop: 12 }}>Arrastra para ordenar por importancia (o de una columna a la otra)</p>
+        <p style={{ ...helper, color: dark ? "rgba(245,245,240,0.55)" : C.muted, marginTop: 12 }}>Arrastra para ordenar por importancia (o de una columna a la otra). Elige el nivel que pides de cada una.</p>
       </div>
     );
   };
