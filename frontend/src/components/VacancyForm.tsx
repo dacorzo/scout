@@ -185,7 +185,7 @@ function pasoDe(campo: string): Step {
 // Estilos del diseño original del formulario (campos planos, etiquetas pequeñas, teléfono a la derecha)
 const CSS = `
 @keyframes fade { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
-.fade { animation: fade 0.35s cubic-bezier(.16,1,.3,1) both; }
+.fade { animation: fade 0.35s cubic-bezier(.16,1,.3,1) backwards; }   /* backwards, no both: si no, la fila queda como capa y tapa las listas que se abren (ver globals.css) */
 .vf-grid { display: grid; grid-template-columns: minmax(0, 1fr) 410px; gap: 56px; align-items: start; }
 .vf-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .vf-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
