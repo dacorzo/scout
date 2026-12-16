@@ -200,7 +200,13 @@ export async function signOut() {
 }
 
 // ─── Catalogs ────────────────────────────────────────────────────────────────
-type Item = { id: number; nombre: string; siglas?: string | null };
+type Item = { id: number; nombre: string; siglas?: string | null; estado?: string | null };
+
+/** Busca en un catálogo del backend (para listas que se despliegan mientras escribes). */
+export async function searchCatalog(catalog: "ciudades", q: string): Promise<{ nombre: string; detalle?: string }[]> {
+  const page = await api<{ elementos: Item[] }>(`/catalogos/${catalog}?limite=20${q.trim() ? `&buscar=${encodeURIComponent(q.trim())}` : ""}`);
+  return page.elementos.map((i) => ({ nombre: i.nombre, detalle: i.estado ?? undefined }));
+}
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 async function findOne(catalog: string, name: string, extra = ""): Promise<Item | null> {

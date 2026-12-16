@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
-import { Calendar, Plus } from "@/components/icons";
+import { Calendar } from "@/components/icons";
 import { AREAS, HOURS, JOB_TYPES, MAX_AREAS, WORK_MODES, monthOptions, type StepProps } from "@/components/register/draft";
+import { CityPicker } from "@/components/CityPicker";
 import { Text } from "@/components/Text";
-import { Chip, Field, FieldLabel, OptionSheet, PrimaryButton, SectionTitle, SelectField, Tag, Wrap, normalize } from "@/components/ui";
+import { Chip, Field, FieldLabel, OptionSheet, PrimaryButton, SectionTitle, SelectField, Wrap } from "@/components/ui";
 import { colors, fonts } from "@/constants/theme";
 
 const AVAILABLE = monthOptions(24);
@@ -13,15 +14,8 @@ const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x
 /** Registro · 2 — Intereses y preferencias ("¿Qué estás buscando?"). */
 export function Step2Prefs({ draft, set, onNext }: StepProps) {
   const [sheet, setSheet] = useState<"hours" | "available" | null>(null);
-  const [cityDraft, setCityDraft] = useState("");
   const areasFull = draft.areas.length >= MAX_AREAS;
 
-  const addCity = () => {
-    const c = cityDraft.trim();
-    if (!c) return;
-    if (!draft.cities.some((x) => normalize(x) === normalize(c))) set("cities", [...draft.cities, c]);
-    setCityDraft("");
-  };
 
   return (
     <>
@@ -70,32 +64,7 @@ export function Step2Prefs({ draft, set, onNext }: StepProps) {
 
       <View>
         <SectionTitle title="Ciudades" aside="(donde te gustaría trabajar)" />
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <Field
-            containerStyle={{ flex: 1 }}
-            placeholder="Escribe una ciudad"
-            accessibilityLabel="Ciudad donde te gustaría trabajar"
-            value={cityDraft}
-            onChangeText={setCityDraft}
-            onSubmitEditing={addCity}
-            submitBehavior="submit"
-            returnKeyType="done"
-            autoCapitalize="words"
-          />
-          <Pressable
-            onPress={addCity}
-            accessibilityRole="button"
-            accessibilityLabel="Agregar ciudad"
-            style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 12, borderWidth: 1.5, borderColor: colors.lime, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? "rgba(171,235,104,0.12)" : "transparent" })}
-          >
-            <Plus size={20} color={colors.lime} />
-          </Pressable>
-        </View>
-        {draft.cities.length > 0 && (
-          <View style={{ marginTop: 12 }}>
-            <Wrap>{draft.cities.map((c) => <Tag key={c} label={c} onRemove={() => set("cities", draft.cities.filter((x) => x !== c))} />)}</Wrap>
-          </View>
-        )}
+        <CityPicker value={draft.cities} onChange={(v) => set("cities", v)} />
       </View>
 
       <View>

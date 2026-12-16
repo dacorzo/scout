@@ -9,6 +9,7 @@ import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { DocsEditor } from "@/components/DocsEditor";
+import { CityPicker } from "@/components/CityPicker";
 import { HiddenPaySwitch, PriorityList } from "@/components/PriorityList";
 import { Field, OptionSheet, SelectField } from "@/components/ui";
 import { colors, fonts } from "@/constants/theme";
@@ -245,7 +246,7 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
                   {JOB_TYPES.map((t) => <CheckRow key={t} label={t} checked={jobTypes.includes(t)} onPress={() => setJobTypes(toggle(jobTypes, t))} />)}
                 </View>
                 <Labeled label="Ciudades" style={{ marginTop: 18 }}>
-                  <Input value={cities} onChangeText={setCities} placeholder="Ciudad de México" />
+                  <CityPicker height={44} value={cities.split(/[,;]/).map((c) => c.trim()).filter(Boolean)} onChange={(v) => setCities(v.join(", "))} />
                 </Labeled>
                 <Labeled label="Disponible" style={{ marginTop: 14 }}>
                   <SelectField
