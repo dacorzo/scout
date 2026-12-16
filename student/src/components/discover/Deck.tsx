@@ -96,13 +96,14 @@ function DeckCard({
     },
     onDeactivate: (e) => {
       "worklet";
-      // Mostly upwards and far enough: Super like
+      // Mostly upwards and far enough: Super like. The card comes back while «¿Por qué te interesa?» opens;
+      // it only leaves once that's sent.
       const up = e.translationY < -THRESHOLD_UP && Math.abs(e.translationY) > Math.abs(e.translationX);
-      if (up && canSuperLike) scheduleOnRN(onSwipe, "up");
-      else if (!up && e.translationX < -THRESHOLD) scheduleOnRN(onSwipe, "left");
+      if (!up && e.translationX < -THRESHOLD) scheduleOnRN(onSwipe, "left");
       else if (!up && e.translationX > THRESHOLD) scheduleOnRN(onSwipe, "right");
       else {
-        if (up) scheduleOnRN(onNoSuperLikes);
+        if (up && canSuperLike) scheduleOnRN(onSwipe, "up");
+        else if (up) scheduleOnRN(onNoSuperLikes);
         const spring = { damping: 18, stiffness: 220 };
         tx.set(withSpring(0, spring));
         ty.set(withSpring(0, spring));
