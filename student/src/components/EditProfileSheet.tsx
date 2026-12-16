@@ -10,11 +10,14 @@ import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { DocsEditor } from "@/components/DocsEditor";
+import { CityPicker } from "@/components/CityPicker";
+import { HiddenPaySwitch, PriorityList } from "@/components/PriorityList";
 import { Field, OptionSheet, SelectField } from "@/components/ui";
 import { colors, fonts } from "@/constants/theme";
 import { EASE_OUT } from "@/lib/motion";
 import { fetchAreas } from "@/lib/live";
 import { LEVELS, MONTH_NAMES, periodOf, rangeLabel, type Experience, type Profile, type SkillLevel } from "@/lib/profile-data";
+import { activas, ordenDe } from "@/lib/priorities";
 import { useStudent } from "@/lib/student-store";
 
 const AREAS = ["Finanzas", "Tecnología", "Marketing", "Consultoría", "Sostenibilidad", "Datos y analítica", "Diseño", "Operaciones"];
@@ -56,6 +59,11 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
   const [cities, setCities] = useState(p.preferences.ciudad);
   const [jobTypes, setJobTypes] = useState(p.preferences.tipoPuesto.split(" · ").filter(Boolean));
   const [hours, setHours] = useState(p.preferences.disponible);
+  // Orden de las preferencias: sólo se guarda si lo mueve (sin mover, se queda como estaba)
+  const [prio, setPrio] = useState(p.prioridades ?? []);
+  const [prioMoved, setPrioMoved] = useState(false);
+  const [salary, setSalary] = useState(p.salary ?? "");
+  const [ignorePay, setIgnorePay] = useState(p.ignoreHiddenPay ?? false);
   const [experience, setExperience] = useState(p.experience);
   const [docs, setDocs] = useState(p.documents);
   const [tech, setTech] = useState(p.skills.tecnicas);
@@ -110,6 +118,13 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
     if (!res.canceled) set(res.assets[0].uri); // TODO: upload to Supabase Storage
   };
 
+  // Sólo se ordena lo que está lleno ahora mismo en el formulario (lo mismo que acepta el backend)
+  const llenas = activas({
+    areas: areas.length, tipos: jobTypes.length, modalidades: modes.length, ciudades: cities.split(/[,;]/).filter((c) => c.trim()).length,
+    sueldo: Number(salary) > 0, disponibilidad: !!hours || !!p.availableFrom,
+  });
+  const order = ordenDe(prio, llenas);
+
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const canSave = name.trim().length > 0;
 
@@ -131,6 +146,9 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
         ciudad: cities.trim(),
         disponible: hours,
       },
+      prioridades: prioMoved ? order : p.prioridades,
+      salary,
+      ignoreHiddenPay: Number(salary) > 0 && ignorePay,
       experience,
       documents: docs,
       skills: { tecnicas: tech, blandas: soft },
@@ -229,7 +247,7 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
                   {JOB_TYPES.map((t) => <CheckRow key={t} label={t} checked={jobTypes.includes(t)} onPress={() => setJobTypes(toggle(jobTypes, t))} />)}
                 </View>
                 <Labeled label="Ciudades" style={{ marginTop: 18 }}>
-                  <Input value={cities} onChangeText={setCities} placeholder="Ciudad de México" />
+                  <CityPicker height={44} value={cities.split(/[,;]/).map((c) => c.trim()).filter(Boolean)} onChange={(v) => setCities(v.join(", "))} />
                 </Labeled>
                 <Labeled label="Disponible" style={{ marginTop: 14 }}>
                   <SelectField
@@ -240,6 +258,29 @@ export function EditProfileSheet({ value, onClose, onSave }: { value: ProfileEdi
                     onPress={() => setPicker({ title: "Horas por semana", options: HOURS, value: hours, onSelect: setHours })}
                   />
                 </Labeled>
+              </View>
+
+              {/* ── Qué te importa más (orden de las preferencias para el match) ── */}
+              <View>
+                <SectionLabel>¿Qué te importa más?</SectionLabel>
+                <Text style={[styles.fieldLabel, { marginBottom: 12 }]}>
+                  Arrastra para ordenar. Lo de arriba pesa más en tu compatibilidad. Sólo aparece lo que llenaste en tu perfil.
+                </Text>
+                <Labeled label="Sueldo mínimo (MXN al mes)" style={{ marginBottom: 14 }}>
+                  <Input value={salary} onChangeText={(v) => setSalary(v.replace(/\D/g, "").slice(0, 7))} keyboardType="number-pad" placeholder="Opcional" accessibilityLabel="Sueldo mínimo que buscas, en pesos al mes" />
+                </Labeled>
+                {order.length > 0 ? (
+                  <PriorityList
+                    order={order}
+                    onChange={(next) => {
+                      setPrio(next);
+                      setPrioMoved(true);
+                    }}
+                  />
+                ) : (
+                  <Text style={styles.fieldLabel}>Llena tus preferencias de arriba para poder ordenarlas.</Text>
+                )}
+                {order.includes("sueldo") && <HiddenPaySwitch value={ignorePay} onChange={setIgnorePay} />}
               </View>
 
               {/* ── Experiencia ── */}

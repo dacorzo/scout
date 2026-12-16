@@ -60,6 +60,17 @@ def faltan_para_publicar(fila, hoy) -> list[CampoConError]:
         faltan.append(CampoConError("tipo", "Falta el tipo de puesto."))
     if fila["modalidad"] != "remoto" and fila["ciudad_id"] is None:
         faltan.append(CampoConError("ciudad_id", "Falta la ciudad (sólo las remotas no la necesitan)."))
+    # Versión 11: el rango de sueldo es obligatorio (aunque no se muestre a los estudiantes)
+    if fila["sueldo_minimo"] is None:
+        faltan.append(CampoConError("sueldo_minimo", "Falta el sueldo mínimo (puedes no mostrarlo a los estudiantes)."))
+    if fila["sueldo_maximo"] is None:
+        faltan.append(CampoConError("sueldo_maximo", "Falta el sueldo máximo (puedes no mostrarlo a los estudiantes)."))
+    for campo in ("sueldo_minimo", "sueldo_maximo"):
+        if fila[campo] is not None and fila[campo] <= 0:
+            faltan.append(CampoConError(campo, "El sueldo debe ser mayor que 0."))
+    if (fila["sueldo_minimo"] is not None and fila["sueldo_maximo"] is not None
+            and fila["sueldo_maximo"] < fila["sueldo_minimo"]):
+        faltan.append(CampoConError("sueldo_maximo", "El sueldo máximo no puede ser menor que el mínimo."))
     if fila["fecha_limite"] is not None and fila["fecha_limite"] < hoy:
         faltan.append(CampoConError("fecha_limite", "La fecha límite ya pasó."))
     return faltan
@@ -186,6 +197,11 @@ def cambiar(vacante_id: int, datos: DatosDeVacante, reclutador: ReclutadorActual
     cambios = datos.model_dump(exclude_unset=True)
     if "titulo" in cambios and cambios["titulo"] is None:
         raise error_de_validacion([CampoConError("titulo", "No puede ir vacío.")])
+    sin_valor = [k for k in ("sueldo_visible", "solo_carreras_preferidas", "solo_universidades_preferidas",
+                             "semestre_minimo_imprescindible", "promedio_minimo_imprescindible")
+                 if k in cambios and cambios[k] is None]
+    if sin_valor:
+        raise error_de_validacion([CampoConError(k, "Tiene que ser true o false.") for k in sin_valor])
     fila = _mia_y_bloqueada(conexion, reclutador, vacante_id)
     _no_cerrada(fila)
     if fila["estado"] != "borrador":

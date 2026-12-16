@@ -7,7 +7,8 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { CAMPO_VACANTE, DOCUMENTO, ESTADO_VACANTE, fecha, lugarYTipo, sueldo } from "@/lib/format";
 import type { Vacante, VacanteEnLista } from "@/lib/types";
-import { Badge, BtnLink, C, ErrorBox, H2, Loading, Notice, Page } from "@/components/ui";
+import { Badge, BtnLink, C, ErrorBox, H2, Notice, Page } from "@/components/ui";
+import { Cargando, Hueso, TableroEsqueleto } from "@/components/Skeleton";
 import { goBack } from "@/lib/nav-history";
 import { VacancyActions } from "@/components/VacancyActions";
 import Candidatos from "./Candidatos";
@@ -58,23 +59,37 @@ function Detail({ id }: { id: number }) {
   if (!v)
     return (
       <Page title="">
-        <Loading />
+        {/* La forma de Detalle de vacante: título, números y el tablero */}
+        <Cargando label="Cargando vacante…">
+          <Hueso w="55%" h={34} r={8} />
+          <Hueso w="40%" h={12} style={{ marginTop: 14 }} />
+          <div className="m-2col" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 24, margin: "36px 0 44px" }}>
+            {[0, 1, 2, 3, 4].map((k) => (
+              <div key={k}>
+                <Hueso w="60%" h={9} />
+                <Hueso w={56} h={30} style={{ marginTop: 12 }} />
+              </div>
+            ))}
+          </div>
+        </Cargando>
+        <TableroEsqueleto porBanda />
       </Page>
     );
 
   const r = v.resumen;
   const verificada = s.empresa.estado_verificacion === "verificada";
   const sub = [v.departamento, lugarYTipo(v), v.fecha_limite ? `Aplican hasta el ${fecha(v.fecha_limite)}` : null].filter(Boolean).join(" · ");
+  // Al lado de la insignia del estado (una línea, sin caja)
   const estadoTexto: Record<Vacante["estado"], ReactNode> = {
     borrador: (
       <>
-        Este borrador todavía no lo ve ningún estudiante.
-        {v.faltan_para_publicar.length > 0 && <> Para publicarlo falta: {v.faltan_para_publicar.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}.</>}
+        Todavía no la ve ningún estudiante
+        {v.faltan_para_publicar.length > 0 && <> · Para publicarla falta: {v.faltan_para_publicar.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}</>}
       </>
     ),
-    activa: <>Publicada desde el {fecha(v.publicada_en)}: los estudiantes la ven en Descubrir.</>,
-    pausada: <>Pausada: no sale en Descubrir. Quien ya estaba en el proceso sigue en él.</>,
-    cerrada: <>Cerrada el {fecha(v.cerrada_en)}: ya no recibe interesados. Para reabrirla, duplícala.</>,
+    activa: <>Desde el {fecha(v.publicada_en)} · Los estudiantes la ven en Descubrir</>,
+    pausada: <>No sale en Descubrir · Quien ya estaba en el proceso sigue en él</>,
+    cerrada: <>El {fecha(v.cerrada_en)} · Ya no recibe interesados. Para reabrirla, duplícala</>,
   };
 
   // Las cinco métricas del diseño original, con los números del backend
@@ -109,6 +124,7 @@ function Detail({ id }: { id: number }) {
           </svg>
         </Link>
         <Badge tone={v.estado === "activa" ? "ok" : v.estado === "pausada" ? "warn" : "neutral"}>{ESTADO_VACANTE[v.estado]}</Badge>
+        <span style={{ fontSize: 13, color: C.muted, minWidth: 0 }}>{estadoTexto[v.estado]}</span>
       </div>
 
       {/* Título y acciones */}
@@ -156,7 +172,6 @@ function Detail({ id }: { id: number }) {
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 24 }}>
-        <Notice tone={v.estado === "activa" ? "ok" : "info"}>{estadoTexto[v.estado]}</Notice>
         {!verificada && (v.estado === "borrador" || v.estado === "pausada") && (
           <Notice tone="warn" title="Tu empresa está en revisión">
             No puedes {v.estado === "borrador" ? "publicar" : "reanudar"} vacantes hasta que Scout la verifique.

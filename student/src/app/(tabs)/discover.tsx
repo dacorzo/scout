@@ -16,7 +16,6 @@ import { colors, fonts } from "@/constants/theme";
 import { JOBS, NO_FILTERS, filterCount, filterJobs, findJob, type Filters, type Job } from "@/lib/jobs";
 import { EASE_OUT, tabIn } from "@/lib/motion";
 import { refreshAll } from "@/lib/auth";
-import { exito } from "@/lib/haptics";
 import { fetchFeed } from "@/lib/live";
 import { SUPER_LIKES_PER_WEEK, isPriority, store, superLikesLeft, useStudent, type StudentState } from "@/lib/student-store";
 
@@ -134,6 +133,8 @@ export default function Discover() {
   // ── Deck actions ──
   const swipe = (dir: SwipeDir) => {
     if (exiting || index >= jobs.length) return;
+    // Arriba = Super like: primero «¿Por qué te interesa?» (como la ★); la tarjeta se va al enviarlo
+    if (dir === "up") return setStarJob(jobs[index]);
     setExiting(dir);
   };
   const exited = () => {
@@ -141,11 +142,7 @@ export default function Discover() {
     const job = jobs[index];
     setHistory((h) => [...h, { id: job.id, action: ACTION[exiting] }]);
     if (exiting === "right") store.save(job.id);
-    // Swiped up: a Super like, sent now (from ★ / "Me interesa" it was already sent with its text)
-    if (exiting === "up" && !store.get().apps[job.id]) {
-      store.apply(job.id, "", true);
-      exito();
-    }
+    // "up" only happens after ★ / swipe up / "Me interesa" sent it, with its text
     if (exiting === "left") store.discard(job.id);
     setIndex((i) => i + 1);
     setExiting(null);

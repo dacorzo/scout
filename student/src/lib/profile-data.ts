@@ -4,6 +4,8 @@
  * come from the student store, not from here.
  */
 
+import type { Prioridad } from "@/lib/priorities";
+
 export type SkillLevel = 1 | 2 | 3; // Básico / Intermedio / Avanzado
 export const LEVELS = ["Básico", "Intermedio", "Avanzado"] as const;
 
@@ -17,6 +19,14 @@ export type Profile = {
   bioLong: string; // "Sobre mí"
   intereses: string[];
   preferences: { tipoPuesto: string; modalidad: string; ciudad: string; disponible: string };
+  /** Orden de importancia de las preferencias para el match (vacío o ausente = todas pesan igual) */
+  prioridades?: Prioridad[];
+  /** Sueldo mínimo que busca, MXN/mes (sólo dígitos; vacío = sin preferencia de sueldo) */
+  salary?: string;
+  /** Versión 11: en vacantes con sueldo oculto, que el sueldo no cuente (ignora_sueldo_no_divulgado) */
+  ignoreHiddenPay?: boolean;
+  /** "YYYY-MM-DD": desde cuándo puede empezar (cuenta para la preferencia de disponibilidad) */
+  availableFrom?: string;
   experience: Experience[];
   skills: { tecnicas: { name: string; level: SkillLevel }[]; blandas: { name: string; level: SkillLevel }[] };
   documents: ProfileDoc[];
@@ -187,6 +197,9 @@ type Draft = {
   workModes: string[];
   hours: string;
   cities: string[];
+  salary: string;
+  priorities: Prioridad[];
+  ignoreHiddenPay: boolean;
   tech: string[];
   soft: string[];
   cvs: { name: string; uri: string }[];
@@ -215,6 +228,9 @@ export function profileFromDraft(d: Draft): Profile {
       ciudad: (d.cities.length ? d.cities : d.city ? [d.city] : []).join(", "),
       disponible: d.hours ? `${d.hours} h/sem` : "",
     },
+    prioridades: d.priorities,
+    salary: d.salary,
+    ignoreHiddenPay: Number(d.salary) > 0 && d.ignoreHiddenPay,
     experience: d.activities.map((a, i) => ({ id: `e${i}`, current: false, period: "", company: a.organization, role: a.title, desc: a.description })),
     skills: {
       tecnicas: d.tech.map((name) => ({ name, level: 2 as SkillLevel })),

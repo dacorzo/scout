@@ -25,6 +25,8 @@ def test_descubrir_filtra_y_ordena_por_match(cliente, conexion, ids):
     a = ids["empresa_a"]
     py = _hab(conexion, "Python")
     conexion.execute(text("INSERT INTO estudiante_habilidad VALUES (:e, :h, 'domina')"), {"e": est, "h": py})
+    # Versión 10: sin preferencias activas el match sale sólo de las habilidades
+    conexion.execute(text("DELETE FROM estudiante_area_interes WHERE estudiante_id = :e"), {"e": est})
     alta = vacante_publicada(conexion, a, "Con Python")
     conexion.execute(text("INSERT INTO vacante_habilidad VALUES (:v, :h, 'necesaria', 1)"), {"v": alta, "h": py})
     baja = vacante_publicada(conexion, a, "Con R")
@@ -39,7 +41,7 @@ def test_descubrir_filtra_y_ordena_por_match(cliente, conexion, ids):
     assert r.status_code == 200, r.text
     vistas = _ids(r)
     assert alta in vistas and baja in vistas and hoy in vistas and vistas.index(alta) < vistas.index(baja)
-    matches = [v["porcentaje_match"] for v in r.json()["elementos"]]
+    matches = [v["porcentaje_match"] or 0 for v in r.json()["elementos"]]     # sin match (null) cuenta como 0
     assert matches == sorted(matches, reverse=True)
     assert vencida not in vistas and pausada not in vistas and de_b not in vistas and ids["vacante_a"] not in vistas
     assert r.json()["elementos"][0]["porcentaje_match"] > [v for v in r.json()["elementos"] if v["id"] == baja][0]["porcentaje_match"]

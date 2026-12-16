@@ -16,6 +16,7 @@ def Texto(maximo: int, minimo: int = 1):
 Semestre = Annotated[int, Field(ge=1, le=14)]
 Promedio = Annotated[Decimal, Field(ge=0, le=10, max_digits=4, decimal_places=2)]
 Sueldo = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
+SueldoDeVacante = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]   # versión 11: positivo
 HorasPorSemana = Annotated[int, Field(ge=1, le=48)]
 Anio = Annotated[int, Field(ge=1800, le=2100)]
 Correo = Annotated[EmailStr, Field(max_length=255)]

@@ -7,9 +7,10 @@ import { api, apiAll, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { iniciales } from "@/lib/format";
 import type { EstadoPostulacion, EstudianteTarjeta, Page, Panel, PostulacionEnLista, Vacante } from "@/lib/types";
-import { C, ErrorBox, Loading, Notice } from "@/components/ui";
+import { C, ErrorBox, Notice } from "@/components/ui";
+import { TableroEsqueleto } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
-import { G2, SIN_LLAMADA, Tablero } from "@/components/Tablero";
+import { bandaDe, G2, SIN_LLAMADA, Tablero } from "@/components/Tablero";
 import CandidatoPanel from "@/components/CandidatoPanel";
 import { PasoModal, type Paso, type Quien } from "@/components/Pasos";
 
@@ -30,20 +31,21 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const [items, setItems] = useState<PostulacionEnLista[] | null>(null);
+  // Todas las postulaciones (sin filtrar): los filtros y sus pestañas se calculan aquí
+  const [todos, setTodos] = useState<PostulacionEnLista[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [compat, setCompat] = useState<Compat>("todas");
   const [soloSuper, setSoloSuper] = useState(false);
-  const [orden, setOrden] = useState<"match" | "reciente">("match");
   const [abierta, setAbierta] = useState<number | null>(null);
   const [mover, setMover] = useState<{ paso: Paso; quien: Quien } | null>(null);
   const [aviso, setAviso] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
 
   const load = useCallback(() => {
     setError(null);
-    const q = `/reclutador/vacantes/${vacante.id}/postulaciones?orden=${orden}${compat !== "todas" ? `&compatibilidad=${compat}` : ""}${soloSuper ? "&super_like=true" : ""}`;
-    apiAll<PostulacionEnLista>(q).then(setItems).catch((e) => setError(errorMessage(e)));
-  }, [vacante.id, orden, compat, soloSuper]);
+    // El tablero agrupa por match y ordena dentro de cada sección (super like, match, fecha): no hay «Ordenar por».
+    // Se trae todo y se filtra aquí, para saber qué pestañas de compatibilidad tienen a alguien.
+    apiAll<PostulacionEnLista>(`/reclutador/vacantes/${vacante.id}/postulaciones?orden=match`).then(setTodos).catch((e) => setError(errorMessage(e)));
+  }, [vacante.id]);
   useEffect(load, [load]);
 
   // Enlaces desde el Panel o las notificaciones: ?candidate={postulación}
@@ -73,16 +75,21 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
   };
 
   if (!s) return null;
-  const filtrando = compat !== "todas" || soloSuper;
+  const conSuper = todos?.filter((p) => !soloSuper || p.es_super_like) ?? null;
+  // Una pestaña de compatibilidad sólo si hay alguien en esa banda (con el filtro de super likes puesto)
+  const hay = (k: Compat) => k === "todas" || !!conSuper?.some((p) => bandaDe(p) === k);
+  const compatVista: Compat = hay(compat) ? compat : "todas";
+  const items = conSuper?.filter((p) => compatVista === "todas" || bandaDe(p) === compatVista) ?? null;
+  const filtrando = compatVista !== "todas" || soloSuper;
   // Para ← / → en la hoja de quien ya aplicó: los que aplicaron, en el orden del tablero
   const ORDEN: EstadoPostulacion[] = ["aplico", "entrevista", "oferta", "contratado"];
   const aplicados = (items ?? []).filter((p) => ORDEN.includes(p.estado)).sort((a, b) => ORDEN.indexOf(a.estado) - ORDEN.indexOf(b.estado)).map((p) => p.id);
   const tab = (on: boolean) => ({ border: 0, background: "transparent", padding: "4px 0", fontFamily: "inherit", fontSize: 13, fontWeight: on ? 700 : 400, color: C.ink, cursor: "pointer", display: "flex", alignItems: "center", gap: 6, textDecorationLine: on ? "underline" : "none", textDecorationThickness: 2, textUnderlineOffset: 7 }) as const;
   const MATCH: { k: Compat; label: string; dot: string | null }[] = [
     { k: "todas", label: "Todas", dot: null },
-    { k: "alta", label: "Alta (≥85%)", dot: "#3f7a1c" },
-    { k: "media", label: "Media (≥70%)", dot: "#f0a500" },
-    { k: "baja", label: "Baja (<70%)", dot: "#a3a39d" },
+    { k: "alta", label: "Alta (70–100%)", dot: "#3f7a1c" },
+    { k: "media", label: "Media (50–69%)", dot: "#f0a500" },
+    { k: "baja", label: "Baja (0–49%)", dot: "#6b6b6b" },
   ];
 
   return (
@@ -95,11 +102,11 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
 
       <Sugeridos vacante={vacante} verificada={s.empresa.estado_verificacion === "verificada"} onInvitar={(t) => setMover({ paso: "invitar", quien: { estudianteId: t.id, nombre: t.nombre_completo, vacanteId: vacante.id } })} recargar={items} />
 
-      {/* Filtros: compatibilidad, super likes y orden (el backend filtra) */}
+      {/* Filtros: compatibilidad y super likes (el backend filtra) */}
       <div style={{ marginBottom: 20, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, flexWrap: "wrap" }}>
         <div aria-label="Filtrar por compatibilidad" style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-          {MATCH.map((t) => (
-            <button key={t.k} type="button" aria-pressed={compat === t.k} className="vd-tab" onClick={() => setCompat(t.k)} style={tab(compat === t.k)}>
+          {MATCH.filter((t) => hay(t.k)).map((t) => (
+            <button key={t.k} type="button" aria-pressed={compatVista === t.k} className="vd-tab" onClick={() => setCompat(t.k)} style={tab(compatVista === t.k)}>
               {t.dot && <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: t.dot }} />}
               {t.label}
             </button>
@@ -112,13 +119,6 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
             </span>
             Sólo super likes
           </button>
-          <label style={{ fontSize: 13, color: C.muted, display: "flex", alignItems: "center", gap: 8 }}>
-            Ordenar por
-            <select value={orden} onChange={(e) => setOrden(e.target.value as "match" | "reciente")} style={{ height: 32, padding: "0 8px", borderRadius: 10, border: "1.5px solid #d4d4cd", background: "#fff", fontFamily: "inherit", fontSize: 13 }}>
-              <option value="match">Match</option>
-              <option value="reciente">Más recientes</option>
-            </select>
-          </label>
         </div>
       </div>
 
@@ -128,7 +128,7 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
         </div>
       )}
       {error && <ErrorBox message={error} onRetry={load} />}
-      {!items && !error && <Loading />}
+      {!items && !error && <TableroEsqueleto porBanda />}
       {items &&
         (items.length === 0 && !filtrando ? (
           <EmptyState
@@ -136,7 +136,7 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
             body={vacante.estado === "borrador" ? "Cuando publiques la vacante, aquí aparecerán los estudiantes que muestren interés." : "Scout ya está mostrando esta vacante a estudiantes con match. Cuando alguien muestre interés aparece aquí y te llega una notificación."}
           />
         ) : (
-          <Tablero items={items} filtrando={filtrando} onOpen={(p) => setAbierta(p.id)} onMover={soltar} />
+          <Tablero items={items} filtrando={filtrando} agruparPorMatch onOpen={(p) => setAbierta(p.id)} onMover={soltar} />
         ))}
 
       {abierta !== null && <CandidatoPanel postulacionId={abierta} onClose={() => setAbierta(null)} onChanged={cambiado} lista={aplicados} onNavigate={setAbierta} />}

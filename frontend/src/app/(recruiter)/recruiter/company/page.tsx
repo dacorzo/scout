@@ -7,7 +7,8 @@ import { setEmpresa, useReady } from "@/lib/session";
 import { COMPANY_SIZES } from "@/lib/company-defaults";
 import { iniciales, lugarYTipo } from "@/lib/format";
 import type { Empresa, Page as Pagina, Panel, VacanteEnLista } from "@/lib/types";
-import { Btn, C, CatalogPicker, ErrorBox, inputStyle, Loading, Notice, type Opcion } from "@/components/ui";
+import { Btn, C, CatalogPicker, ErrorBox, inputStyle, Notice, type Opcion } from "@/components/ui";
+import { Cargando, Hueso, PerfilEmpresaEsqueleto } from "@/components/Skeleton";
 
 /**
  * Perfil de empresa (fallas 12, 13, 19, 24): todo sale de GET /reclutador/empresa y se guarda con
@@ -104,8 +105,9 @@ export default function CompanyPage() {
     );
   if (!empresa)
     return (
-      <div className="page-sheet m-pad" style={{ ...sheet, padding: 40 }}>
-        <Loading />
+      <div className="page-sheet" style={sheet}>
+        <style>{CSS}</style>
+        <PerfilEmpresaEsqueleto />
       </div>
     );
   return (
@@ -212,7 +214,7 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
         ? { text: "Verificación rechazada", tone: "bad" as const }
         : { text: "En revisión", tone: "warn" as const };
   const dominio = correo.split("@")[1] ?? "";
-  const imgButton: CSSProperties = { height: 34, padding: "0 14px", border: 0, borderRadius: 17, background: "rgba(13,13,13,0.6)", color: C.off, fontSize: 13, fontWeight: 600, cursor: "pointer" };
+  const imgButton: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 8, height: 34, padding: "0 14px", border: 0, borderRadius: 17, background: "rgba(13,13,13,0.6)", color: C.off, fontSize: 13, fontWeight: 600, cursor: "pointer" };
 
   const text = (k: (typeof TEXTOS)[number], label: string, placeholder: string, type = "text") => (
     <Row label={label} error={editing ? campos[k] : undefined}>
@@ -246,7 +248,7 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
         {admin && (
           <div style={{ position: "absolute", right: 20, bottom: 16 }}>
             <button type="button" className="ui-btn" onClick={() => coverInput.current?.click()} style={imgButton}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z" /><circle cx="12" cy="13" r="4" /></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block", flex: "none" }}><path d="M4 7h3l2-3h6l2 3h3v13H4z" /><circle cx="12" cy="13" r="4" /></svg>
               {empresa.portada_url ? "Cambiar portada" : "Subir portada"}
             </button>
           </div>
@@ -264,8 +266,8 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
             )}
           </div>
           {admin && (
-            <button type="button" className="ui-btn" onClick={() => logoInput.current?.click()} aria-label="Cambiar logo" title="Cambiar logo" style={{ ...imgButton, position: "absolute", right: -8, bottom: -8, width: 34, padding: 0, justifyContent: "center", background: C.ink }}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+            <button type="button" className="ui-btn" onClick={() => logoInput.current?.click()} aria-label="Cambiar logo" title="Cambiar logo" style={{ ...imgButton, position: "absolute", right: -8, bottom: -8, width: 34, padding: 0, justifyContent: "center", background: C.ink, boxShadow: `0 0 0 3px ${C.off}` }}>
+              <svg width="15" height="15" style={{ display: "block" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
             </button>
           )}
         </div>
@@ -427,7 +429,21 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
             <h2 style={{ ...sectionTitle, display: "flex", alignItems: "baseline", gap: 10 }}>
               Vacantes publicadas {vacantes && <span style={{ fontSize: 14, fontWeight: 400, letterSpacing: 0, textTransform: "none", color: C.muted }}>{vacantes.length}</span>}
             </h2>
-            {!vacantes && <Loading />}
+            {!vacantes && (
+              <Cargando label="Cargando vacantes…">
+                <div style={{ borderTop: `1px solid ${C.border}` }}>
+                  {["62%", "48%"].map((w) => (
+                    <div key={w} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, padding: "14px 0", borderBottom: `1px solid ${C.border}` }}>
+                      <div style={{ flex: 1 }}>
+                        <Hueso w={w} h={15} />
+                        <Hueso w="40%" h={10} style={{ marginTop: 8 }} />
+                      </div>
+                      <Hueso w={96} h={13} />
+                    </div>
+                  ))}
+                </div>
+              </Cargando>
+            )}
             {vacantes?.length === 0 && (
               <p style={{ margin: 0, padding: "16px 0", borderTop: `1px solid ${C.border}`, borderBottom: `1px solid ${C.border}`, fontSize: 15, color: C.muted }}>
                 No tienes vacantes publicadas. <Link href="/recruiter/vacancies" style={{ fontWeight: 600, color: C.forest }}>Ir a Mis vacantes</Link>

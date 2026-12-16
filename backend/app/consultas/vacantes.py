@@ -19,7 +19,8 @@ COLUMNAS_DE_VACANTE = """
     c.estado AS ciudad_estado, v.colonia, v.tipo::text AS tipo, v.horas_por_semana, v.sueldo_minimo,
     v.sueldo_maximo, v.sueldo_visible, v.moneda, v.fecha_limite, v.candidato_ideal, v.semestre_minimo,
     v.descripcion, v.cultura, v.duracion_meses, v.fecha_inicio, v.creada_por, v.creada_en, v.publicada_en,
-    v.cerrada_en
+    v.cerrada_en, v.promedio_minimo, v.solo_carreras_preferidas, v.solo_universidades_preferidas,
+    v.semestre_minimo_imprescindible, v.promedio_minimo_imprescindible
 """
 _DE_VACANTE = """
       FROM vacante v
@@ -88,7 +89,8 @@ def universidades(conexion: Connection, vacante_id: int) -> list[dict]:
 
 def habilidades(conexion: Connection, vacante_id: int) -> list[dict]:
     return [dict(f) for f in conexion.execute(
-        text("SELECT h.id, h.nombre, h.tipo::text AS tipo, vh.peso::text AS peso, vh.orden "
+        text("SELECT h.id, h.nombre, h.tipo::text AS tipo, vh.peso::text AS peso, vh.orden, "
+             "vh.nivel_requerido::text AS nivel_requerido "
              "FROM vacante_habilidad vh JOIN habilidad h ON h.id = vh.habilidad_id "
              "WHERE vh.vacante_id = :v ORDER BY vh.peso, vh.orden"), {"v": vacante_id}).mappings()]
 
@@ -195,9 +197,10 @@ def reemplazar_habilidades(conexion: Connection, vacante_id: int, habilidades_: 
     for h in habilidades_:
         orden[h["peso"]] += 1
         conexion.execute(
-            text("INSERT INTO vacante_habilidad (vacante_id, habilidad_id, peso, orden) "
-                 "VALUES (:v, :h, CAST(:p AS peso_habilidad), :o)"),
-            {"v": vacante_id, "h": h["habilidad_id"], "p": h["peso"], "o": orden[h["peso"]]})
+            text("INSERT INTO vacante_habilidad (vacante_id, habilidad_id, peso, orden, nivel_requerido) "
+                 "VALUES (:v, :h, CAST(:p AS peso_habilidad), :o, CAST(:n AS nivel_habilidad))"),
+            {"v": vacante_id, "h": h["habilidad_id"], "p": h["peso"], "o": orden[h["peso"]],
+             "n": h.get("nivel_requerido") or "basico"})
 
 
 def reemplazar_textos(conexion: Connection, cual: str, vacante_id: int, lista: list[str]) -> None:
@@ -252,7 +255,8 @@ def duplicar(conexion: Connection, vacante_id: int, empresa_id: int, creada_por:
     for sql in (
         "INSERT INTO vacante_carrera SELECT :n, carrera_id FROM vacante_carrera WHERE vacante_id = :v",
         "INSERT INTO vacante_universidad SELECT :n, universidad_id FROM vacante_universidad WHERE vacante_id = :v",
-        "INSERT INTO vacante_habilidad SELECT :n, habilidad_id, peso, orden FROM vacante_habilidad WHERE vacante_id = :v",
+        "INSERT INTO vacante_habilidad (vacante_id, habilidad_id, peso, orden, nivel_requerido) "
+        "SELECT :n, habilidad_id, peso, orden, nivel_requerido FROM vacante_habilidad WHERE vacante_id = :v",
         "INSERT INTO vacante_responsabilidad (vacante_id, orden, texto) "
         "SELECT :n, orden, texto FROM vacante_responsabilidad WHERE vacante_id = :v",
         "INSERT INTO vacante_beneficio (vacante_id, orden, texto) SELECT :n, orden, texto FROM vacante_beneficio WHERE vacante_id = :v",

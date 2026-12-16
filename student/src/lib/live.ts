@@ -2,6 +2,7 @@ import { File as FsFile } from "expo-file-system";
 import { Platform } from "react-native";
 
 import type { RegisterDraft } from "@/components/register/draft";
+import { activas, type Prioridad } from "@/lib/priorities";
 import { api, ApiError, supabase } from "@/lib/api";
 import { findJob, registerJobs, type Job, type Modality } from "@/lib/jobs";
 import type { Notif } from "@/lib/notifications";
@@ -39,6 +40,12 @@ export type Yo = {
   tipos_puesto: string[];
   modalidades: string[];
   ciudades_deseadas: Named[];
+  /** Versión 10: orden de importancia de sus preferencias para el match */
+  prioridades?: string[];
+  sueldo_minimo_deseado?: string | null;
+  disponible_desde?: string | null;
+  /** Versión 11: el sueldo no divulgado no le cuenta */
+  ignora_sueldo_no_divulgado?: boolean;
   habilidades: (Named & { tipo: "tecnica" | "blanda"; nivel: Nivel })[];
   experiencias: { id: number; organizacion: string; puesto: string; fecha_inicio: string; fecha_fin: string | null; descripcion: string | null }[];
   actividades: { id: number; titulo: string; organizacion: string | null; descripcion: string | null; fecha_inicio: string | null; fecha_fin: string | null }[];
@@ -55,7 +62,8 @@ type Tarjeta = {
   sueldo_maximo: string | null;
   sueldo_visible: boolean | null;
   empresa: { id: number; nombre: string; logo_url: string | null };
-  porcentaje_match: number;
+  /** null: la vacante no pide habilidades y el perfil no tiene preferencias (no hay con qué calcularlo) */
+  porcentaje_match: number | null;
 };
 
 type Ficha = Omit<Tarjeta, "porcentaje_match" | "empresa"> & {
@@ -71,7 +79,7 @@ type Ficha = Omit<Tarjeta, "porcentaje_match" | "empresa"> & {
   responsabilidades: string[];
   beneficios: string[];
   habilidades: { nombre: string; peso: "necesaria" | "suma_puntos"; la_tengo: boolean }[];
-  match: { porcentaje_match: number } | null;
+  match: { porcentaje_match: number | null } | null;
 };
 
 // ─── Session ─────────────────────────────────────────────────────────────────
@@ -98,6 +106,15 @@ const TYPE: Record<string, string> = {
   proyecto: "Proyecto",
 };
 
+/** Las preferencias que el backend cuenta como llenas (sólo éstas se pueden ordenar). */
+export function activasDeYo(yo: Yo): Prioridad[] {
+  return activas({
+    areas: yo.areas_interes.length, tipos: yo.tipos_puesto.length, modalidades: yo.modalidades.length,
+    ciudades: yo.ciudades_deseadas.length, sueldo: yo.sueldo_minimo_deseado != null,
+    disponibilidad: yo.horas_por_semana != null || yo.disponible_desde != null,
+  });
+}
+
 export function profileFromYo(yo: Yo): Profile {
   const skill = (h: Yo["habilidades"][number]) => ({ name: h.nombre, level: LEVEL[h.nivel] ?? 2 });
   return {
@@ -110,6 +127,10 @@ export function profileFromYo(yo: Yo): Profile {
     bio: yo.bio ?? "",
     bioLong: yo.sobre_mi ?? "",
     intereses: yo.areas_interes.map((a) => a.nombre),
+    prioridades: (yo.prioridades ?? []) as Prioridad[],
+    salary: yo.sueldo_minimo_deseado ? String(Math.round(Number(yo.sueldo_minimo_deseado))) : "",
+    ignoreHiddenPay: yo.ignora_sueldo_no_divulgado ?? false,
+    availableFrom: yo.disponible_desde ?? undefined,
     preferences: {
       tipoPuesto: yo.tipos_puesto.map((t) => TYPE[t] ?? t).join(" · "),
       modalidad: yo.modalidades.map((m) => MODE[m] ?? m).join(" · "),
@@ -180,7 +201,13 @@ export async function signOut() {
 }
 
 // ─── Catalogs ────────────────────────────────────────────────────────────────
-type Item = { id: number; nombre: string; siglas?: string | null };
+type Item = { id: number; nombre: string; siglas?: string | null; estado?: string | null };
+
+/** Busca en un catálogo del backend (para listas que se despliegan mientras escribes). */
+export async function searchCatalog(catalog: "ciudades", q: string): Promise<{ nombre: string; detalle?: string }[]> {
+  const page = await api<{ elementos: Item[] }>(`/catalogos/${catalog}?limite=20${q.trim() ? `&buscar=${encodeURIComponent(q.trim())}` : ""}`);
+  return page.elementos.map((i) => ({ nombre: i.nombre, detalle: i.estado ?? undefined }));
+}
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 async function findOne(catalog: string, name: string, extra = ""): Promise<Item | null> {
@@ -332,6 +359,8 @@ export async function registerStudent(d: RegisterDraft): Promise<{ yo: Yo; faile
       fecha_graduacion: monthDate(d.graduation),
       horas_por_semana: HOURS[d.hours] ?? null,
       disponible_desde: monthDate(d.availableFrom),
+      sueldo_minimo_deseado: Number(d.salary) > 0 ? Number(d.salary) : null,
+      ignora_sueldo_no_divulgado: Number(d.salary) > 0 && d.ignoreHiddenPay,
       ...(portfolio ? { [LINK_FIELD[linkKind(portfolio)]]: /^https?:/.test(portfolio) ? portfolio : `https://${portfolio}` } : {}),
     },
   });
@@ -349,6 +378,13 @@ export async function registerStudent(d: RegisterDraft): Promise<{ yo: Yo; faile
     api("/estudiante/perfil/ciudades-deseadas", { method: "PUT", body: { ids: [...new Set(ciudades.filter((c): c is Item => !!c).map((c) => c.id))] } }),
     api("/estudiante/perfil/habilidades", { method: "PUT", body: { habilidades } }),
   ]);
+
+  // «¿Qué es lo más importante para ti?»: sólo lo que de verdad quedó guardado (una ciudad que no encontramos no cuenta)
+  if (d.priorities.length) {
+    const guardadas = activasDeYo(await api<Yo>("/estudiante/yo"));
+    const orden = d.priorities.filter((k) => guardadas.includes(k));
+    if (orden.length) await api("/estudiante/perfil/prioridades", { method: "PUT", body: { preferencias: orden } }).catch(() => null);
+  }
 
   // Files and extras: best effort, one at a time (the default CV first, so it stays the default)
   const cvs = [...d.cvs].sort((a, b) => Number(b.name === d.defaultCv) - Number(a.name === d.defaultCv));
@@ -417,7 +453,7 @@ export async function fetchFeed(): Promise<Job[]> {
   const jobs = await Promise.all(
     page.elementos.map(async (t) => {
       try {
-        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match);
+        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match ?? 0);
       } catch {
         return null;
       }
@@ -566,6 +602,8 @@ export async function saveProfile(prev: Profile, next: Profile): Promise<{ profi
     const n = parseInt(next.semester, 10);
     patch.semestre = Number.isFinite(n) ? n : null;
   }
+  if ((next.salary ?? "") !== (prev.salary ?? "")) patch.sueldo_minimo_deseado = Number(next.salary) > 0 ? Number(next.salary) : null;
+  if ((next.ignoreHiddenPay ?? false) !== (prev.ignoreHiddenPay ?? false)) patch.ignora_sueldo_no_divulgado = !!next.ignoreHiddenPay;
   if (next.preferences.disponible !== prev.preferences.disponible) patch.horas_por_semana = HOURS[next.preferences.disponible.replace(/ h\/sem$/, "")] ?? null;
   if (next.university !== prev.university) {
     const u = next.university.trim() ? await findOne("universidades", next.university).catch(() => null) : null;
@@ -618,6 +656,11 @@ export async function saveProfile(prev: Profile, next: Profile): Promise<{ profi
     puts.push(api("/estudiante/perfil/habilidades", { method: "PUT", body: { habilidades } }));
   }
   await Promise.all(puts);
+  // El orden va al final: sólo se pueden ordenar las preferencias que quedaron llenas con lo de arriba
+  if (!same(next.prioridades ?? [], prev.prioridades ?? [])) {
+    const guardadas = activasDeYo(await api<Yo>("/estudiante/yo"));
+    await api("/estudiante/perfil/prioridades", { method: "PUT", body: { preferencias: (next.prioridades ?? []).filter((k) => guardadas.includes(k)) } });
+  }
 
   await saveExperience(prev.experience, next.experience);
   const failed = await syncDocuments(prev.documents, next.documents);
@@ -725,7 +768,7 @@ export async function fetchCompany(id: number): Promise<LiveCompany> {
   const jobs = await Promise.all(
     e.vacantes.map(async (t) => {
       try {
-        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match);
+        return toJob(await api<Ficha>(`/estudiante/vacantes/${t.id}`), t.porcentaje_match ?? 0);
       } catch {
         return null;
       }
@@ -753,7 +796,7 @@ export async function fetchCompany(id: number): Promise<LiveCompany> {
         title: t.titulo,
         mode: MODE[t.modalidad ?? "presencial"] ?? "Presencial",
         city: t.modalidad === "remoto" ? "" : t.ciudad?.nombre === "Ciudad de México" ? "CDMX" : (t.ciudad?.nombre ?? ""),
-        match: t.porcentaje_match,
+        match: t.porcentaje_match ?? 0,
       }))
       .sort((a, b) => b.match - a.match),
   };

@@ -1,3 +1,4 @@
+import { activas, type Prioridad } from "@/lib/priorities";
 import type { JobType, WorkMode } from "@/lib/types";
 
 /** Everything the registration steps collect. Maps onto StudentProfile when Supabase is connected. */
@@ -18,6 +19,10 @@ export type RegisterDraft = {
   hours: string;
   availableFrom: string;
   cities: string[];
+  salary: string; // sueldo mínimo que busca, MXN/mes (sólo dígitos; vacío = no le importa)
+  /** «¿Qué es lo más importante para ti?»: orden de sus preferencias (sólo las que llenó) */
+  priorities: Prioridad[];
+  ignoreHiddenPay: boolean; // ignora_sueldo_no_divulgado
   tech: string[]; // min 3
   soft: string[]; // min 3
   cvs: UploadedFile[];
@@ -40,6 +45,9 @@ export const EMPTY_DRAFT: RegisterDraft = {
   hours: "",
   availableFrom: "",
   cities: [],
+  salary: "",
+  priorities: [],
+  ignoreHiddenPay: false,
   tech: [],
   soft: [],
   cvs: [],
@@ -48,6 +56,14 @@ export const EMPTY_DRAFT: RegisterDraft = {
   portfolio: "",
   activities: [],
 };
+
+/** Las preferencias que llenó en el registro (para el paso de ordenarlas). */
+export function draftActivas(d: RegisterDraft): Prioridad[] {
+  return activas({
+    areas: d.areas.length, tipos: d.jobTypes.length, modalidades: d.workModes.length,
+    ciudades: d.cities.filter((c) => c !== "Otra").length, sueldo: Number(d.salary) > 0, disponibilidad: !!(d.hours || d.availableFrom),
+  });
+}
 
 export type StepProps = {
   draft: RegisterDraft;

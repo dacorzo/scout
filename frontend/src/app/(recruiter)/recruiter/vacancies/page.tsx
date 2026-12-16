@@ -7,7 +7,8 @@ import { api, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { ESTADO_VACANTE, fecha, lugarYTipo } from "@/lib/format";
 import type { EstadoVacante, Page as Pagina, VacanteEnLista } from "@/lib/types";
-import { C, ErrorBox, Loading, Modal, Notice, Btn } from "@/components/ui";
+import { C, ErrorBox, Modal, Notice, Btn } from "@/components/ui";
+import { VacantesEsqueleto } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { VacancyActions } from "@/components/VacancyActions";
 
@@ -145,7 +146,7 @@ function Vacancies() {
         </div>
       )}
       {error && <ErrorBox message={error} onRetry={() => load()} />}
-      {!items && !error && <Loading />}
+      {!items && !error && <VacantesEsqueleto />}
       {items?.length === 0 &&
         (filtro === "todas" ? (
           <EmptyState title="Aún no tienes vacantes" body="Publica la primera y Scout empieza a mostrarla a estudiantes que ya encajan con lo que buscas." cta={{ href: "/recruiter/vacancies/new", label: "Publicar vacante" }} />

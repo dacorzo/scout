@@ -15,6 +15,7 @@ from sqlalchemy import Connection
 from app import estados
 from app.base_de_datos import DependenciaDeConexion
 from app.consultas import candidatos as consultas_candidatos
+from app.consultas import match as consultas_match
 from app.consultas import notas as consultas_notas
 from app.consultas import postulaciones as consultas
 from app.consultas import proceso as consultas_proceso
@@ -46,6 +47,8 @@ EJEMPLO_EN_LISTA = {
     "estudiante": {"id": "0b7c2a9e-1b2c-4d3e-8f90-123456789abc", "nombre_completo": "Ana García", "foto_url": None,
                    "semestre": 7, "universidad": "ITAM", "carrera": "Ciencia de Datos"},
     "porcentaje_match": 82, "compatibilidad": "alta",
+    "match": {"porcentaje_match": 82, "compatibilidad": "alta", "elegible": True, "faltantes": [],
+              "puntaje_habilidades": 0.9, "puntaje_preferencias": 0.75, "formula": "2026-12-15"},
 }
 
 
@@ -58,6 +61,8 @@ def _estudiante_en_lista(d: dict, liga) -> dict:
     d.pop("universidad_nombre", None)
     d.update(estados.etiquetas(d["estado"]))
     d["espera"] = estados.espera(d.pop("dias_en_espera", None))
+    if "m_formula" in d:
+        consultas_match.en_fila(d)
     return d
 
 
@@ -150,7 +155,10 @@ def panel(reclutador: ReclutadorActual = Depends(reclutador_actual), conexion: C
     description=(
         "Las postulaciones de la vacante (las columnas del Panel), por páginas. Filtros: `estado`, `compatibilidad` "
         "(`alta`, `media`, `baja`) y `super_like`. `orden`: `match` (por omisión) o `reciente`. Cada una trae sus "
-        "etiquetas, el estudiante en corto y el match actual. La marca `siguiente` sólo sirve con el mismo `orden`."
+        "etiquetas, el estudiante en corto y el match actual: `match` (porcentaje, banda, `elegible`, `faltantes`, "
+        "`puntaje_habilidades`, `puntaje_preferencias`, `formula`) y, sueltos, `porcentaje_match` y `compatibilidad` "
+        "(`null` sin match; el filtro `baja` también los trae). Quien no cumple un requisito mínimo sale con 0 % y "
+        "`faltantes` dice cuál. La marca `siguiente` sólo sirve con el mismo `orden`."
     ),
     responses=con_ejemplo({"elementos": [EJEMPLO_EN_LISTA], "siguiente": None}, *_ERR),
 )
@@ -168,7 +176,7 @@ def postulaciones_de_vacante(
         pedido = PedidoDePagina(limite, decodificar_marca_de_match(despues) if despues else None)
         filas = consultas_proceso.de_vacante(conexion, vacante_id, reclutador.empresa_id, filtros, orden,
                                              **parametros_por_match(pedido))
-        pagina = armar_pagina_por_match(filas, pedido, lambda f: f["porcentaje_match"], lambda f: f["creada_en"],
+        pagina = armar_pagina_por_match(filas, pedido, lambda f: f["m_porcentaje_match"] or 0, lambda f: f["creada_en"],
                                         lambda f: f["id"])
     else:
         pedido = PedidoDePagina(limite, decodificar_marca(despues) if despues else None)

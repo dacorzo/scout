@@ -20,7 +20,7 @@ const COVER_H = 320;
 const SLIDE = { duration: 420, easing: Easing.bezier(0.65, 0, 0.35, 1) };
 
 /** Match tiers (CLAUDE.md): ≥ 85 high, 70–84 medium, < 70 low */
-const matchColor = (m: number) => (m >= 85 ? colors.lime : m >= 70 ? colors.amber : colors.placeholder);
+const matchColor = (m: number) => (m >= 70 ? colors.lime : m >= 50 ? colors.amber : colors.placeholder); // alta ≥ 70 · media 50–69 · baja ≤ 49
 
 /**
  * Perfil de empresa. Rendered inside the vacancy detail card, so it has the same rounded top;

@@ -47,7 +47,8 @@ def bloquear(conexion: Connection, postulacion_id: int) -> RowMapping | None:
 def cambiar_estado(conexion: Connection, postulacion_id: int, estado: str, **columnas) -> None:
     """Cambia el estado y, en la misma sentencia, las columnas que acompañan el cambio (lista fija)."""
     permitidas = ("invitado_por", "invitado_en", "invitacion_vence", "aplico_en", "nota_empresa",
-                  "match_al_postular", "motivo_rechazo", "mensaje_rechazo", "revisada_en", "cierre")
+                  "match_al_postular", "match_formula", "motivo_rechazo", "mensaje_rechazo", "revisada_en",
+                  "cierre")
     extra = [c for c in permitidas if c in columnas]
     asignaciones = ", ".join(["estado = CAST(:estado AS estado_postulacion)", *(f"{c} = :{c}" for c in extra)])
     conexion.execute(text(f"UPDATE postulacion SET {asignaciones} WHERE id = :p"),

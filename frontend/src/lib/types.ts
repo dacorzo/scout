@@ -126,6 +126,12 @@ export type VacanteEnLista = {
   fecha_limite: string | null;
   candidato_ideal: string | null;
   semestre_minimo: number | null;
+  /** Versión 11: sólo cuenta para el match si es imprescindible. */
+  semestre_minimo_imprescindible?: boolean;
+  promedio_minimo?: number | null;
+  promedio_minimo_imprescindible?: boolean;
+  solo_carreras_preferidas?: boolean;
+  solo_universidades_preferidas?: boolean;
   descripcion: string | null;
   cultura: string | null;
   duracion_meses: number | null;
@@ -146,10 +152,13 @@ export type Pregunta = {
   opciones: { id: number; orden: number; texto: string }[];
 };
 
+/** basico = Básico, conoce = Intermedio, domina = Avanzado (como en el perfil del estudiante). */
+export type NivelHabilidad = "basico" | "conoce" | "domina";
+
 export type Vacante = VacanteEnLista & {
   carreras: Ref[];
   universidades: (Ref & { siglas: string | null })[];
-  habilidades: (Ref & { tipo: "tecnica" | "blanda"; peso: "necesaria" | "suma_puntos"; orden: number })[];
+  habilidades: (Ref & { tipo: "tecnica" | "blanda"; peso: "necesaria" | "suma_puntos"; orden: number; nivel_requerido?: NivelHabilidad })[];
   responsabilidades: string[];
   beneficios: string[];
   preguntas: Pregunta[];
@@ -174,6 +183,23 @@ export type EstadoPostulacion =
 export type NivelDeEspera = "atencion" | "urgente" | "por_cerrar";
 export type Espera = { dias: number; nivel: NivelDeEspera | null; cierra_en_dias: number };
 export type Compatibilidad = "alta" | "media" | "baja";
+
+/** Requisito mínimo de la vacante que el estudiante no cumple (versión 10) */
+export type Requisito = "semestre" | "promedio" | "carrera" | "universidad";
+
+/**
+ * El match (versión 10, fórmula en docs/erd.md). Alta ≥ 70 · media 50–69 · baja ≤ 49.
+ * `porcentaje_match` null: no hay con qué calcularlo. `elegible` false: no cumple un requisito mínimo (0 %).
+ */
+export type Match = {
+  porcentaje_match: number | null;
+  compatibilidad: Compatibilidad | null;
+  elegible: boolean;
+  faltantes: Requisito[];
+  puntaje_habilidades: number | null;
+  puntaje_preferencias: number | null;
+  formula: string;
+};
 
 export type EstudianteCorto = {
   id: string;
@@ -207,6 +233,7 @@ export type PostulacionEnLista = {
   actualizada_en: string;
   porcentaje_match: number | null;
   compatibilidad: Compatibilidad | null;
+  match: Match | null;
   estudiante: EstudianteCorto;
 };
 
@@ -316,7 +343,7 @@ export type PerfilDeEstudiante = EstudianteTarjeta & {
   guardado: boolean;
   /** false: todavía no aplica a ninguna vacante de la empresa → vista previa (sin CV, proyectos, ligas, promedio ni idiomas) */
   perfil_completo_visible: boolean;
-  match: { porcentaje_match: number; compatibilidad: Compatibilidad; necesarias_tiene?: number; necesarias?: number; suman_tiene?: number; suman?: number } | null;
+  match: (Match & { necesarias_tiene?: number; necesarias?: number; suman_tiene?: number; suman?: number }) | null;
 };
 
 // ─── Notificaciones ──────────────────────────────────────────────────────────

@@ -1,16 +1,26 @@
 """SQL de lo que ve el estudiante de vacantes y empresas: Descubrir, Ficha, empresas y guardadas.
 
 Todo filtra por el id del estudiante dentro del SQL. El match sale de la vista
-`match_estudiante_vacante` filtrada ANTES por estudiante (no se cambia la vista).
+`match_estudiante_vacante` filtrada ANTES por estudiante. Una vacante cerrada o vencida
+no se califica (match NULL), y una en la que no cumple un requisito mínimo no sale en Descubrir.
 """
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Connection, RowMapping, text
 
+from app.consultas import match as consultas_match
 from app.consultas.vacantes import HOY_MX
 
-# Lo que puede ver un estudiante de una vacante en una lista (tarjeta).
+# Una vacante está «a la vista» si está activa, no venció y su empresa está verificada.
+A_LA_VISTA = f"""(v.estado = 'activa' AND (v.fecha_limite IS NULL OR v.fecha_limite >= {HOY_MX})
+                  AND e.estado_verificacion = 'verificada')"""
+
+# El match del estudiante con cada vacante (filtrado antes por estudiante: rápido)
+_M = f"""m AS (SELECT vacante_id, {consultas_match.DE_LA_VISTA}
+                 FROM match_estudiante_vacante WHERE estudiante_id = :est)"""
+
+# Lo que puede ver un estudiante de una vacante en una lista (tarjeta). Sin match si ya no está a la vista.
 TARJETA = """
     v.id, v.titulo, v.departamento, v.area_interes_id, v.modalidad::text AS modalidad, v.tipo::text AS tipo,
     v.ciudad_id, c.nombre AS ciudad_nombre, c.estado AS ciudad_estado, v.horas_por_semana,
@@ -18,12 +28,7 @@ TARJETA = """
     CASE WHEN v.sueldo_visible THEN v.sueldo_maximo END AS sueldo_maximo,
     v.sueldo_visible, v.moneda, v.fecha_limite, v.publicada_en, v.estado::text AS estado,
     e.id AS empresa_id, e.nombre AS empresa_nombre, e.logo_ruta AS empresa_logo_ruta,
-    COALESCE(m.porcentaje_match, 0) AS porcentaje_match, COALESCE(m.compatibilidad, 'baja') AS compatibilidad
-"""
-
-# Una vacante está «a la vista» si está activa, no venció y su empresa está verificada.
-A_LA_VISTA = f"""(v.estado = 'activa' AND (v.fecha_limite IS NULL OR v.fecha_limite >= {HOY_MX})
-                  AND e.estado_verificacion = 'verificada')"""
+""" + consultas_match.columnas("m", cuando=A_LA_VISTA)
 
 
 def descubrir(conexion: Connection, estudiante_id: UUID, filtros: dict, despues_match: int | None,
@@ -31,8 +36,7 @@ def descubrir(conexion: Connection, estudiante_id: UUID, filtros: dict, despues_
     """E2: activas, no vencidas, de empresas verificadas, sin postulación ni X; por match y luego la más reciente."""
     filas = conexion.execute(
         text(f"""
-            WITH m AS (SELECT vacante_id, porcentaje_match, compatibilidad
-                         FROM match_estudiante_vacante WHERE estudiante_id = :est)
+            WITH {_M}
             SELECT {TARJETA}
               FROM vacante v
               JOIN empresa e ON e.id = v.empresa_id
@@ -41,6 +45,7 @@ def descubrir(conexion: Connection, estudiante_id: UUID, filtros: dict, despues_
              WHERE {A_LA_VISTA}
                AND NOT EXISTS (SELECT 1 FROM postulacion p WHERE p.vacante_id = v.id AND p.estudiante_id = :est)
                AND NOT EXISTS (SELECT 1 FROM vacante_descartada d WHERE d.vacante_id = v.id AND d.estudiante_id = :est)
+               AND m.elegible IS NOT FALSE          -- sin un requisito mínimo no sale (en vez de salir con 0 %)
                AND (CAST(:modalidad AS text) IS NULL OR v.modalidad = CAST(:modalidad AS modalidad_trabajo))
                AND (CAST(:tipo AS text) IS NULL OR v.tipo = CAST(:tipo AS tipo_puesto))
                AND (CAST(:ciudad_id AS integer) IS NULL OR v.ciudad_id = :ciudad_id)
@@ -73,12 +78,9 @@ def vacante_visible(conexion: Connection, estudiante_id: UUID, vacante_id: int) 
     ).mappings().one_or_none()
 
 
-def match(conexion: Connection, estudiante_id: UUID, vacante_id: int) -> dict:
-    fila = conexion.execute(
-        text("""SELECT porcentaje_match, compatibilidad, necesarias_tiene, necesarias, suman_tiene, suman
-                  FROM match_estudiante_vacante WHERE estudiante_id = :e AND vacante_id = :v"""),
-        {"e": estudiante_id, "v": vacante_id}).mappings().one_or_none()
-    return dict(fila) if fila else {}
+def match(conexion: Connection, estudiante_id: UUID, vacante_id: int) -> dict | None:
+    """El match detallado (con las dos partes, si es elegible y qué le falta, y los conteos de habilidades)."""
+    return consultas_match.de_un_par(conexion, estudiante_id, vacante_id, con_conteos=True)
 
 
 def ids_de_habilidades(conexion: Connection, estudiante_id: UUID) -> set[int]:
@@ -189,8 +191,7 @@ def guardadas(conexion: Connection, estudiante_id: UUID) -> list[dict]:
     """Sus vacantes guardadas que todavía puede ver, de la más reciente a la más vieja."""
     filas = conexion.execute(
         text(f"""
-            WITH m AS (SELECT vacante_id, porcentaje_match, compatibilidad
-                         FROM match_estudiante_vacante WHERE estudiante_id = :est)
+            WITH {_M}
             SELECT {TARJETA}, g.guardada_en
               FROM vacante_guardada g
               JOIN vacante v ON v.id = g.vacante_id
@@ -209,8 +210,7 @@ def descartadas(conexion: Connection, estudiante_id: UUID) -> list[dict]:
     """Las vacantes a las que les dio X y que siguen a la vista, de la más reciente a la más vieja."""
     filas = conexion.execute(
         text(f"""
-            WITH m AS (SELECT vacante_id, porcentaje_match, compatibilidad
-                         FROM match_estudiante_vacante WHERE estudiante_id = :est)
+            WITH {_M}
             SELECT {TARJETA}, d.descartada_en
               FROM vacante_descartada d
               JOIN vacante v ON v.id = d.vacante_id
@@ -227,8 +227,7 @@ def prioridades(conexion: Connection, estudiante_id: UUID) -> list[dict]:
     """Sus super likes que siguen en «interesado» (Guardadas › Prioridades)."""
     filas = conexion.execute(
         text(f"""
-            WITH m AS (SELECT vacante_id, porcentaje_match, compatibilidad
-                         FROM match_estudiante_vacante WHERE estudiante_id = :est)
+            WITH {_M}
             SELECT {TARJETA}, p.id AS postulacion_id, p.interes_en
               FROM postulacion p
               JOIN vacante v ON v.id = p.vacante_id
@@ -272,8 +271,7 @@ def valores_aprobados_de_empresa(conexion: Connection, empresa_id: int) -> list[
 def vacantes_activas_de_empresa(conexion: Connection, estudiante_id: UUID, empresa_id: int) -> list[dict]:
     filas = conexion.execute(
         text(f"""
-            WITH m AS (SELECT vacante_id, porcentaje_match, compatibilidad
-                         FROM match_estudiante_vacante WHERE estudiante_id = :est)
+            WITH {_M}
             SELECT {TARJETA}
               FROM vacante v JOIN empresa e ON e.id = v.empresa_id
               LEFT JOIN ciudad c ON c.id = v.ciudad_id

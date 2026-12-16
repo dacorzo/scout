@@ -7,7 +7,8 @@ import { api, apiAll, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { MODALIDAD, fecha, hace, iniciales } from "@/lib/format";
 import type { EstadoPostulacion, EstudianteTarjeta, Modalidad, Page as Pagina, PostulacionEnLista, VacanteEnLista } from "@/lib/types";
-import { Btn, C, CatalogPicker, ErrorBox, Field, inputStyle, Loading, Notice, type Opcion } from "@/components/ui";
+import { Btn, C, CatalogPicker, ErrorBox, Field, inputStyle, Notice, type Opcion } from "@/components/ui";
+import { CandidatosEsqueleto } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { G2 } from "@/components/Tablero";
 
@@ -144,7 +145,7 @@ function Candidates() {
       ) : (
         <div key={etapa} role="tabpanel" aria-label={activa.label} className="cl-list">
           {error && <ErrorBox message={error} onRetry={load} />}
-          {!items && !error && <Loading />}
+          {!items && !error && <CandidatosEsqueleto />}
           {items &&
             (items.length === 0 ? (
               hayVacantes ? (
@@ -218,7 +219,7 @@ function Candidates() {
 
 /** Estudiantes (buscar y guardados) como filas del diseño original */
 function Lista({ items, next, onMore, vacio }: { items: EstudianteTarjeta[] | null; next: string | null; onMore: () => void; vacio: string }) {
-  if (!items) return <Loading />;
+  if (!items) return <CandidatosEsqueleto tipo="estudiantes" />;
   if (!items.length)
     return (
       <div style={{ minHeight: 180, border: "1px dashed #c9c9c3", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center" }}>
