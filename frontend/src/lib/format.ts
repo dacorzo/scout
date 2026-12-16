@@ -75,6 +75,16 @@ export function sueldo(min: string | null, max: string | null, visible: boolean 
   return `${rango} MXN al mes${visible === false ? " (oculto a estudiantes)" : ""}`;
 }
 
+/** "$10k–50k" (como en la app del estudiante); un solo valor, "$12k"; "$12.5k" si hay decimal. */
+export function sueldoCorto(min: string | null, max: string | null): string {
+  const k = (s: string) => `${Math.round(Number(s) / 100) / 10}`.replace(/\.0$/, "");
+  const a = min && Number(min) > 0 ? min : null;
+  const b = max && Number(max) > 0 ? max : null;
+  if (!a && !b) return "";
+  if (a && b && Number(a) !== Number(b)) return `$${k(a)}k–${k(b)}k`;
+  return `$${k((a ?? b)!)}k`;
+}
+
 export const MODALIDAD: Record<Modalidad, string> = { hibrido: "Híbrido", remoto: "Remoto", presencial: "Presencial" };
 export const TIPO_PUESTO: Record<TipoPuesto, string> = {
   practicas_profesionales: "Prácticas",

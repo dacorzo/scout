@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, apiAll, ApiError, errorMessage, fieldErrors } from "@/lib/api";
 import { useReady } from "@/lib/session";
-import { CAMPO_VACANTE, DOCUMENTO, fecha, hoyMx, iniciales, MODALIDAD, sueldo, TIPO_PUESTO } from "@/lib/format";
+import { CAMPO_VACANTE, DOCUMENTO, fecha, hoyMx, iniciales, MODALIDAD, sueldoCorto, TIPO_PUESTO } from "@/lib/format";
 import type { Modalidad, NivelHabilidad, TipoDocumento, TipoPregunta, TipoPuesto, Vacante } from "@/lib/types";
 import { Btn, C, CatalogPicker, ErrorBox, Loading, Notice, type Opcion } from "@/components/ui";
 import { useSortable } from "@/components/useSortable";
@@ -1063,6 +1063,33 @@ function FitTitle({ text }: { text: string }) {
   );
 }
 
+/** Valor de un recuadro del teléfono: 24px, y más chico (hasta 14px) si no cabe en una línea. */
+function FitLine({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      let size = 24;
+      el.style.fontSize = `${size}px`;
+      while (el.scrollWidth > el.clientWidth + 1 && size > 14) {
+        size -= 1;
+        el.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    document.fonts?.ready.then(fit);
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
+  return (
+    <p ref={ref} style={{ margin: "8px 0 0", fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, overflow: "hidden", whiteSpace: "nowrap" }}>
+      {text}
+    </p>
+  );
+}
+
 const phLabel: CSSProperties = { margin: "28px 0 10px", fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase", color: "#b8c7b9" };
 
 function NumberedList({ items }: { items: string[] }) {
@@ -1084,7 +1111,7 @@ function PhonePreview({ f, step, empresa }: { f: F; step: Step; empresa: Empresa
   const verificada = empresa.estado_verificacion === "verificada";
   const meta = [f.departamento.trim() || f.area[0]?.nombre, f.modalidad ? MODALIDAD[f.modalidad] : null, f.tipo ? TIPO_PUESTO[f.tipo] : null, f.horas && `${f.horas} hrs/semana`].filter(Boolean).join(" · ");
   const lugar = f.modalidad === "remoto" ? "Remoto" : [f.colonia.trim(), f.ciudad[0]?.nombre].filter(Boolean).join(", ");
-  const pago = f.svisible ? sueldo(f.smin || null, f.smax || null, true) : "No visible";
+  const pago = f.svisible ? sueldoCorto(f.smin || null, f.smax || null) : "No visible";
   const preguntas = f.preguntas.filter((q) => q.texto.trim());
   const tiles = [
     { label: "Sueldo", value: pago || "—", sub: pago && f.svisible ? "MXN / mes" : "" },
@@ -1165,7 +1192,7 @@ function PhonePreview({ f, step, empresa }: { f: F; step: Step; empresa: Empresa
                 {tiles.map((t) => (
                   <div key={t.label} style={{ padding: "18px 16px", borderRadius: 16, background: "#1a4a1e", minWidth: 0 }}>
                     <p style={{ margin: 0, fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: "#b8c7b9" }}>{t.label}</p>
-                    <p style={{ margin: "8px 0 0", fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.value}</p>
+                    <FitLine text={t.value} />
                     {t.sub && <p style={{ margin: "6px 0 0", fontSize: 12, color: "#b8c7b9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.sub}</p>}
                   </div>
                 ))}
