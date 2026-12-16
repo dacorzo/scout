@@ -7,7 +7,8 @@ import { api, apiAll, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { iniciales } from "@/lib/format";
 import type { EstadoPostulacion, EstudianteTarjeta, Page, Panel, PostulacionEnLista, Vacante } from "@/lib/types";
-import { C, ErrorBox, Loading, Notice } from "@/components/ui";
+import { C, ErrorBox, Notice } from "@/components/ui";
+import { TableroEsqueleto } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { G2, SIN_LLAMADA, Tablero } from "@/components/Tablero";
 import CandidatoPanel from "@/components/CandidatoPanel";
@@ -121,7 +122,7 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
         </div>
       )}
       {error && <ErrorBox message={error} onRetry={load} />}
-      {!items && !error && <Loading />}
+      {!items && !error && <TableroEsqueleto porBanda />}
       {items &&
         (items.length === 0 && !filtrando ? (
           <EmptyState

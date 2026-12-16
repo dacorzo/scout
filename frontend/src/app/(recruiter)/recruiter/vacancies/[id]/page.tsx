@@ -7,7 +7,8 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { CAMPO_VACANTE, DOCUMENTO, ESTADO_VACANTE, fecha, lugarYTipo, sueldo } from "@/lib/format";
 import type { Vacante, VacanteEnLista } from "@/lib/types";
-import { Badge, BtnLink, C, ErrorBox, H2, Loading, Notice, Page } from "@/components/ui";
+import { Badge, BtnLink, C, ErrorBox, H2, Notice, Page } from "@/components/ui";
+import { Cargando, Hueso, TableroEsqueleto } from "@/components/Skeleton";
 import { goBack } from "@/lib/nav-history";
 import { VacancyActions } from "@/components/VacancyActions";
 import Candidatos from "./Candidatos";
@@ -58,7 +59,20 @@ function Detail({ id }: { id: number }) {
   if (!v)
     return (
       <Page title="">
-        <Loading />
+        {/* La forma de Detalle de vacante: título, números y el tablero */}
+        <Cargando label="Cargando vacante…">
+          <Hueso w="55%" h={34} r={8} />
+          <Hueso w="40%" h={12} style={{ marginTop: 14 }} />
+          <div className="m-2col" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 24, margin: "36px 0 44px" }}>
+            {[0, 1, 2, 3, 4].map((k) => (
+              <div key={k}>
+                <Hueso w="60%" h={9} />
+                <Hueso w={56} h={30} style={{ marginTop: 12 }} />
+              </div>
+            ))}
+          </div>
+        </Cargando>
+        <TableroEsqueleto porBanda />
       </Page>
     );
 

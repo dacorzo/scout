@@ -7,7 +7,8 @@ import { apiAll, api, errorMessage } from "@/lib/api";
 import { useReady } from "@/lib/session";
 import { fecha, fechaHora, hace, iniciales, lugarYTipo } from "@/lib/format";
 import type { EstadoPostulacion, NivelDeEspera, Panel, PostulacionEnLista, VacanteEnLista } from "@/lib/types";
-import { BtnLink, C, ErrorBox, Loading, Notice } from "@/components/ui";
+import { BtnLink, C, ErrorBox, Notice } from "@/components/ui";
+import { FilasEsqueleto, TableroEsqueleto, VacantesPanelEsqueleto } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { Tablero } from "@/components/Tablero";
 import { EsperaChip, NIVEL_DE_ESPERA, textoDeEspera } from "@/components/Espera";
@@ -173,7 +174,25 @@ export default function DashboardPage() {
           </section>
         )}
 
-        {!vacantes && !error && <Loading />}
+        {!vacantes && !error && (
+          // La forma del Panel mientras llegan las vacantes: pipeline, tus vacantes y últimas postulaciones
+          <>
+            <section style={{ marginBottom: 36 }}>
+              <h2 style={{ ...h2, marginBottom: 20 }}>Pipeline de candidatos</h2>
+              <TableroEsqueleto />
+            </section>
+            <div className="db-main">
+              <div>
+                <h2 style={{ ...h2, marginBottom: 16 }}>Tus vacantes</h2>
+                <VacantesPanelEsqueleto />
+              </div>
+              <aside>
+                <h2 style={{ ...h2, margin: "0 0 10px" }}>Últimas postulaciones</h2>
+                <FilasEsqueleto />
+              </aside>
+            </div>
+          </>
+        )}
 
         {vacantes?.length === 0 && (
           <EmptyState
@@ -198,7 +217,7 @@ export default function DashboardPage() {
                   Dio super like
                 </span>
               </div>
-              {!pipeline && !error && <Loading />}
+              {!pipeline && !error && <TableroEsqueleto />}
               {pipeline && pipeline.length === 0 && (
                 <div style={{ border: "1px dashed #c9c9c3", borderRadius: 10, padding: "28px 24px", display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -264,7 +283,9 @@ export default function DashboardPage() {
               <aside style={{ display: "flex", flexDirection: "column", gap: 28 }}>
                 <section>
                   <h2 style={{ ...h2, margin: "0 0 10px" }}>Últimas postulaciones</h2>
-                  {!pipeline ? null : ultimas.length === 0 ? (
+                  {!pipeline ? (
+                    <FilasEsqueleto />
+                  ) : ultimas.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 14, color: C.muted }}>Todavía no hay postulaciones.</p>
                   ) : (
                     <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
