@@ -169,3 +169,42 @@ export function FilasEsqueleto({ n = 4 }: { n?: number }) {
     </Cargando>
   );
 }
+
+/**
+ * Candidatos: filas con las mismas columnas que la lista real.
+ * `postulaciones`: avatar · nombre y escuela · vacante · etapa · match. `estudiantes` (buscar, guardados): sin etapa, «Ver →».
+ */
+export function CandidatosEsqueleto({ tipo = "postulaciones", n = 6 }: { tipo?: "postulaciones" | "estudiantes"; n?: number }) {
+  const conEtapa = tipo === "postulaciones";
+  return (
+    <Cargando label="Cargando candidatos…">
+      <div style={{ borderTop: "1px solid #e8e8e3" }}>
+        {Array.from({ length: n }, (_, k) => (
+          <div
+            key={k}
+            className="cl-row"
+            style={{ display: "grid", gridTemplateColumns: conEtapa ? "40px minmax(0, 1.6fr) minmax(0, 1fr) 170px 80px" : "40px minmax(0, 1.6fr) minmax(0, 1fr) 80px", alignItems: "center", gap: 16, padding: "14px 0", borderBottom: "1px solid #e8e8e3" }}
+          >
+            <Hueso w={40} h={40} r={20} />
+            <div style={{ minWidth: 0 }}>
+              <Hueso w={["60%", "45%", "52%", "38%", "56%", "48%"][k % 6]} h={13} />
+              <Hueso w={["75%", "62%", "68%", "55%", "70%", "58%"][k % 6]} h={9} style={{ marginTop: 8 }} />
+            </div>
+            <div className="cl-vacancy" style={{ minWidth: 0 }}>
+              <Hueso w={["70%", "55%", "80%", "60%", "65%", "50%"][k % 6]} h={11} />
+            </div>
+            {conEtapa && (
+              <div className="cl-stage">
+                <Hueso w={["90px", "110px", "70px", "100px", "84px", "96px"][k % 6]} h={11} />
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6 }}>
+              {conEtapa && <Hueso w={7} h={7} r={4} />}
+              <Hueso w={36} h={13} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Cargando>
+  );
+}
