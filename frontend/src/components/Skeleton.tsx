@@ -208,3 +208,66 @@ export function CandidatosEsqueleto({ tipo = "postulaciones", n = 6 }: { tipo?: 
     </Cargando>
   );
 }
+
+/** Perfil de empresa: portada, logo, nombre, métricas y las dos columnas. Usa las clases cp-* de esa página (su CSS va junto). */
+export function PerfilEmpresaEsqueleto() {
+  return (
+    <Cargando label="Cargando el perfil de tu empresa…">
+      <div className="cp-hero" style={{ height: 220, background: "#103713" }} />
+      <div className="m-stack m-pad" style={{ padding: "0 40px", display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 24, alignItems: "end" }}>
+        <div style={{ marginTop: -56, width: 112, height: 112, boxSizing: "border-box", borderRadius: 25, border: `4px solid ${"#f5f5f0"}`, background: "#fff", overflow: "hidden", position: "relative", zIndex: 1 }}>
+          <Hueso w="100%" h={104} r={0} />
+        </div>
+        <div style={{ paddingTop: 18 }}>
+          <Hueso w="min(420px, 80%)" h={34} r={8} />
+          <Hueso w="min(280px, 60%)" h={13} style={{ marginTop: 12 }} />
+        </div>
+      </div>
+      <div className="m-pad cp-strip" style={{ marginTop: 28, background: "#f0ece0", padding: "20px 40px", display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "center" }}>
+        <Hueso w={170} h={11} style={{ marginRight: 28 }} />
+        <div className="cp-metrics" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0,1fr))" }}>
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} style={{ padding: "2px 24px", borderLeft: "1px solid #ddd8c8" }}>
+              <Hueso w="70%" h={11} />
+              <Hueso w={44} h={26} style={{ marginTop: 8 }} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="m-stack m-pad" style={{ padding: "40px 40px 64px", display: "grid", gridTemplateColumns: "minmax(0,60fr) minmax(0,40fr)", gap: 56, alignItems: "start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 40 }}>
+          <div>
+            <Hueso w={150} h={10} />
+            <Hueso w="95%" h={14} style={{ marginTop: 18 }} />
+            <Hueso w="70%" h={14} style={{ marginTop: 10 }} />
+          </div>
+          <div style={{ background: "#fff", border: `1px solid ${"#e8e8e3"}`, borderRadius: 16, padding: 24 }}>
+            <Hueso w={240} h={20} />
+            <Hueso w="90%" h={13} style={{ marginTop: 16 }} />
+            <Hueso w="65%" h={13} style={{ marginTop: 10 }} />
+            <div style={{ display: "flex", gap: 8, marginTop: 22 }}>
+              {[84, 110, 72].map((w) => <Hueso key={w} w={w} h={30} r={15} />)}
+            </div>
+          </div>
+          <div>
+            <Hueso w={120} h={10} />
+            <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
+              {[120, 96, 140, 88].map((w) => <Hueso key={w} w={w} h={32} r={16} />)}
+            </div>
+          </div>
+        </div>
+        <div>
+          <Hueso w={170} h={10} />
+          <div style={{ marginTop: 14 }}>
+            {[90, 120, 80, 130, 100].map((w, k) => (
+              <div key={k} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 0", borderBottom: `1px solid ${"#e8e8e3"}` }}>
+                <Hueso w={[70, 80, 60, 56, 90][k]} h={10} />
+                <Hueso w={w} h={13} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Cargando>
+  );
+}

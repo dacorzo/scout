@@ -7,7 +7,8 @@ import { setEmpresa, useReady } from "@/lib/session";
 import { COMPANY_SIZES } from "@/lib/company-defaults";
 import { iniciales, lugarYTipo } from "@/lib/format";
 import type { Empresa, Page as Pagina, Panel, VacanteEnLista } from "@/lib/types";
-import { Btn, C, CatalogPicker, ErrorBox, inputStyle, Loading, Notice, type Opcion } from "@/components/ui";
+import { Btn, C, CatalogPicker, ErrorBox, inputStyle, Notice, type Opcion } from "@/components/ui";
+import { Cargando, Hueso, PerfilEmpresaEsqueleto } from "@/components/Skeleton";
 
 /**
  * Perfil de empresa (fallas 12, 13, 19, 24): todo sale de GET /reclutador/empresa y se guarda con
@@ -104,8 +105,9 @@ export default function CompanyPage() {
     );
   if (!empresa)
     return (
-      <div className="page-sheet m-pad" style={{ ...sheet, padding: 40 }}>
-        <Loading />
+      <div className="page-sheet" style={sheet}>
+        <style>{CSS}</style>
+        <PerfilEmpresaEsqueleto />
       </div>
     );
   return (
@@ -427,7 +429,21 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
             <h2 style={{ ...sectionTitle, display: "flex", alignItems: "baseline", gap: 10 }}>
               Vacantes publicadas {vacantes && <span style={{ fontSize: 14, fontWeight: 400, letterSpacing: 0, textTransform: "none", color: C.muted }}>{vacantes.length}</span>}
             </h2>
-            {!vacantes && <Loading />}
+            {!vacantes && (
+              <Cargando label="Cargando vacantes…">
+                <div style={{ borderTop: `1px solid ${C.border}` }}>
+                  {["62%", "48%"].map((w) => (
+                    <div key={w} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, padding: "14px 0", borderBottom: `1px solid ${C.border}` }}>
+                      <div style={{ flex: 1 }}>
+                        <Hueso w={w} h={15} />
+                        <Hueso w="40%" h={10} style={{ marginTop: 8 }} />
+                      </div>
+                      <Hueso w={96} h={13} />
+                    </div>
+                  ))}
+                </div>
+              </Cargando>
+            )}
             {vacantes?.length === 0 && (
               <p style={{ margin: 0, padding: "16px 0", borderTop: `1px solid ${C.border}`, borderBottom: `1px solid ${C.border}`, fontSize: 15, color: C.muted }}>
                 No tienes vacantes publicadas. <Link href="/recruiter/vacancies" style={{ fontWeight: 600, color: C.forest }}>Ir a Mis vacantes</Link>
