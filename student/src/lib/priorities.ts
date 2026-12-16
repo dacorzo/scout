@@ -14,8 +14,23 @@ export const PRIORIDADES: { key: Prioridad; label: string; hint: string }[] = [
   { key: "disponibilidad", label: "Disponibilidad", hint: "Tus horas y desde cuándo puedes empezar" },
 ];
 
-/** Las seis, con las que ya ordenó primero (en su orden) y las demás después, como están arriba. */
-export function ordenCompleto(saved: Prioridad[] | undefined): Prioridad[] {
-  const first = (saved ?? []).filter((k) => PRIORIDADES.some((p) => p.key === k));
-  return [...first, ...PRIORIDADES.map((p) => p.key).filter((k) => !first.includes(k))];
+/** Lo que hace activa cada preferencia (lo mismo que mira el backend). */
+export type Llenas = { areas: number; tipos: number; modalidades: number; ciudades: number; sueldo: boolean; disponibilidad: boolean };
+
+/** Las preferencias que el estudiante llenó, en el orden de arriba. El backend sólo deja ordenar éstas. */
+export function activas(l: Llenas): Prioridad[] {
+  const on: Record<Prioridad, boolean> = {
+    area_interes: l.areas > 0, tipo_puesto: l.tipos > 0, modalidad: l.modalidades > 0,
+    ciudad: l.ciudades > 0, sueldo: l.sueldo, disponibilidad: l.disponibilidad,
+  };
+  return PRIORIDADES.map((p) => p.key).filter((k) => on[k]);
 }
+
+/** Sólo las activas: primero las que ya ordenó (en su orden), luego las demás, como están arriba. */
+export function ordenDe(saved: Prioridad[] | undefined, activasAhora: Prioridad[]): Prioridad[] {
+  const first = (saved ?? []).filter((k) => activasAhora.includes(k));
+  return [...first, ...activasAhora.filter((k) => !first.includes(k))];
+}
+
+/** Con menos de 2 no hay nada que ordenar (el paso del registro se salta). */
+export const MINIMO_PARA_ORDENAR = 2;

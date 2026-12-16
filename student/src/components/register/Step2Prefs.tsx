@@ -98,6 +98,18 @@ export function Step2Prefs({ draft, set, onNext }: StepProps) {
         )}
       </View>
 
+      <View>
+        <SectionTitle title="Sueldo mínimo" aside="(MXN al mes, opcional)" />
+        <Field
+          placeholder="Ej. 8000"
+          accessibilityLabel="Sueldo mínimo que buscas, en pesos al mes"
+          keyboardType="number-pad"
+          value={draft.salary}
+          onChangeText={(v) => set("salary", v.replace(/\D/g, "").slice(0, 7))}
+          returnKeyType="done"
+        />
+      </View>
+
       <PrimaryButton title="Siguiente" onPress={onNext} />
 
       <OptionSheet visible={sheet === "hours"} title="Horas por semana" options={HOURS} value={draft.hours} onSelect={(v) => set("hours", v)} onClose={() => setSheet(null)} />

@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Switch, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import Svg, { Circle } from "react-native-svg";
@@ -122,4 +122,27 @@ const styles = StyleSheet.create({
   label: { fontFamily: fonts.semibold, fontSize: 15, color: colors.offWhite },
   hint: { marginTop: 2, fontFamily: fonts.light, fontSize: 12, color: colors.textMuted },
   handle: { width: 48, height: ROW_H, alignItems: "center", justifyContent: "center" },
+  switchRow: { marginTop: 16, flexDirection: "row", alignItems: "center", gap: 12 },
+  switchLabel: { flex: 1, fontFamily: fonts.regular, fontSize: 14, lineHeight: 19, color: colors.offWhite },
 });
+
+/**
+ * «No me importa si una vacante no muestra el sueldo» (`ignora_sueldo_no_divulgado`). Sólo se muestra si el
+ * sueldo está entre sus preferencias. Encendido: en las vacantes con sueldo oculto, el sueldo no cuenta.
+ */
+export function HiddenPaySwitch({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  // TODO(decisión 2.3): ¿mostrar una insignia «Sueldo no divulgado» en esas vacantes a quien lo ignora?
+  return (
+    <View style={styles.switchRow}>
+      <Text style={styles.switchLabel} onPress={() => onChange(!value)}>No me importa si una vacante no muestra el sueldo</Text>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        accessibilityLabel="No me importa si una vacante no muestra el sueldo"
+        trackColor={{ false: "rgba(245,245,240,0.22)", true: colors.lime }}
+        thumbColor={value ? colors.forest : colors.offWhite}
+        ios_backgroundColor="rgba(245,245,240,0.22)"
+      />
+    </View>
+  );
+}
