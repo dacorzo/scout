@@ -62,11 +62,11 @@ const TIER = {
   baja: { label: "Baja", dot: "#6b6b6b" },
 } as const;
 
-/** Las tres secciones de cada columna cuando el tablero se agrupa por match */
-export const BANDAS: { k: Compatibilidad; label: string }[] = [
-  { k: "alta", label: "Alta compatibilidad" },
-  { k: "media", label: "Compatibilidad media" },
-  { k: "baja", label: "Baja compatibilidad" },
+/** Las tres filas del tablero cuando se agrupa por match (de izquierda a derecha cruzan todas las columnas) */
+export const BANDAS: { k: Compatibilidad; label: string; rango: string }[] = [
+  { k: "alta", label: "Alta compatibilidad", rango: "70–100%" },
+  { k: "media", label: "Compatibilidad media", rango: "50–69%" },
+  { k: "baja", label: "Baja compatibilidad", rango: "0–49%" },
 ];
 
 /** Requisito mínimo que no cumple, como se dice en la tarjeta */
@@ -97,13 +97,13 @@ export function Tablero({
   /** En el Panel (varias vacantes): el nombre de la vacante en cada tarjeta */
   conVacante?: Record<number, string>;
   filtrando?: boolean;
-  /** Detalle de vacante: cada columna en tres secciones plegables (alta, media, baja). Rechazados no se agrupan. */
+  /** Detalle de vacante: filas por banda de match que cruzan todas las columnas (Alta y Media siempre abiertas,
+   *  Baja plegable). Rechazados no se agrupan. */
   agruparPorMatch?: boolean;
 }) {
   const [bloqueado, setBloqueado] = useState<{ title: string; detail: string; at: number } | null>(null);
-  // Qué secciones están abiertas, por columna (sin guardar: se reinicia al volver). Alta abierta; Media y Baja plegadas.
-  const [abiertas, setAbiertas] = useState<Record<string, boolean>>({});
-  const abierta = (col: EstadoPostulacion, k: Compatibilidad) => abiertas[`${col}:${k}`] ?? k === "alta";
+  // Fila Baja: plegada si hay alguien en Alta o Media; si no, abierta (para no dejar el tablero vacío). El clic manda.
+  const [bajaElegida, setBajaElegida] = useState<boolean | null>(null);
   const reducir = useReducedMotion();
   const titulo = (e: EstadoPostulacion) => items.find((p) => p.estado === e)?.etiqueta_reclutador ?? G2[e];
 
@@ -130,9 +130,23 @@ export function Tablero({
   return (
     <>
       <style>{PIPELINE_DRAG_CSS + `
-        .tb-banda:hover > span:nth-child(2) { color: #0d0d0d; }
+        .tb-banda:hover > span:nth-child(2), .tb-banda:hover > span:nth-child(5) { color: #0d0d0d; }
         .tb-banda:focus-visible { outline: 2px solid #103713; outline-offset: 2px; border-radius: 8px; }
       `}</style>
+      {agruparPorMatch ? (
+        <TableroPorBanda
+          items={items}
+          titulo={titulo}
+          drag={drag}
+          estado={estado}
+          filtrando={filtrando}
+          conVacante={conVacante}
+          onOpen={onOpen}
+          bajaAbierta={bajaElegida ?? !items.some((p) => !CERRADOS.includes(p.estado) && bandaDe(p) !== "baja")}
+          onBaja={(v) => setBajaElegida(v)}
+          reducir={!!reducir}
+        />
+      ) : (
       <div className="m-kanban" ref={drag.gridRef} role="list" aria-label="Tablero de candidatos" style={{ display: "grid", gridTemplateColumns: `repeat(${COLUMNAS.length}, minmax(0, 1fr))`, gap: 16, alignItems: "stretch", ["--kanban-cols" as string]: COLUMNAS.length }}>
         {COLUMNAS.map((col, i) => {
           const xs = items.filter((p) => p.estado === col);
@@ -147,52 +161,6 @@ export function Tablero({
                   <div style={{ minHeight: 96, border: "1px dashed #c9c9c3", borderRadius: 25, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#a3a39d", textAlign: "center", padding: 8 }}>
                     {filtrando ? "Ninguno con este filtro" : "Sin candidatos"}
                   </div>
-                ) : agruparPorMatch ? (
-                  BANDAS.map(({ k, label }) => {
-                    const ys = xs.filter((p) => bandaDe(p) === k).sort(ordenEnBanda);
-                    if (ys.length === 0) return null;
-                    const open = abierta(col, k);
-                    const id = `banda-${col}-${k}`;
-                    return (
-                      <div key={k} data-testid={id}>
-                        <button
-                          type="button"
-                          className="tb-banda"
-                          aria-expanded={open}
-                          aria-controls={id + "-lista"}
-                          onClick={() => setAbiertas((a) => ({ ...a, [`${col}:${k}`]: !open }))}
-                          style={{ width: "100%", border: 0, background: "transparent", padding: "6px 2px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", color: "#0d0d0d", cursor: "pointer", textAlign: "left" }}
-                        >
-                          <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: TIER[k].dot, flexShrink: 0 }} />
-                          <span style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: 400, letterSpacing: "0.14em", textTransform: "uppercase", color: "#6b6b6b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
-                          <span style={{ fontSize: 12, fontWeight: 800 }}>{ys.length}</span>
-                          <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6b6b6b" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: reducir ? undefined : "transform .2s" }}>
-                            <path d="M6 9l6 6 6-6" />
-                          </svg>
-                        </button>
-                        <AnimatePresence initial={false}>
-                          {open && (
-                            <motion.div
-                              key="lista"
-                              id={id + "-lista"}
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: "auto", opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: reducir ? 0 : 0.22, ease: [0.2, 0.85, 0.25, 1] }}
-                              style={{ overflow: "hidden" }}
-                            >
-                              {/* padding: que la sombra y el -1px del hover no se corten */}
-                              <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "4px 2px 6px" }}>
-                                {ys.map((p) => (
-                                  <Tarjeta key={p.id} p={p} vacante={conVacante?.[p.vacante_id]} arrastrando={drag.dragFrom !== null} onOpen={() => onOpen(p)} onDragStart={(e) => drag.startDrag(e, { id: p.id }, i)} />
-                                ))}
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    );
-                  })
                 ) : (
                   xs.map((p) => (
                     <Tarjeta key={p.id} p={p} vacante={conVacante?.[p.vacante_id]} arrastrando={drag.dragFrom !== null} onOpen={() => onOpen(p)} onDragStart={(e) => drag.startDrag(e, { id: p.id }, i)} />
@@ -203,6 +171,7 @@ export function Tablero({
           );
         })}
       </div>
+      )}
 
       {/* Rechazados (y quien declinó o se retiró): también la zona para soltar y rechazar */}
       <section
@@ -246,6 +215,121 @@ export function Tablero({
 
       {bloqueado && <MoveBlockedToast key={bloqueado.at} title={bloqueado.title} detail={bloqueado.detail} onClose={() => setBloqueado(null)} />}
     </>
+  );
+}
+
+/**
+ * Tablero de Detalle de vacante: una fila por banda (Alta, Media, Baja) que cruza todas las columnas.
+ * Las columnas siguen siendo una sola caja de arriba abajo (subgrid) para que arrastrar entre columnas funcione igual.
+ */
+function TableroPorBanda({ items, titulo, drag, estado, filtrando, conVacante, onOpen, bajaAbierta, onBaja, reducir }: {
+  items: PostulacionEnLista[];
+  titulo: (e: EstadoPostulacion) => string;
+  drag: ReturnType<typeof usePipelineDrag<Drag>>;
+  estado: (col: EstadoPostulacion) => "none" | "blocked" | "allowed";
+  filtrando?: boolean;
+  conVacante?: Record<number, string>;
+  onOpen: (p: PostulacionEnLista) => void;
+  bajaAbierta: boolean;
+  onBaja: (v: boolean) => void;
+  reducir: boolean;
+}) {
+  const activos = items.filter((p) => COLUMNAS.includes(p.estado));
+  const cuantos = (k: Compatibilidad) => activos.filter((p) => bandaDe(p) === k).length;
+  // Filas: 1 títulos de columna; luego, por banda, su encabezado y sus tarjetas
+  const fila = (k: Compatibilidad, parte: "titulo" | "tarjetas") => 2 + BANDAS.findIndex((b) => b.k === k) * 2 + (parte === "tarjetas" ? 1 : 0);
+  return (
+    <div
+      className="m-kanban"
+      ref={drag.gridRef}
+      role="list"
+      aria-label="Tablero de candidatos"
+      style={{ display: "grid", gridTemplateColumns: `repeat(${COLUMNAS.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${BANDAS.length}, auto auto)`, columnGap: 16, rowGap: 0, ["--kanban-cols" as string]: COLUMNAS.length }}
+    >
+      {COLUMNAS.map((col, i) => {
+        const xs = items.filter((p) => p.estado === col);
+        return (
+          <section
+            key={col}
+            data-testid={`col-${col}`}
+            aria-label={titulo(col)}
+            ref={drag.colRef(i)}
+            style={{ gridColumn: i + 1, gridRow: "1 / -1", display: "grid", gridTemplateRows: "subgrid", minWidth: 0, ...dropZoneStyle(estado(col), drag.over === i) }}
+          >
+            <h3 style={{ gridRow: 1, margin: 0, padding: "0 2px 8px", display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, borderBottom: "1px solid rgba(13,13,13,0.12)" }}>
+              <span style={{ fontSize: 14, fontWeight: 800, letterSpacing: "-0.01em" }}>{titulo(col)}</span>
+              <span style={{ fontSize: 13, fontWeight: 400, color: "#6b6b6b" }}>{xs.length}</span>
+            </h3>
+            {BANDAS.map(({ k }) => {
+              const ys = xs.filter((p) => bandaDe(p) === k).sort(ordenEnBanda);
+              const visible = k !== "baja" || bajaAbierta;
+              return (
+                <div key={k} data-testid={`banda-${col}-${k}`} style={{ gridRow: fila(k, "tarjetas"), minWidth: 0 }}>
+                  <AnimatePresence initial={false}>
+                    {visible && ys.length > 0 && (
+                      <motion.div
+                        key="lista"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: reducir ? 0 : 0.22, ease: [0.2, 0.85, 0.25, 1] }}
+                        style={{ overflow: "hidden" }}
+                      >
+                        {/* padding: que la sombra y el -1px del hover no se corten */}
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "2px 2px 8px" }}>
+                          {ys.map((p) => (
+                            <Tarjeta key={p.id} p={p} vacante={conVacante?.[p.vacante_id]} arrastrando={drag.dragFrom !== null} onOpen={() => onOpen(p)} onDragStart={(e) => drag.startDrag(e, { id: p.id }, i)} />
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  {visible && ys.length === 0 && (
+                    <div style={{ height: 44, margin: "2px 2px 8px", border: "1px dashed #deded8", borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#b5b5af" }}>
+                      {xs.length === 0 && k === "alta" ? (filtrando ? "Ninguno con este filtro" : "Sin candidatos") : "—"}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+
+      {/* El encabezado de cada fila cruza todas las columnas (encima de ellas en la cuadrícula) */}
+      {BANDAS.map(({ k, label, rango }) => {
+        const n = cuantos(k);
+        const contenido = (
+          <>
+            <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: TIER[k].dot, flexShrink: 0 }} />
+            <span style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.14em", textTransform: "uppercase", color: "#6b6b6b", whiteSpace: "nowrap" }}>{label}</span>
+            <span style={{ fontSize: 11, color: "#a3a39d", whiteSpace: "nowrap" }}>{rango}</span>
+            <span style={{ fontSize: 12, fontWeight: 800, color: "#0d0d0d" }}>{n}</span>
+          </>
+        );
+        return (
+          <div key={k} style={{ gridColumn: "1 / -1", gridRow: fila(k, "titulo"), position: "relative", zIndex: 1, padding: "14px 0 8px", pointerEvents: "none" }}>
+            {k === "baja" ? (
+              <button
+                type="button"
+                className="tb-banda"
+                aria-expanded={bajaAbierta}
+                onClick={() => onBaja(!bajaAbierta)}
+                style={{ position: "sticky", left: 0, pointerEvents: "auto", border: 0, background: "transparent", padding: "2px 2px", display: "inline-flex", alignItems: "center", gap: 8, fontFamily: "inherit", cursor: "pointer", textAlign: "left" }}
+              >
+                {contenido}
+                <span style={{ fontSize: 12, color: "#6b6b6b", textDecoration: "underline", textUnderlineOffset: 3 }}>{bajaAbierta ? "Ocultar" : "Mostrar"}</span>
+                <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6b6b6b" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: bajaAbierta ? "rotate(180deg)" : "none", transition: reducir ? undefined : "transform .2s" }}>
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+            ) : (
+              <div style={{ position: "sticky", left: 0, display: "inline-flex", alignItems: "center", gap: 8, padding: "2px 2px" }}>{contenido}</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

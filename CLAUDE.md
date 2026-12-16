@@ -135,7 +135,7 @@ Una sola definición de bandas (sobre el entero ya redondeado, web y app):
 - **Media** 50–69 → dot `#f0a500`, card blanca
 - **Baja** 0–49 → dot `#6b6b6b`, card blanca. Quien no cumple un requisito mínimo sale aquí con 0 % y la tarjeta dice cuál; sin match (`null`) también va aquí.
 
-En Detalle de vacante el tablero agrupa cada columna por banda (`Tablero` con `agruparPorMatch`): Alta abierta, Media y Baja plegadas; dentro, super like primero, luego match, luego el más antiguo. El super like no suma puntos. Decisiones abiertas: busca `TODO(decisión` en el código.
+En Detalle de vacante el tablero tiene una fila por banda que cruza todas las columnas (`Tablero` con `agruparPorMatch`, subgrid para que arrastrar entre columnas siga igual): Alta y Media siempre abiertas; sólo Baja se pliega (plegada si hay alguien en Alta o Media). Dentro de cada celda, super like primero, luego match, luego el más antiguo. El super like no suma puntos. Decisiones abiertas: busca `TODO(decisión` en el código.
 
 ## Reglas permanentes
 
