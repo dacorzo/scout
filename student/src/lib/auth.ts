@@ -1,6 +1,45 @@
-import { supabase } from "@/lib/api";
+import { Platform } from "react-native";
+
+import { showAlert } from "@/lib/alert";
+import { errorMessage, supabase } from "@/lib/api";
 import { fetchActivity, fetchDocuments, fetchFeed, fetchNotifications, fetchViews, profileFromYo, signOut, whereTo, type Yo } from "@/lib/live";
 import { store } from "@/lib/student-store";
+
+/**
+ * Address of the student app in a browser (EXPO_PUBLIC_WEB_URL). Links in Supabase's emails
+ * (confirm the account, reset the password) always open there, also when asked from the phone.
+ * Without it, a browser uses its own address and the phone leaves it to Supabase's Site URL.
+ */
+export const WEB_URL: string | undefined =
+  process.env.EXPO_PUBLIC_WEB_URL?.replace(/\/$/, "") || (Platform.OS === "web" && typeof window !== "undefined" ? window.location.origin : undefined);
+
+/**
+ * In a browser a reload starts the app from zero on whatever screen it was (/discover, /profile…),
+ * and the store would fall back to the example account. Routes that sign in on their own are left
+ * alone. With a Supabase session saved in the browser, the live account is loaded again first.
+ * Returns where to send the student instead, if anywhere. Only for web: the phone always opens on "/".
+ */
+const OWN_START = ["/", "/login", "/signup", "/register", "/restablecer"];
+export async function restoreWebSession(): Promise<"/register" | "/" | null> {
+  if (Platform.OS !== "web" || typeof window === "undefined") return null;
+  if (OWN_START.includes(window.location.pathname.replace(/\/$/, "") || "/")) return null;
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) return null;
+  try {
+    const where = await enterLive();
+    return where === "home" ? null : where === "register" ? "/register" : "/";
+  } catch (e) {
+    // Never show the example account to someone signed in: say what happened and start over
+    showAlert("No pudimos cargar tu cuenta", errorMessage(e));
+    return "/";
+  }
+}
+
+/** "¿Olvidaste tu contraseña?": Supabase emails a link that opens /restablecer */
+export async function requestPasswordReset(email: string) {
+  const { error } = await supabase.auth.resetPasswordForEmail(email, WEB_URL ? { redirectTo: `${WEB_URL}/restablecer` } : undefined);
+  if (error) throw new Error(authMessage(error.message));
+}
 
 /**
  * Real accounts. After Supabase signs someone in, the backend decides where they go:

@@ -1,4 +1,5 @@
 import { File as FsFile } from "expo-file-system";
+import { Platform } from "react-native";
 
 import type { RegisterDraft } from "@/components/register/draft";
 import { activas, type Prioridad } from "@/lib/priorities";
@@ -285,19 +286,28 @@ async function skillId(name: string, tipo: "tecnica" | "blanda"): Promise<number
   }
 }
 
-const upload = (path: string, file: { uri: string; name: string; type: string }, fields: Record<string, string> = {}) => {
+const upload = async (path: string, file: { uri: string; name: string; type: string }, fields: Record<string, string> = {}) => {
   const form = new FormData();
-  // Expo's fetch doesn't take React Native's { uri } file parts (it throws before sending);
-  // it reads any part with bytes(), so the file's contents go in directly
-  const part = { name: file.name, type: file.type, bytes: () => new FsFile(file.uri).bytes() };
-  form.append("archivo", part as unknown as Blob);
+  if (Platform.OS === "web") {
+    // In a browser the picked file is a local blob: / data: address; send it as a real file
+    const blob = await (await fetch(file.uri)).blob();
+    const type = blob.type || file.type;
+    let name = file.name;
+    if (type.startsWith("image/")) name = name.replace(/\.(jpe?g|png)$/i, "") + (type === "image/png" ? ".png" : ".jpg");
+    form.append("archivo", new File([blob], name, { type }));
+  } else {
+    // Expo's fetch doesn't take React Native's { uri } file parts (it throws before sending);
+    // it reads any part with bytes(), so the file's contents go in directly
+    const part = { name: file.name, type: file.type, bytes: () => new FsFile(file.uri).bytes() };
+    form.append("archivo", part as unknown as Blob);
+  }
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   return api(path, { method: path.includes("imagen") ? "PUT" : "POST", form });
 };
 
 const imageType = (uri: string) => (uri.split("?")[0].split(".").pop()?.toLowerCase() === "png" ? "png" : "jpeg");
 
-/** Profile photo or cover → the backend */
+/** Profile photo or cover → the backend (in a browser the type comes from the file itself, see upload) */
 export function uploadProfileImage(cual: "foto" | "portada", uri: string) {
   const ext = imageType(uri);
   return upload(`/estudiante/perfil/imagen/${cual}`, { uri, name: `${cual}.${ext === "png" ? "png" : "jpg"}`, type: `image/${ext}` });

@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -98,7 +99,7 @@ function fromExample(name: string): View_ {
 
 /** `standalone`: opened over a full screen (Entrevista, Oferta), so the back button clears the status bar */
 export function CompanySheet({ company, companyId, avatar, onClose, onJobSelect, standalone }: { company: string; companyId?: number; avatar?: { bg: string; color: string }; onClose: () => void; onJobSelect?: (job: Job) => void; standalone?: boolean }) {
-  const { width } = useWindowDimensions();
+  const { width } = useFrameDimensions();
   const insets = useSafeAreaInsets();
   // Real vacancies carry their company's id: its profile comes from the backend
   const [live, setLive] = useState<View_ | null>(null);

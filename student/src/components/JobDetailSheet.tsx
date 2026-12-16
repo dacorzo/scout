@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import { useEffect, useState, type ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import { GestureDetector, GestureHandlerRootView, useCompetingGestures, useNativeGesture, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,7 +72,7 @@ export function JobDetailSheet(props: JobDetailProps) {
 
 function Sheet({ job, p, saved = false, priority = false, stage = 0, autoInterest, superLike, onClose, onSave, onRemove, onTogglePriority, onApplied, onDecline, onContinue, onViewApps, onOpenJob, onCompleteApplication, onViewOffer, onViewInterview }: JobDetailProps & { job: Job; p: ReturnType<typeof useSharedValue<number>> }) {
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height } = useFrameDimensions();
   const [interest, setInterest] = useState(false);
   const [asking, setAsking] = useState(false); // "¿Rechazar la invitación?"
   const [companyOpen, setCompanyOpen] = useState(false);

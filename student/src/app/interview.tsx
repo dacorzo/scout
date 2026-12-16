@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { showAlert } from "@/lib/alert";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
@@ -189,7 +190,7 @@ function LiveInterviewScreen() {
       load();
       void refreshAll({ feed: false });
     } catch (e) {
-      Alert.alert("No pudimos guardar tu horario", errorMessage(e));
+      showAlert("No pudimos guardar tu horario", errorMessage(e));
     } finally {
       setBusy(false);
     }

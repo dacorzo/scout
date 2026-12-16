@@ -1,7 +1,8 @@
 import * as DocumentPicker from "expo-document-picker";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { showAlert } from "@/lib/alert";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
@@ -142,7 +143,7 @@ export default function ApplyScreen() {
         setDocs((s) => ({ ...s, [d]: { name: f.name, size: fmtSize(f.size), id: newId } }));
       } catch (e) {
         setDocs((s) => ({ ...s, [d]: before }));
-        Alert.alert("No pudimos subir tu documento", errorMessage(e));
+        showAlert("No pudimos subir tu documento", errorMessage(e));
       }
       return;
     }
@@ -172,7 +173,7 @@ export default function ApplyScreen() {
         await sendApplication(invite.pid, liveForm, byId, ids);
       } catch (e) {
         setSending(false);
-        Alert.alert("No pudimos enviar tu postulación", errorMessage(e));
+        showAlert("No pudimos enviar tu postulación", errorMessage(e));
         return;
       }
       setSending(false);

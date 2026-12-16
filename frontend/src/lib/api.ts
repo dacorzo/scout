@@ -1,5 +1,6 @@
 import "client-only";
 import { createClient } from "@/lib/supabase/client";
+import { fetchConAviso } from "@/lib/despertar";
 
 /**
  * Calls to the Scout backend (FastAPI). Every call carries the Supabase session token;
@@ -54,7 +55,7 @@ async function call<T>(path: string, { method = "GET", body, form, signal }: Opt
 
   let res: Response;
   try {
-    res = await fetch(`${BASE}/v1${path}`, {
+    res = await fetchConAviso(`${BASE}/v1${path}`, {
       method,
       headers,
       body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),

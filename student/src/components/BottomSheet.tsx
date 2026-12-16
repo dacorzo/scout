@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,7 +34,7 @@ export function BottomSheet({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const { height } = useWindowDimensions();
+  const { height } = useFrameDimensions();
   const insets = useSafeAreaInsets();
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);

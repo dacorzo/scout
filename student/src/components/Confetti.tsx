@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming } from "react-native-reanimated";
 
 import { colors } from "@/constants/theme";
@@ -16,7 +17,7 @@ const rand = (k: number, salt: number) => {
 /** One burst of confetti falling from the top for ~2.5 s, then gone. Skipped with Reduce Motion. */
 export function Confetti() {
   const reduce = useReducedMotion();
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useFrameDimensions();
   if (reduce) return null;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>

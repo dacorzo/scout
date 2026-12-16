@@ -4,6 +4,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient } from "@supabase/supabase-js";
 import { AppState, Platform } from "react-native";
 
+import { fetchWithNotice } from "@/lib/waking";
+
 /**
  * Calls to the Scout backend (FastAPI) with the Supabase session token.
  * Supabase is only used to sign in; everything else goes through the backend.
@@ -75,7 +77,7 @@ export async function api<T = unknown>(path: string, { method = "GET", body, for
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
-  const send = () => fetch(`${BASE}/v1${path}`, { method, headers, body: form ?? (body !== undefined ? JSON.stringify(body) : undefined) });
+  const send = () => fetchWithNotice(`${BASE}/v1${path}`, { method, headers, body: form ?? (body !== undefined ? JSON.stringify(body) : undefined) });
   let res: Response;
   try {
     res = await send();

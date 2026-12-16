@@ -1,6 +1,7 @@
 import { Image, type ImageSource } from "expo-image";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, type ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useFrameDimensions } from "@/components/WebFrame";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -25,7 +26,7 @@ const LEAVE_MS = 420;
 
 export const AuthShell = forwardRef<AuthShellHandle, { hero: HeroCrop; bannerHeight: number; cardTop: number; onBack: () => void; children: ReactNode }>(
   function AuthShell({ hero, bannerHeight, cardTop, onBack, children }, ref) {
-    const { width, height } = useWindowDimensions();
+    const { width, height } = useFrameDimensions();
     const insets = useSafeAreaInsets();
     const reduce = useReducedMotion();
     const k = width / 390; // artboard → screen

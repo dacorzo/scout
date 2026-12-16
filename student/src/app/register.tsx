@@ -1,7 +1,9 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { showAlert } from "@/lib/alert";
+import { useFrameDimensions } from "@/components/WebFrame";
 import Animated, { Easing, FadeInDown, FadeOut, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -33,7 +35,7 @@ const EXIT = FadeOut.duration(300).easing(Easing.in(Easing.quad));
  * no session (dev shortcut) → a local account with the draft as its profile.
  */
 export default function Register() {
-  const { width } = useWindowDimensions();
+  const { width } = useFrameDimensions();
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
   const [step, setStep] = useState<Step>(1);
@@ -57,10 +59,10 @@ export default function Register() {
         const { yo, failed } = await registerStudent(draft);
         await startLiveFrom(yo);
         leave();
-        if (failed.length) Alert.alert("Tu cuenta está lista", `No pudimos subir ${failed.join(", ")}. Puedes subirlo después desde Editar perfil.`);
+        if (failed.length) showAlert("Tu cuenta está lista", `No pudimos subir ${failed.join(", ")}. Puedes subirlo después desde Editar perfil.`);
       } catch (e) {
         const fields = e instanceof ApiError ? e.campos.map((c) => `• ${c.mensaje}`) : [];
-        Alert.alert("No pudimos terminar tu registro", fields.length ? fields.join("\n") : e instanceof Error ? e.message : "Inténtalo de nuevo.");
+        showAlert("No pudimos terminar tu registro", fields.length ? fields.join("\n") : e instanceof Error ? e.message : "Inténtalo de nuevo.");
       } finally {
         setSaving(false);
       }
