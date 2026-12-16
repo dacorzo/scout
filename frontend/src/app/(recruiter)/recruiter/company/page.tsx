@@ -212,7 +212,7 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
         ? { text: "Verificación rechazada", tone: "bad" as const }
         : { text: "En revisión", tone: "warn" as const };
   const dominio = correo.split("@")[1] ?? "";
-  const imgButton: CSSProperties = { height: 34, padding: "0 14px", border: 0, borderRadius: 17, background: "rgba(13,13,13,0.6)", color: C.off, fontSize: 13, fontWeight: 600, cursor: "pointer" };
+  const imgButton: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 8, height: 34, padding: "0 14px", border: 0, borderRadius: 17, background: "rgba(13,13,13,0.6)", color: C.off, fontSize: 13, fontWeight: 600, cursor: "pointer" };
 
   const text = (k: (typeof TEXTOS)[number], label: string, placeholder: string, type = "text") => (
     <Row label={label} error={editing ? campos[k] : undefined}>
@@ -246,7 +246,7 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
         {admin && (
           <div style={{ position: "absolute", right: 20, bottom: 16 }}>
             <button type="button" className="ui-btn" onClick={() => coverInput.current?.click()} style={imgButton}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v13H4z" /><circle cx="12" cy="13" r="4" /></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block", flex: "none" }}><path d="M4 7h3l2-3h6l2 3h3v13H4z" /><circle cx="12" cy="13" r="4" /></svg>
               {empresa.portada_url ? "Cambiar portada" : "Subir portada"}
             </button>
           </div>
@@ -264,8 +264,8 @@ function Perfil({ empresa, admin, correo, panel, vacantes, onSaved }: { empresa:
             )}
           </div>
           {admin && (
-            <button type="button" className="ui-btn" onClick={() => logoInput.current?.click()} aria-label="Cambiar logo" title="Cambiar logo" style={{ ...imgButton, position: "absolute", right: -8, bottom: -8, width: 34, padding: 0, justifyContent: "center", background: C.ink }}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+            <button type="button" className="ui-btn" onClick={() => logoInput.current?.click()} aria-label="Cambiar logo" title="Cambiar logo" style={{ ...imgButton, position: "absolute", right: -8, bottom: -8, width: 34, padding: 0, justifyContent: "center", background: C.ink, boxShadow: `0 0 0 3px ${C.off}` }}>
+              <svg width="15" height="15" style={{ display: "block" }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
             </button>
           )}
         </div>
