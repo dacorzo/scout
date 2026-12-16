@@ -6,8 +6,8 @@ Scout conecta a estudiantes universitarios de la Ciudad de México con empresas 
 
 | App | Dirección |
 |---|---|
-| Reclutador | *(por confirmar)* |
-| Estudiante (en el navegador; en una computadora se ve como un teléfono al centro) | *(por confirmar)* |
+| Reclutador | https://scout-frontend-0iou.onrender.com |
+| Estudiante (en el navegador; en una computadora se ve como un teléfono al centro) | *(todavía no se publica)* |
 | Backend (API) | https://scout-brua.onrender.com (`/health/listo` dice si la base está al día) |
 
 Está en el plan gratis de Render: si nadie lo ha usado en 15 minutos, **la primera visita puede tardar un minuto** mientras prende. La app avisa «Estamos prendiendo Scout».
