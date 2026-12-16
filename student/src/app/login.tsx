@@ -7,7 +7,7 @@ import { Eye, EyeOff } from "@/components/icons";
 import { Text } from "@/components/Text";
 import { Divider, EMAIL_RE, Field, FieldError, PrimaryButton, SocialButtons, TextButton } from "@/components/ui";
 import { colors, fonts, type } from "@/constants/theme";
-import { authMessage, enterLive, supabase } from "@/lib/auth";
+import { authMessage, enterLive, requestPasswordReset, supabase } from "@/lib/auth";
 import { store } from "@/lib/student-store";
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -20,6 +20,8 @@ export default function Login() {
   const [showPw, setShowPw] = useState(false);
   const [tried, setTried] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [social, setSocial] = useState(false);
@@ -47,6 +49,23 @@ export default function Login() {
       setError(e instanceof Error ? e.message : "No pudimos iniciar sesión.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Supabase emails a link to /restablecer. The answer is the same whether the email exists or not.
+  const forgot = async () => {
+    if (resetBusy) return;
+    setResetSent(false);
+    if (!EMAIL_RE.test(email.trim())) return setResetError("Escribe tu correo arriba y te mandamos el enlace.");
+    setResetBusy(true);
+    setResetError(null);
+    try {
+      await requestPasswordReset(email.trim());
+      setResetSent(true);
+    } catch (e) {
+      setResetError(e instanceof Error ? e.message : "No pudimos mandar el enlace. Inténtalo de nuevo.");
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -104,13 +123,14 @@ export default function Login() {
       </View>
 
       <View style={{ alignItems: "flex-start", marginTop: 10 }}>
-        <TextButton title="¿Olvidaste tu contraseña?" onPress={() => setResetSent(true)} />
+        <TextButton title={resetBusy ? "Mandando enlace…" : "¿Olvidaste tu contraseña?"} onPress={forgot} />
       </View>
       {resetSent && (
         <Text variant="small" accessibilityLiveRegion="polite" style={{ color: colors.textMuted, marginTop: 8 }}>
           Si tu correo está registrado, te enviaremos un enlace para restablecer tu contraseña.
         </Text>
       )}
+      {resetError && <FieldError>{resetError}</FieldError>}
 
       {error && <FieldError>{error}</FieldError>}
       <PrimaryButton title={busy ? "Entrando…" : "Iniciar sesión"} disabled={busy} style={{ marginTop: 16 }} onPress={submit} />

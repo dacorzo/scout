@@ -2,7 +2,8 @@ import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { showAlert } from "@/lib/alert";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
@@ -37,12 +38,12 @@ function persist(prev: Profile, next: Profile) {
     .then(() => saveProfile(prev, next))
     .then(({ profile, warnings }) => {
       store.setProfile({ profile });
-      if (warnings.length) Alert.alert("Guardamos tu perfil, con un detalle", warnings.join("\n"));
+      if (warnings.length) showAlert("Guardamos tu perfil, con un detalle", warnings.join("\n"));
       void refreshMatches(); // a new skill or modalidad changes every match
     })
     .catch((e) => {
       store.setProfile({ profile: prev });
-      Alert.alert("No pudimos guardar tus cambios", errorMessage(e));
+      showAlert("No pudimos guardar tus cambios", errorMessage(e));
     });
 }
 
@@ -86,7 +87,7 @@ export default function ProfileScreen() {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [16, 9], quality: 0.8 });
     if (res.canceled) return;
     store.setProfile({ cover: res.assets[0].uri });
-    if (student.account === "live") uploadProfileImage("portada", res.assets[0].uri).catch((e) => Alert.alert("No pudimos subir tu portada", errorMessage(e)));
+    if (student.account === "live") uploadProfileImage("portada", res.assets[0].uri).catch((e) => showAlert("No pudimos subir tu portada", errorMessage(e)));
   };
 
   let n = 0; // entrance stagger
@@ -345,7 +346,7 @@ export default function ProfileScreen() {
             if (student.account === "live") {
               const changed = ([["foto", v.photo, photo], ["portada", v.cover, cover]] as const).filter(([, next, prev]) => next && next !== prev && next.startsWith("file:"));
               for (const [cual, uri] of changed)
-                uploadProfileImage(cual, uri!).catch((e) => Alert.alert(cual === "foto" ? "No pudimos subir tu foto" : "No pudimos subir tu portada", errorMessage(e)));
+                uploadProfileImage(cual, uri!).catch((e) => showAlert(cual === "foto" ? "No pudimos subir tu foto" : "No pudimos subir tu portada", errorMessage(e)));
             }
           }}
         />
