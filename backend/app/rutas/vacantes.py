@@ -60,6 +60,17 @@ def faltan_para_publicar(fila, hoy) -> list[CampoConError]:
         faltan.append(CampoConError("tipo", "Falta el tipo de puesto."))
     if fila["modalidad"] != "remoto" and fila["ciudad_id"] is None:
         faltan.append(CampoConError("ciudad_id", "Falta la ciudad (sólo las remotas no la necesitan)."))
+    # Versión 11: el rango de sueldo es obligatorio (aunque no se muestre a los estudiantes)
+    if fila["sueldo_minimo"] is None:
+        faltan.append(CampoConError("sueldo_minimo", "Falta el sueldo mínimo (puedes no mostrarlo a los estudiantes)."))
+    if fila["sueldo_maximo"] is None:
+        faltan.append(CampoConError("sueldo_maximo", "Falta el sueldo máximo (puedes no mostrarlo a los estudiantes)."))
+    for campo in ("sueldo_minimo", "sueldo_maximo"):
+        if fila[campo] is not None and fila[campo] <= 0:
+            faltan.append(CampoConError(campo, "El sueldo debe ser mayor que 0."))
+    if (fila["sueldo_minimo"] is not None and fila["sueldo_maximo"] is not None
+            and fila["sueldo_maximo"] < fila["sueldo_minimo"]):
+        faltan.append(CampoConError("sueldo_maximo", "El sueldo máximo no puede ser menor que el mínimo."))
     if fila["fecha_limite"] is not None and fila["fecha_limite"] < hoy:
         faltan.append(CampoConError("fecha_limite", "La fecha límite ya pasó."))
     return faltan

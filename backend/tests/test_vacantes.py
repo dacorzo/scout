@@ -33,7 +33,7 @@ def test_crear_borrador_y_verlo(cliente, conexion):
     v = _crear(cliente, MIEMBRO_A, departamento="Datos")
     assert v["estado"] == "borrador" and v["cultura"] == "Buen ambiente"       # toma la de la empresa
     assert v["documentos_requeridos"] == ["cv"]
-    assert set(v["faltan_para_publicar"]) == {"descripcion", "modalidad", "tipo", "ciudad_id"}
+    assert set(v["faltan_para_publicar"]) == {"descripcion", "modalidad", "tipo", "ciudad_id", "sueldo_minimo", "sueldo_maximo"}
     assert v["creada_por"] == str(MIEMBRO_A) and v["resumen"]["postulaciones"] == 0
     r = cliente.get(f"{V}/{v['id']}", headers=con_sesion(ADMIN_A))     # cualquiera de la empresa la ve (R8)
     assert r.status_code == 200 and r.json()["departamento"] == "Datos"
@@ -62,7 +62,7 @@ def test_publicar_con_datos_faltantes_da_todos(cliente):
     r = cliente.post(f"{V}/{v['id']}/publicar", headers=con_sesion(ADMIN_A))
     assert r.status_code == 422 and _tipo(r) == "validacion"
     assert {c["campo"] for c in r.json()["error"]["campos"]} == {"descripcion", "modalidad", "tipo", "ciudad_id",
-                                                                 "fecha_limite"}
+                                                                 "fecha_limite", "sueldo_minimo", "sueldo_maximo"}
 
 
 def test_publicar_pausar_reanudar_cerrar_duplicar(cliente, conexion):

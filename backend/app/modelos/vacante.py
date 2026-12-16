@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 from app.modelos import largos
 from app.modelos.base import Entrada
 from app.modelos.empresa import IdDeCatalogo
-from app.modelos.tipos import HorasPorSemana, Promedio, Semestre, Sueldo, Texto
+from app.modelos.tipos import HorasPorSemana, Promedio, Semestre, SueldoDeVacante, Texto
 
 # Columnas TEXT del esquema: el límite lo pone el backend.
 TEXTO_LARGO_MAXIMO = 5000
@@ -36,8 +36,10 @@ class DatosDeVacante(Entrada):
     colonia: Texto(largos.VACANTE_COLONIA) | None = None
     tipo: TipoDePuesto | None = None
     horas_por_semana: HorasPorSemana | None = None
-    sueldo_minimo: Sueldo | None = None
-    sueldo_maximo: Sueldo | None = None
+    # Versión 11: el rango de sueldo es obligatorio para publicar (positivo; en un borrador puede faltar).
+    # sueldo_visible = false lo esconde a los estudiantes, pero igual se pide.
+    sueldo_minimo: SueldoDeVacante | None = None
+    sueldo_maximo: SueldoDeVacante | None = None
     sueldo_visible: bool | None = None
     moneda: Moneda | None = None
     fecha_limite: date | None = None
