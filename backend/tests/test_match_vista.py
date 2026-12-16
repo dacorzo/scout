@@ -1,7 +1,8 @@
 """La vista `match_estudiante_vacante` da lo mismo que app/services/match.py (la fuente de verdad).
 
 Estudiantes y vacantes al azar (con semilla fija) que cubren todos los casos: requisitos mínimos, niveles,
-listas vacías, preferencias con y sin orden, sueldo no visible, vacantes remotas.
+listas vacías, preferencias con y sin orden, sueldo no visible (ignorado o no), mínimos imprescindibles o no,
+vacantes remotas.
 """
 import random
 from datetime import date, timedelta
@@ -37,12 +38,13 @@ def _escenario(conexion, ids, azar, n_estudiantes=25, n_vacantes=20):
         conexion.execute(text("DELETE FROM estudiante_area_interes WHERE estudiante_id = :e"), {"e": est})
         conexion.execute(text(
             """UPDATE estudiante SET semestre = :s, promedio = :p, carrera_id = :c, universidad_id = :u,
-                      sueldo_minimo_deseado = :sueldo, disponible_desde = :desde, horas_por_semana = :horas
+                      sueldo_minimo_deseado = :sueldo, disponible_desde = :desde, horas_por_semana = :horas,
+                      ignora_sueldo_no_divulgado = :ignora
                 WHERE usuario_id = :e"""),
             {"e": est, "s": azar.choice([None, 2, 5, 9]), "p": azar.choice([None, 6.5, 8.0, 9.4]),
              "c": azar.choice([None, *carreras]), "u": azar.choice([None, *universidades]),
              "sueldo": azar.choice([None, 8000, 15000]), "desde": azar.choice([None, hoy, hoy + timedelta(days=60)]),
-             "horas": azar.choice([None, 20, 40])})
+             "horas": azar.choice([None, 20, 40]), "ignora": azar.random() < 0.5})
         for a in _algunos(azar, areas, 3):
             conexion.execute(text("INSERT INTO estudiante_area_interes VALUES (:e, :a)"), {"e": est, "a": a})
         for t in _algunos(azar, TIPOS):
@@ -69,16 +71,18 @@ def _escenario(conexion, ids, azar, n_estudiantes=25, n_vacantes=20):
         v = conexion.execute(text(
             """INSERT INTO vacante (empresa_id, titulo, area_interes_id, tipo, modalidad, ciudad_id, sueldo_minimo,
                                     sueldo_maximo, sueldo_visible, fecha_inicio, horas_por_semana, semestre_minimo,
-                                    promedio_minimo, solo_carreras_preferidas, solo_universidades_preferidas)
+                                    promedio_minimo, solo_carreras_preferidas, solo_universidades_preferidas,
+                                    semestre_minimo_imprescindible, promedio_minimo_imprescindible)
                VALUES (:emp, :t, :area, CAST(:tipo AS tipo_puesto), CAST(:mod AS modalidad_trabajo), :ciudad, :smin,
-                       :smax, :vis, :inicio, :horas, :sem, :prom, :solo_c, :solo_u) RETURNING id"""),
+                       :smax, :vis, :inicio, :horas, :sem, :prom, :solo_c, :solo_u, :sem_i, :prom_i) RETURNING id"""),
             {"emp": ids["empresa_a"], "t": f"Match {i}", "area": azar.choice([None, *areas]),
              "tipo": azar.choice([None, *TIPOS]), "mod": azar.choice([None, *MODALIDADES]),
              "ciudad": azar.choice([None, *ciudades]), "smin": sueldo_min,
              "smax": azar.choice([None, 16000]) if sueldo_min else None, "vis": azar.random() < 0.7,
              "inicio": azar.choice([None, hoy + timedelta(days=30)]), "horas": azar.choice([None, 20, 30, 40]),
              "sem": azar.choice([None, None, 4, 8]), "prom": azar.choice([None, None, 8.0]),
-             "solo_c": azar.random() < 0.3, "solo_u": azar.random() < 0.3}).scalar_one()
+             "solo_c": azar.random() < 0.3, "solo_u": azar.random() < 0.3,
+             "sem_i": azar.random() < 0.6, "prom_i": azar.random() < 0.6}).scalar_one()
         for c in _algunos(azar, carreras, 2):
             conexion.execute(text("INSERT INTO vacante_carrera VALUES (:v, :c)"), {"v": v, "c": c})
         for u in _algunos(azar, universidades, 2):
@@ -167,8 +171,19 @@ def test_vista_con_los_casos_del_encargo(conexion, ids):
     assert conexion.execute(text(
         "SELECT porcentaje_match FROM match_estudiante_vacante WHERE estudiante_id = :e AND vacante_id = :v"),
         {"e": est, "v": v}).scalar_one() == 55
-    # Un requisito mínimo sin cumplir: 0, no elegible, y dice cuál
+    # Si al estudiante no le importa el sueldo oculto, sale de la cuenta: área (1) sí, modalidad (2) no → 2/3;
+    # √(0.6 · 2/3) = 0.632 → 63
+    conexion.execute(text("UPDATE estudiante SET ignora_sueldo_no_divulgado = true WHERE usuario_id = :e"), {"e": est})
+    def pct():
+        return conexion.execute(text(
+            "SELECT porcentaje_match FROM match_estudiante_vacante WHERE estudiante_id = :e AND vacante_id = :v"),
+            {"e": est, "v": v}).scalar_one()
+    assert pct() == 63
+    # Un promedio mínimo que no es imprescindible se muestra pero no cuenta (versión 11)
     conexion.execute(text("UPDATE vacante SET promedio_minimo = 9 WHERE id = :v"), {"v": v})
+    assert pct() == 63
+    # Imprescindible y sin cumplir: 0, no elegible, y dice cuál
+    conexion.execute(text("UPDATE vacante SET promedio_minimo_imprescindible = true WHERE id = :v"), {"v": v})
     fila = conexion.execute(text(
         "SELECT porcentaje_match, compatibilidad, elegible, faltantes FROM match_estudiante_vacante "
         "WHERE estudiante_id = :e AND vacante_id = :v"), {"e": est, "v": v}).one()

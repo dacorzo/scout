@@ -20,11 +20,15 @@ def test_descubrir_esconde_las_que_no_cumplen_un_requisito_minimo(cliente, conex
     est = estudiante_nuevo(conexion)                       # semestre 7, con un área de interés
     a = ids["empresa_a"]
     abierta = vacante_publicada(conexion, a, "Sin requisitos", area_interes_id=_area(conexion))
-    semestre = vacante_publicada(conexion, a, "Semestre 9", semestre_minimo=9)
-    promedio = vacante_publicada(conexion, a, "Promedio 9", promedio_minimo=9)
+    semestre = vacante_publicada(conexion, a, "Semestre 9", semestre_minimo=9, semestre_minimo_imprescindible=True)
+    promedio = vacante_publicada(conexion, a, "Promedio 9", promedio_minimo=9, promedio_minimo_imprescindible=True)
+    # Sin «imprescindible», el mínimo sólo se muestra: no esconde la vacante ni baja el match (versión 11)
+    informativo = vacante_publicada(conexion, a, "Semestre 9 informativo", semestre_minimo=9,
+                                    area_interes_id=_area(conexion))
     r = cliente.get(f"{E}/descubrir", headers=con_sesion(est))
     vistas = {v["id"]: v for v in r.json()["elementos"]}
     assert abierta in vistas and semestre not in vistas and promedio not in vistas
+    assert vistas[informativo]["match"]["elegible"] is True and vistas[informativo]["porcentaje_match"] == 100
     m = vistas[abierta]["match"]
     # Sin habilidades en la vacante: cuenta sólo su preferencia (el área), que se cumple
     assert m == {"porcentaje_match": 100, "compatibilidad": "alta", "elegible": True, "faltantes": [],
@@ -102,7 +106,7 @@ def test_aplicar_guarda_el_porcentaje_y_la_formula(cliente, conexion, ids):
 def test_tablero_trae_match_con_requisito_que_falta(cliente, conexion, ids):
     esc = Escenario(cliente, conexion, ids)
     esc.interes()
-    conexion.execute(text("UPDATE vacante SET semestre_minimo = 10 WHERE id = :v"), {"v": esc.vacante})
+    conexion.execute(text("UPDATE vacante SET semestre_minimo = 10, semestre_minimo_imprescindible = true WHERE id = :v"), {"v": esc.vacante})
     r = cliente.get(f"{R}/vacantes/{esc.vacante}/postulaciones", headers=con_sesion(ADMIN_A))
     assert r.status_code == 200, r.text
     p = r.json()["elementos"][0]
@@ -133,3 +137,4 @@ def test_vacante_con_nivel_pedido_y_requisitos_minimos(cliente, conexion, ids):
     r = cliente.post(f"{R}/vacantes/{v['id']}/duplicar", headers=con_sesion(ADMIN_A))
     assert r.status_code == 201, r.text
     assert r.json()["promedio_minimo"] == 8.5 and r.json()["habilidades"][0]["nivel_requerido"] == "domina"
+

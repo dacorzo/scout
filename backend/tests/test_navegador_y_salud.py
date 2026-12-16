@@ -87,7 +87,7 @@ def test_health_sin_base():
 def test_health_listo_con_la_base_al_dia(cliente):
     r = cliente.get("/health/listo")
     assert r.status_code == 200
-    assert r.json() == {"base": "ok", "version": "0010_match_nuevo"}
+    assert r.json() == {"base": "ok", "version": "0011_imprescindibles_y_sueldo"}
 
 
 def test_health_listo_con_otra_version(cliente, conexion):

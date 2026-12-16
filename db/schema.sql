@@ -1,5 +1,5 @@
 -- =====================================================================
--- Scout — esquema de la base de datos (versión 10, 15-dic-2026)
+-- Scout — esquema de la base de datos (versión 11, 15-dic-2026)
 -- PostgreSQL 17 en Supabase.
 --
 -- Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y
@@ -14,7 +14,8 @@
 -- entrevista, cierres y espera. La versión 9 (7-dic-2026, migración 0009) agrega las
 -- equivalencias de habilidades y carreras, las uniones hechas con IA y su costo. La versión 10
 -- (15-dic-2026, migración 0010) trae el match nuevo: nivel pedido por habilidad, requisitos mínimos de
--- la vacante y el orden de importancia de las preferencias del estudiante.
+-- la vacante y el orden de importancia de las preferencias del estudiante. La versión 11 (migración 0011)
+-- separa los requisitos imprescindibles (semestre, promedio) y deja ignorar el sueldo no divulgado.
 --
 -- Cómo encaja con Supabase:
 --   · Las cuentas (correo y contraseña, Google, Microsoft) las
@@ -171,6 +172,7 @@ CREATE TABLE estudiante (
     horas_por_semana       SMALLINT CHECK (horas_por_semana BETWEEN 1 AND 48),
     disponible_desde       DATE,
     sueldo_minimo_deseado  NUMERIC(10,2) CHECK (sueldo_minimo_deseado >= 0),
+    ignora_sueldo_no_divulgado BOOLEAN NOT NULL DEFAULT FALSE,   -- versión 11: el sueldo oculto no le cuenta
     perfil_visible         BOOLEAN NOT NULL DEFAULT TRUE,   -- las empresas pueden encontrarlo e invitarlo
     registro_terminado_en  TIMESTAMPTZ
 );
@@ -365,8 +367,10 @@ CREATE TABLE vacante (
     -- paso 2: el candidato (universidades y carreras preferidas, en sus tablas)
     candidato_ideal   TEXT,                               -- «Buscamos a alguien curioso…»
     semestre_minimo   SMALLINT CHECK (semestre_minimo BETWEEN 1 AND 14),
+    semestre_minimo_imprescindible BOOLEAN NOT NULL DEFAULT FALSE,   -- versión 11: si no, sólo se muestra
     -- versión 10: requisitos mínimos del match (quien no los cumple tiene 0 %)
     promedio_minimo   NUMERIC(4,2) CHECK (promedio_minimo BETWEEN 0 AND 10),
+    promedio_minimo_imprescindible BOOLEAN NOT NULL DEFAULT FALSE,   -- versión 11
     solo_carreras_preferidas      BOOLEAN NOT NULL DEFAULT FALSE,
     solo_universidades_preferidas BOOLEAN NOT NULL DEFAULT FALSE,
     -- paso 4: la vacante (responsabilidades y beneficios, en sus tablas)
@@ -1003,7 +1007,7 @@ CREATE TRIGGER nota_actualizada_en
 --  así la interfaz automática de Supabase no puede leer nada por aquí)
 -- ---------------------------------------------------------------------
 
--- % de match (versión 10, fórmula «2026-12-15»; la misma que backend/app/services/match.py, que es la
+-- % de match (versión 11, fórmula «2026-12-15»; la misma que backend/app/services/match.py, que es la
 -- fuente de verdad: una prueba revisa que den lo mismo).
 --   habilidades: crédito de cada una = min(nivel del estudiante / nivel pedido, 1), 0 si no la tiene
 --     (Básico 1, Intermedio 2, Avanzado 3). Se cuenta en sextos para que todo sea entero: crédito·6.
@@ -1013,10 +1017,12 @@ CREATE TRIGGER nota_actualizada_en
 --   preferencias: sólo las que el estudiante tiene (activas). Peso w = n − lugar + 1 (= α·n; la n se cancela).
 --     El lugar sale de estudiante_prioridad, compactado entre las activas (1, 3, 4 = 1, 2, 3); las que no ordenó
 --     van después de las ordenadas, empatadas; si no ordenó ninguna, todas pesan igual.
---     TODO(decisión 2): sueldo no visible cuenta como no cumplido. TODO(decisión 3): sueldo y ciudad son
---     preferencias, no requisitos. Vacante remota: la ciudad cuenta como cumplida.
---   requisitos (BM): semestre mínimo, promedio mínimo, carrera (sólo con solo_carreras_preferidas y alguna carrera
---     en la lista) y universidad (igual). Si falta uno: 0 y elegible = false (faltantes dice cuáles).
+--     Sueldo no visible: no cumplido; si el estudiante puso ignora_sueldo_no_divulgado, el sueldo no cuenta en
+--     esa vacante (no es activa y los lugares se recompactan entre las demás). TODO(decisión 3): sueldo y ciudad
+--     son preferencias, no requisitos. Vacante remota: la ciudad cuenta como cumplida.
+--   requisitos (BM): semestre mínimo y promedio mínimo sólo si la vacante los marcó imprescindibles
+--     (*_imprescindible; si no, se muestran pero no cuentan), carrera (sólo con solo_carreras_preferidas y alguna
+--     carrera en la lista) y universidad (igual). Si falta uno: 0 y elegible = false (faltantes dice cuáles).
 --   match: √(habilidades · preferencias); si falta un término, el otro; si faltan los dos, NULL (sin match).
 --     Redondeo exacto, floor(100·x + 0.5): con raíz, k = (⌊√⌊40000·q⌋⌋ + 1) / 2 (q = h·p, fracción de enteros).
 -- La vista califica cualquier vacante: lo que ve el estudiante ya filtra las cerradas y vencidas.
@@ -1079,7 +1085,7 @@ SELECT e.usuario_id AS estudiante_id, v.id AS vacante_id,
                         OR EXISTS (SELECT 1 FROM estudiante_ciudad_deseada ec
                                     WHERE ec.estudiante_id = e.usuario_id AND ec.ciudad_id = v.ciudad_id)),
                        ('sueldo',
-                        e.sueldo_minimo_deseado IS NOT NULL,
+                        e.sueldo_minimo_deseado IS NOT NULL AND (v.sueldo_visible OR NOT e.ignora_sueldo_no_divulgado),
                         COALESCE(v.sueldo_visible
                                  AND COALESCE(v.sueldo_maximo, v.sueldo_minimo) >= e.sueldo_minimo_deseado, false)),
                        ('disponibilidad',
@@ -1093,9 +1099,9 @@ SELECT e.usuario_id AS estudiante_id, v.id AS vacante_id,
                 WHERE a.activa) pesos) pr
  CROSS JOIN LATERAL (
        SELECT array_remove(ARRAY[
-                  CASE WHEN v.semestre_minimo IS NOT NULL AND NOT COALESCE(e.semestre >= v.semestre_minimo, false)
+                  CASE WHEN v.semestre_minimo IS NOT NULL AND v.semestre_minimo_imprescindible AND NOT COALESCE(e.semestre >= v.semestre_minimo, false)
                        THEN 'semestre' END,
-                  CASE WHEN v.promedio_minimo IS NOT NULL AND NOT COALESCE(e.promedio >= v.promedio_minimo, false)
+                  CASE WHEN v.promedio_minimo IS NOT NULL AND v.promedio_minimo_imprescindible AND NOT COALESCE(e.promedio >= v.promedio_minimo, false)
                        THEN 'promedio' END,
                   CASE WHEN v.solo_carreras_preferidas
                         AND EXISTS (SELECT 1 FROM vacante_carrera vc WHERE vc.vacante_id = v.id)

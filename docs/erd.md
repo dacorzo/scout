@@ -1,8 +1,8 @@
-# Scout — Diagrama entidad-relación (versión 10)
+# Scout — Diagrama entidad-relación (versión 11)
 
 25-nov-2026. Sale de las pantallas «Scout MVP_Students» (estudiante, app móvil) y «Scout Recruiter Web App» (reclutador, web), de las decisiones del 24-nov-2026 (abajo) y de lo que trajo el esquema que escribió David el 25-nov-2026 (ver «Lo que se tomó del esquema de David»). El esquema completo está en [`db/schema.sql`](../db/schema.sql): 54 tablas, 21 tipos fijos, 17 reglas automáticas y 7 vistas.
 
-Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql); la 5 (30-nov-2026) sale de la 4 con [`0004`](../db/migraciones/0004_lo_que_pide_el_backend_completo.sql), que sólo agrega: quién propuso un valor (`valor.propuesta_por`), quién hizo cada cambio de estado (`postulacion_historial.cambiado_por`, lo pone el backend), dos reglas para que borrar una empresa o una cuenta no falle, y cuatro índices. Las versiones 6 a 8 salen con las migraciones 0005 a 0008 (tres niveles de habilidad, mensaje de entrevista, cierres y espera). La 9 (7-dic-2026) sale de la 8 con [`0009`](../db/migraciones/0009_unir_catalogos_con_ia.sql), que sólo agrega: las equivalencias de habilidades y carreras (una escritura normalizada → la que le toca), las uniones que hace la IA (para poder deshacerlas), el uso de la IA con su costo y `revisada_por_ia_en` en habilidad y carrera. La 10 (15-dic-2026) sale de la 9 con [`0010`](../db/migraciones/0010_match_nuevo.sql): el match nuevo (abajo), con el nivel que pide la vacante por habilidad (`vacante_habilidad.nivel_requerido`), sus requisitos mínimos (`promedio_minimo`, `solo_carreras_preferidas`, `solo_universidades_preferidas`), el orden de importancia de las preferencias de cada estudiante (`estudiante_prioridad`) y con qué fórmula se calculó el match al aplicar (`postulacion.match_formula`). Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
+Cambios: la versión 3 sale de la 2 con [`0002`](../db/migraciones/0002_pasos_publicar_vacante_y_registro.sql); la 4 sale de la 3 con [`0003`](../db/migraciones/0003_lo_que_trae_el_esquema_de_david.sql); la 5 (30-nov-2026) sale de la 4 con [`0004`](../db/migraciones/0004_lo_que_pide_el_backend_completo.sql), que sólo agrega: quién propuso un valor (`valor.propuesta_por`), quién hizo cada cambio de estado (`postulacion_historial.cambiado_por`, lo pone el backend), dos reglas para que borrar una empresa o una cuenta no falle, y cuatro índices. Las versiones 6 a 8 salen con las migraciones 0005 a 0008 (tres niveles de habilidad, mensaje de entrevista, cierres y espera). La 9 (7-dic-2026) sale de la 8 con [`0009`](../db/migraciones/0009_unir_catalogos_con_ia.sql), que sólo agrega: las equivalencias de habilidades y carreras (una escritura normalizada → la que le toca), las uniones que hace la IA (para poder deshacerlas), el uso de la IA con su costo y `revisada_por_ia_en` en habilidad y carrera. La 10 (15-dic-2026) sale de la 9 con [`0010`](../db/migraciones/0010_match_nuevo.sql): el match nuevo (abajo), con el nivel que pide la vacante por habilidad (`vacante_habilidad.nivel_requerido`), sus requisitos mínimos (`promedio_minimo`, `solo_carreras_preferidas`, `solo_universidades_preferidas`), el orden de importancia de las preferencias de cada estudiante (`estudiante_prioridad`) y con qué fórmula se calculó el match al aplicar (`postulacion.match_formula`). La 11 (15-dic-2026) sale de la 10 con [`0011`](../db/migraciones/0011_imprescindibles_y_sueldo.sql), que sólo agrega: si el semestre y el promedio mínimos son imprescindibles (`vacante.semestre_minimo_imprescindible`, `promedio_minimo_imprescindible`) y si al estudiante le da igual el sueldo no divulgado (`estudiante.ignora_sueldo_no_divulgado`). Los espacios de archivos de Supabase están en [`db/supabase/espacios_de_archivos.sql`](../db/supabase/espacios_de_archivos.sql).
 
 GitHub dibuja el diagrama solo al abrir este archivo. Para que se lea, cada tabla muestra sus llaves y las columnas que explican la relación; las demás están en `db/schema.sql`.
 
@@ -296,7 +296,9 @@ erDiagram
         numeric sueldo_minimo
         numeric sueldo_maximo
         smallint semestre_minimo
+        boolean semestre_minimo_imprescindible
         numeric promedio_minimo
+        boolean promedio_minimo_imprescindible
         bool solo_carreras_preferidas
         bool solo_universidades_preferidas
         date fecha_limite
@@ -500,7 +502,7 @@ Cambios permitidos: interesado → invitado, rechazado o retirado · invitado �
 | `resumen_empresa` | Candidatos activos, sin revisar, esperan más de 7 días, entrevistas de la semana, visitas al perfil, estudiantes que la guardaron, contratados | Panel, Perfil de empresa |
 | `respuesta_empresa` | Tasa de respuesta y días típicos de respuesta, sobre las últimas 30 postulaciones | Perfil de empresa (las dos versiones) |
 
-Fórmula del match (versión 10, fórmula «2026-12-15»; fuente de verdad: `backend/app/services/match.py`, y la vista da lo mismo):
+Fórmula del match (versión 11, fórmula «2026-12-15»; fuente de verdad: `backend/app/services/match.py`, y la vista da lo mismo):
 
 ```
 match        = ∏ BM_i · √(habilidades · preferencias)
@@ -508,9 +510,9 @@ habilidades  = 0.8·M + 0.2·G        M = Σ min(nivel_k / nivel pedido_k, 1) / 
 preferencias = Σ SP_j·α_j / Σ α_j   α_j = 1 − (lugar_j − 1)/n   (lugar 1 = la más importante; n = preferencias activas)
 ```
 
-- **Requisitos mínimos (BM):** semestre mínimo, promedio mínimo, carrera (sólo con «sólo carreras preferidas») y universidad (igual). Si falta uno, el match es 0 y no es elegible: no sale en Descubrir y el reclutador ve cuál le falta.
+- **Requisitos mínimos (BM):** semestre mínimo y promedio mínimo sólo si la vacante los marcó imprescindibles (si no, se muestran pero no cuentan), carrera (sólo con «sólo carreras preferidas») y universidad (igual). Si falta uno, el match es 0 y no es elegible: no sale en Descubrir y el reclutador ve cuál le falta.
 - **Niveles:** Básico 1, Intermedio 2, Avanzado 3 (`basico`, `conoce`, `domina`); sin la habilidad, 0. Sin nivel pedido, Básico.
-- **Preferencias del estudiante:** área de interés, tipo de puesto, modalidad, ciudad (una vacante remota la cumple), sueldo (sueldo no visible = no la cumple) y disponibilidad (desde cuándo y horas). Sólo cuentan las que llenó, en el orden de `estudiante_prioridad`; sin orden, pesan igual.
+- **Preferencias del estudiante:** área de interés, tipo de puesto, modalidad, ciudad (una vacante remota la cumple), sueldo (sueldo no visible = no la cumple; si el estudiante puso `ignora_sueldo_no_divulgado`, en esa vacante el sueldo no cuenta y los lugares de las demás se recompactan) y disponibilidad (desde cuándo y horas). Sólo cuentan las que llenó, en el orden de `estudiante_prioridad`; sin orden, pesan igual.
 - **Casos:** sin deseables, habilidades = M; sin indispensables, = G; sin habilidades ni preferencias, no hay match (`NULL`); si falta un término, cuenta el otro. El super like no suma.
 - **Redondeo:** floor(100·match + 0.5). Alta ≥ 70, media 50–69, baja ≤ 49.
 

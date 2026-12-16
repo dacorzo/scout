@@ -5,7 +5,7 @@
     M            = Σ_k min(nivel_k / nivel pedido_k, 1) / |indispensables|      (G igual, con las deseables)
     preferencias = Σ_j SP_j·α_j / Σ_j α_j,   α_j = 1 − (lugar_j − 1)/n
 
-La vista `match_estudiante_vacante` (db/migraciones/0010_match_nuevo.sql) hace la misma cuenta en SQL para poder
+La vista `match_estudiante_vacante` (db/migraciones/0011_imprescindibles_y_sueldo.sql) hace la misma cuenta en SQL para poder
 ordenar y paginar; `tests/test_match_vista.py` revisa que den lo mismo. Si cambias algo aquí, cámbialo allá.
 
 Todo se cuenta con fracciones exactas y el redondeo (floor(100·x + 0.5)) es exacto, también con la raíz:
@@ -29,7 +29,7 @@ NIVEL_SI_NO_DICE = "basico"              # una habilidad sin nivel pedido se tom
 # TODO(decisión 1): hoy las deseables pueden tapar indispensables que faltan (T6 da 45).
 # "aditiva":        habilidades = 0.8·M + 0.2·G
 # "multiplicativa": habilidades = M·(0.8 + 0.2·G)   (sin indispensables cumplidas, 0)
-# Si se cambia, cambiar también la vista (busca «decisión 1» en la migración 0010) y la fecha de FORMULA.
+# Si se cambia, cambiar también la vista (busca «decisión 1» en la migración 0011) y la fecha de FORMULA.
 COMBINAR_HABILIDADES = "aditiva"
 
 # TODO(decisión 5): las preferencias de la empresa como tercer término (después del MVP).

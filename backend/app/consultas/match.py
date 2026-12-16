@@ -18,16 +18,57 @@ def _lista(conexion: Connection, sql: str, **params) -> list:
     return list(conexion.execute(text(sql), params).scalars())
 
 
+def requisitos(v: dict, e: dict, carreras: list[int], universidades: list[int]) -> dict[str, bool]:
+    """Qué requisitos mínimos (BM) cumple el estudiante, uno por nombre de REQUISITOS (True = cumple o no aplica).
+
+    Semestre y promedio mínimos sólo son requisito si la vacante los marcó imprescindibles (versión 11); si no, se
+    muestran en la vacante pero no cuentan. Carrera y universidad, con `solo_…_preferidas` y alguna en la lista.
+    TODO(decisión 2.1): ¿semestre y promedio imprescindibles por omisión? Hoy no (DEFAULT FALSE).
+    """
+    def minimo(campo):
+        pide = v[f"{campo}_minimo"]
+        if pide is None or not v.get(f"{campo}_minimo_imprescindible"):
+            return True
+        return e[campo] is not None and e[campo] >= pide
+    return {
+        "semestre": minimo("semestre"),
+        "promedio": minimo("promedio"),
+        # Con la casilla puesta pero sin carreras (o universidades) en la lista, no hay requisito
+        "carrera": not (v["solo_carreras_preferidas"] and carreras) or e["carrera_id"] in carreras,
+        "universidad": not (v["solo_universidades_preferidas"] and universidades) or e["universidad_id"] in universidades,
+    }
+
+
+def armar_preferencias(activas: dict[str, bool], lugar: dict[str, int], sueldo_visible: bool,
+                       ignora_sueldo_no_divulgado: bool) -> list[dict]:
+    """Las preferencias que recibe `services.match.match()`: `activas` = {preferencia que el estudiante llenó: si
+    la vacante la cumple}; `lugar` = su orden (estudiante_prioridad).
+
+    Sueldo no divulgado (`sueldo_visible` falso): no cumplido; o, si el estudiante puso `ignora_sueldo_no_divulgado`,
+    se quita de esta vacante (no cuenta como cumplido: eso inflaría el match). Los lugares de las que quedan se
+    recompactan solos en match() (1, 3 = 1, 2). Si no queda ninguna, el match sale sólo de las habilidades.
+    """
+    prefs = []
+    for k, ok in activas.items():
+        if k == "sueldo" and not sueldo_visible:
+            if ignora_sueldo_no_divulgado:
+                continue
+            ok = False
+        prefs.append({"key": k, "ok": ok, "rank": lugar.get(k)})
+    return prefs
+
+
 def entradas(conexion: Connection, estudiante_id: UUID, vacante_id: int) -> dict | None:
     """{"bm", "faltantes", "must", "good", "student_skills", "prefs"}, o None si no existe alguno de los dos."""
     v = conexion.execute(text(
-        """SELECT semestre_minimo, promedio_minimo, solo_carreras_preferidas, solo_universidades_preferidas,
+        """SELECT semestre_minimo, semestre_minimo_imprescindible, promedio_minimo, promedio_minimo_imprescindible,
+                  solo_carreras_preferidas, solo_universidades_preferidas,
                   area_interes_id, tipo::text AS tipo, modalidad::text AS modalidad, ciudad_id, sueldo_visible,
                   sueldo_minimo, sueldo_maximo, fecha_inicio, horas_por_semana
              FROM vacante WHERE id = :v"""), {"v": vacante_id}).mappings().one_or_none()
     e = conexion.execute(text(
         """SELECT semestre, promedio, carrera_id, universidad_id, sueldo_minimo_deseado, disponible_desde,
-                  horas_por_semana
+                  horas_por_semana, ignora_sueldo_no_divulgado
              FROM estudiante WHERE usuario_id = :e"""), {"e": estudiante_id}).mappings().one_or_none()
     if v is None or e is None:
         return None
@@ -35,13 +76,7 @@ def entradas(conexion: Connection, estudiante_id: UUID, vacante_id: int) -> dict
     # Requisitos mínimos (BM)
     carreras = _lista(conexion, "SELECT carrera_id FROM vacante_carrera WHERE vacante_id = :v", v=vacante_id)
     universidades = _lista(conexion, "SELECT universidad_id FROM vacante_universidad WHERE vacante_id = :v", v=vacante_id)
-    cumple = {
-        "semestre": v["semestre_minimo"] is None or (e["semestre"] is not None and e["semestre"] >= v["semestre_minimo"]),
-        "promedio": v["promedio_minimo"] is None or (e["promedio"] is not None and e["promedio"] >= v["promedio_minimo"]),
-        # Con la casilla puesta pero sin carreras (o universidades) en la lista, no hay requisito
-        "carrera": not (v["solo_carreras_preferidas"] and carreras) or e["carrera_id"] in carreras,
-        "universidad": not (v["solo_universidades_preferidas"] and universidades) or e["universidad_id"] in universidades,
-    }
+    cumple = requisitos(v, e, carreras, universidades)
 
     # Habilidades
     pedidas = conexion.execute(text(
@@ -67,9 +102,9 @@ def entradas(conexion: Connection, estudiante_id: UUID, vacante_id: int) -> dict
         "modalidad": (bool(modalidades), v["modalidad"] in modalidades),
         # TODO(decisión 3): ciudad y sueldo son preferencias, no requisitos. Una vacante remota cumple la ciudad.
         "ciudad": (bool(ciudades), v["modalidad"] == "remoto" or v["ciudad_id"] in ciudades),
-        # TODO(decisión 2): sueldo no visible = no cumplida (alternativa: neutral, o pedir el rango al publicar).
+        # Sueldo no visible: lo resuelve armar_preferencias (no cumplido, o fuera si el estudiante lo ignora)
         "sueldo": (e["sueldo_minimo_deseado"] is not None,
-                   bool(v["sueldo_visible"]) and sueldo_vacante is not None
+                   sueldo_vacante is not None
                    and e["sueldo_minimo_deseado"] is not None and sueldo_vacante >= e["sueldo_minimo_deseado"]),
         "disponibilidad": (
             e["disponible_desde"] is not None or e["horas_por_semana"] is not None,
@@ -83,7 +118,8 @@ def entradas(conexion: Connection, estudiante_id: UUID, vacante_id: int) -> dict
         "must": [(h["habilidad_id"], h["nivel"]) for h in pedidas if h["peso"] == "necesaria"],
         "good": [(h["habilidad_id"], h["nivel"]) for h in pedidas if h["peso"] == "suma_puntos"],
         "student_skills": tiene,
-        "prefs": [{"key": k, "ok": ok, "rank": lugar.get(k)} for k, (activa, ok) in activas.items() if activa],
+        "prefs": armar_preferencias({k: ok for k, (activa, ok) in activas.items() if activa}, lugar,
+                                    bool(v["sueldo_visible"]), e["ignora_sueldo_no_divulgado"]),
     }
 
 
