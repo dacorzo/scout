@@ -197,6 +197,11 @@ def cambiar(vacante_id: int, datos: DatosDeVacante, reclutador: ReclutadorActual
     cambios = datos.model_dump(exclude_unset=True)
     if "titulo" in cambios and cambios["titulo"] is None:
         raise error_de_validacion([CampoConError("titulo", "No puede ir vacío.")])
+    sin_valor = [k for k in ("sueldo_visible", "solo_carreras_preferidas", "solo_universidades_preferidas",
+                             "semestre_minimo_imprescindible", "promedio_minimo_imprescindible")
+                 if k in cambios and cambios[k] is None]
+    if sin_valor:
+        raise error_de_validacion([CampoConError(k, "Tiene que ser true o false.") for k in sin_valor])
     fila = _mia_y_bloqueada(conexion, reclutador, vacante_id)
     _no_cerrada(fila)
     if fila["estado"] != "borrador":

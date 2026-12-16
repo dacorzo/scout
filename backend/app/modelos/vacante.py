@@ -45,8 +45,11 @@ class DatosDeVacante(Entrada):
     fecha_limite: date | None = None
     candidato_ideal: TextoLargo | None = None
     semestre_minimo: Semestre | None = None
+    # Versión 11: semestre y promedio mínimos sólo cuentan para el match si son imprescindibles
+    semestre_minimo_imprescindible: bool | None = None
     # Versión 10: requisitos mínimos del match (quien no los cumple tiene 0 % y no ve la vacante en Descubrir)
     promedio_minimo: Promedio | None = None
+    promedio_minimo_imprescindible: bool | None = None
     solo_carreras_preferidas: bool | None = None
     solo_universidades_preferidas: bool | None = None
     descripcion: TextoLargo | None = None
@@ -131,7 +134,8 @@ EJEMPLO_VACANTE = {
     "sueldo_maximo": "15000.00", "sueldo_visible": True, "moneda": "MXN", "fecha_limite": "2026-12-20",
     "candidato_ideal": "Alguien curioso…", "semestre_minimo": 6, "descripcion": "Vas a construir tableros…",
     "cultura": "Equipo pequeño…", "duracion_meses": 6, "fecha_inicio": "2027-01-11",
-    "promedio_minimo": None, "solo_carreras_preferidas": False, "solo_universidades_preferidas": False,
+    "promedio_minimo": None, "semestre_minimo_imprescindible": True, "promedio_minimo_imprescindible": False,
+    "solo_carreras_preferidas": False, "solo_universidades_preferidas": False,
     "creada_por": "6f1c2a9e-1b2c-4d3e-8f90-123456789abc", "creada_en": "2026-11-28T15:00:00Z",
     "publicada_en": "2026-11-29T10:00:00Z", "cerrada_en": None,
     "carreras": [{"id": 12, "nombre": "Ciencia de Datos"}],

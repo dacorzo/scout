@@ -138,3 +138,55 @@ def test_vacante_con_nivel_pedido_y_requisitos_minimos(cliente, conexion, ids):
     assert r.status_code == 201, r.text
     assert r.json()["promedio_minimo"] == 8.5 and r.json()["habilidades"][0]["nivel_requerido"] == "domina"
 
+
+def test_sueldo_no_divulgado_y_el_estudiante_que_lo_ignora(cliente, conexion, ids):
+    """Versión 11. Área (1) sí, sueldo (2) oculto: le importa → 1/(1 + 1/2) = 67; lo ignora → sólo el área, 100."""
+    est = estudiante_nuevo(conexion)
+    conexion.execute(text("UPDATE estudiante SET sueldo_minimo_deseado = 10000 WHERE usuario_id = :e"), {"e": est})
+    v = vacante_publicada(conexion, ids["empresa_a"], "Sueldo oculto", area_interes_id=_area(conexion),
+                          sueldo_minimo=12000, sueldo_maximo=15000, sueldo_visible=False)
+    def pct():
+        return cliente.get(f"{E}/vacantes/{v}", headers=con_sesion(est)).json()["match"]["porcentaje_match"]
+    assert cliente.put(f"{E}/perfil/prioridades", json={"preferencias": ["area_interes", "sueldo"]},
+                       headers=con_sesion(est)).status_code == 200
+    assert pct() == 67
+    r = cliente.patch(f"{E}/perfil", json={"ignora_sueldo_no_divulgado": True}, headers=con_sesion(est))
+    assert r.status_code == 200, r.text
+    assert r.json()["ignora_sueldo_no_divulgado"] is True
+    assert pct() == 100
+    # El reclutador no lo ve
+    r = cliente.get(f"{R}/candidatos/{est}", headers=con_sesion(ADMIN_A))
+    assert "ignora_sueldo_no_divulgado" not in r.json()
+
+
+def test_solo_se_ordenan_las_preferencias_que_lleno(cliente, conexion, ids):
+    est = estudiante_nuevo(conexion)                       # sólo tiene un área de interés
+    r = cliente.put(f"{E}/perfil/prioridades", json={"preferencias": ["area_interes", "sueldo"]},
+                    headers=con_sesion(est))
+    assert r.status_code == 422 and "sueldo" in r.json()["error"]["campos"][0]["mensaje"]
+    assert cliente.put(f"{E}/perfil/prioridades", json={"preferencias": ["area_interes"]},
+                       headers=con_sesion(est)).json()["prioridades"] == ["area_interes"]
+    # Si quita el área, deja de salir en su orden
+    conexion.execute(text("DELETE FROM estudiante_area_interes WHERE estudiante_id = :e"), {"e": est})
+    assert cliente.get(f"{E}/yo", headers=con_sesion(est)).json()["prioridades"] == []
+
+
+def test_publicar_pide_el_rango_de_sueldo_y_los_imprescindibles(cliente, conexion, ids):
+    ciudad = conexion.execute(text("SELECT min(id) FROM ciudad")).scalar_one()
+    r = cliente.post(f"{R}/vacantes", headers=con_sesion(ADMIN_A), json={
+        "titulo": "Sin sueldo", "descripcion": "x", "modalidad": "presencial", "tipo": "proyecto", "ciudad_id": ciudad,
+        "semestre_minimo": 6, "semestre_minimo_imprescindible": True, "sueldo_visible": False})
+    v = r.json()
+    assert (v["semestre_minimo_imprescindible"], v["promedio_minimo_imprescindible"]) == (True, False)
+    assert set(v["faltan_para_publicar"]) == {"sueldo_minimo", "sueldo_maximo"}
+    r = cliente.post(f"{R}/vacantes/{v['id']}/publicar", headers=con_sesion(ADMIN_A))
+    assert r.status_code == 422 and {c["campo"] for c in r.json()["error"]["campos"]} == {"sueldo_minimo", "sueldo_maximo"}
+    assert cliente.patch(f"{R}/vacantes/{v['id']}", json={"sueldo_minimo": 0},
+                         headers=con_sesion(ADMIN_A)).status_code == 422          # positivo
+    assert cliente.patch(f"{R}/vacantes/{v['id']}", json={"sueldo_minimo": 9000, "sueldo_maximo": 8000},
+                         headers=con_sesion(ADMIN_A)).status_code == 422          # máximo ≥ mínimo
+    cliente.patch(f"{R}/vacantes/{v['id']}", json={"sueldo_minimo": 9000, "sueldo_maximo": 12000},
+                  headers=con_sesion(ADMIN_A))
+    r = cliente.post(f"{R}/vacantes/{v['id']}/publicar", headers=con_sesion(ADMIN_A))
+    assert r.status_code == 200, r.text
+    assert r.json()["sueldo_visible"] is False             # se pidió, pero no se muestra a los estudiantes

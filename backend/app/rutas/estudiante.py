@@ -36,7 +36,8 @@ EJEMPLO_YO = {
     "carrera": {"id": 12, "nombre": "Ciencia de Datos"}, "semestre": 7, "promedio": "8.70",
     "fecha_graduacion": "2027-06-01", "bio": "Datos y café", "sobre_mi": None, "linkedin_url": None,
     "github_url": "https://github.com/ana", "portafolio_url": None, "horas_por_semana": 30,
-    "disponible_desde": "2027-01-11", "sueldo_minimo_deseado": "10000.00", "perfil_visible": True,
+    "disponible_desde": "2027-01-11", "sueldo_minimo_deseado": "10000.00", "ignora_sueldo_no_divulgado": False,
+    "perfil_visible": True,
     "registro_terminado_en": "2026-11-30T16:00:00Z",
     "areas_interes": [{"id": 2, "nombre": "Datos"}], "tipos_puesto": ["practicas_profesionales"],
     "modalidades": ["hibrido", "remoto"], "ciudades_deseadas": [{"id": 7, "nombre": "Ciudad de México", "estado": "Ciudad de México"}],
@@ -57,7 +58,8 @@ EJEMPLO_YO = {
 def datos_del_estudiante(conexion: Connection, request: Request, estudiante_id, con_privado: bool = True,
                          de_la_empresa: set[int] | None = None) -> dict:
     """El perfil completo. Con `con_privado=False` (lo que ve un reclutador) no van `perfil_visible`,
-    `registro_terminado_en`, `sueldo_minimo_deseado`, `prioridades`, `perfil_completo` ni `resumen`."""
+    `registro_terminado_en`, `sueldo_minimo_deseado`, `ignora_sueldo_no_divulgado`, `prioridades`, `perfil_completo`
+    ni `resumen`."""
     fila = consultas.perfil(conexion, estudiante_id)
     if fila is None:
         raise no_encontrado()
@@ -89,7 +91,8 @@ def datos_del_estudiante(conexion: Connection, request: Request, estudiante_id, 
         d["perfil_completo"] = consultas.perfil_completo(conexion, estudiante_id)
         d["resumen"] = consultas.resumen(conexion, estudiante_id)
     else:
-        for k in ("perfil_visible", "registro_terminado_en", "sueldo_minimo_deseado", "prioridades"):
+        for k in ("perfil_visible", "registro_terminado_en", "sueldo_minimo_deseado", "ignora_sueldo_no_divulgado",
+                  "prioridades"):
             d.pop(k)
         # Las que siguen en revisión no salen, salvo las que la empresa ya usa en sus vacantes (las ve el reclutador)
         d["habilidades"] = [h for h in d["habilidades"] if h["aprobada"] or h["id"] in (de_la_empresa or ())]
@@ -207,8 +210,9 @@ _LISTAS = {
     "prioridades": (Prioridades, "Orden de mis preferencias (match)",
                     "`{\"preferencias\": [\"ciudad\", \"sueldo\", \"modalidad\"]}`: en orden de importancia, la "
                     "primera la más importante. Valores: `area_interes`, `tipo_puesto`, `modalidad`, `ciudad`, `sueldo`, "
-                    "`disponibilidad`. Las que no estén van después, empatadas; vacía = todas pesan igual. Sólo "
-                    "cuentan las que llenó en su perfil."),
+                    "`disponibilidad`. Reemplaza el orden completo (lugares 1..n, sin huecos). Sólo las que llenó en "
+                    "su perfil (si no, 422 `validacion`); las que no estén van después, empatadas; vacía = todas pesan "
+                    "igual."),
 }
 
 
@@ -241,6 +245,10 @@ def _filas_de_lista(cual: str, datos, conexion: Connection, estudiante_id) -> li
         return [h.model_dump() for h in datos.habilidades]
     if cual == "prioridades":
         sin_repetir(datos.preferencias, "preferencias")
+        sin_llenar = [p for p in datos.preferencias if p not in consultas.preferencias_activas(conexion, estudiante_id)]
+        if sin_llenar:
+            raise error_de_validacion([CampoConError(
+                "preferencias", f"Sólo puedes ordenar lo que llenaste en tu perfil. Falta: {', '.join(sin_llenar)}.")])
         return [{"preferencia": p, "posicion": i} for i, p in enumerate(datos.preferencias, start=1)]
     ids = [i.idioma_id for i in datos.idiomas]
     sin_repetir(ids, "idiomas"); existen("idioma", ids)

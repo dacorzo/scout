@@ -36,7 +36,7 @@ def perfil(conexion: Connection, estudiante_id: UUID) -> RowMapping | None:
                    e.universidad_id, u.nombre AS universidad_nombre, u.siglas AS universidad_siglas,
                    e.carrera_id, ca.nombre AS carrera_nombre, e.semestre, e.promedio, e.fecha_graduacion,
                    e.bio, e.sobre_mi, e.linkedin_url, e.github_url, e.portafolio_url, e.horas_por_semana,
-                   e.disponible_desde, e.sueldo_minimo_deseado, e.perfil_visible, e.registro_terminado_en
+                   e.disponible_desde, e.sueldo_minimo_deseado, e.ignora_sueldo_no_divulgado, e.perfil_visible, e.registro_terminado_en
               FROM estudiante e
               LEFT JOIN ciudad c ON c.id = e.ciudad_id
               LEFT JOIN universidad u ON u.id = e.universidad_id
@@ -86,10 +86,25 @@ def modalidades(conexion: Connection, estudiante_id: UUID) -> list[str]:
                                       "ORDER BY modalidad"), {"e": estudiante_id}).scalars())
 
 
+def preferencias_activas(conexion: Connection, estudiante_id: UUID) -> set[str]:
+    """Las preferencias del match que el estudiante llenó en su perfil (las mismas que la vista llama activas)."""
+    fila = conexion.execute(text(
+        """SELECT EXISTS (SELECT 1 FROM estudiante_area_interes WHERE estudiante_id = e.usuario_id) AS area_interes,
+                  EXISTS (SELECT 1 FROM estudiante_tipo_puesto WHERE estudiante_id = e.usuario_id) AS tipo_puesto,
+                  EXISTS (SELECT 1 FROM estudiante_modalidad WHERE estudiante_id = e.usuario_id) AS modalidad,
+                  EXISTS (SELECT 1 FROM estudiante_ciudad_deseada WHERE estudiante_id = e.usuario_id) AS ciudad,
+                  e.sueldo_minimo_deseado IS NOT NULL AS sueldo,
+                  e.disponible_desde IS NOT NULL OR e.horas_por_semana IS NOT NULL AS disponibilidad
+             FROM estudiante e WHERE e.usuario_id = :e"""), {"e": estudiante_id}).mappings().one_or_none()
+    return {k for k, activa in (fila or {}).items() if activa}
+
+
 def prioridades(conexion: Connection, estudiante_id: UUID) -> list[str]:
-    """Sus preferencias para el match en orden de importancia (versión 10). Vacía = todas pesan igual."""
-    return list(conexion.execute(text("SELECT preferencia::text FROM estudiante_prioridad WHERE estudiante_id = :e "
-                                      "ORDER BY posicion"), {"e": estudiante_id}).scalars())
+    """Sus preferencias para el match en orden de importancia (versión 10), sólo las que siguen llenas en su
+    perfil (si quitó una, deja de salir y las demás suben). Vacía = todas pesan igual."""
+    activas = preferencias_activas(conexion, estudiante_id)
+    return [p for p in conexion.execute(text("SELECT preferencia::text FROM estudiante_prioridad WHERE estudiante_id = :e "
+                                             "ORDER BY posicion"), {"e": estudiante_id}).scalars() if p in activas]
 
 
 def ciudades_deseadas(conexion: Connection, estudiante_id: UUID) -> list[dict]:

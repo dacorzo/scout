@@ -52,6 +52,8 @@ class CambiosDePerfil(Entrada):
     horas_por_semana: HorasPorSemana | None = None
     disponible_desde: date | None = None
     sueldo_minimo_deseado: Sueldo | None = None
+    # Versión 11: si la vacante no muestra el sueldo, que su preferencia de sueldo no cuente (en vez de no cumplida)
+    ignora_sueldo_no_divulgado: bool | None = None
     perfil_visible: bool | None = None
 
     model_config = {"json_schema_extra": {"examples": [{

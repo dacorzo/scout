@@ -19,7 +19,8 @@ COLUMNAS_DE_VACANTE = """
     c.estado AS ciudad_estado, v.colonia, v.tipo::text AS tipo, v.horas_por_semana, v.sueldo_minimo,
     v.sueldo_maximo, v.sueldo_visible, v.moneda, v.fecha_limite, v.candidato_ideal, v.semestre_minimo,
     v.descripcion, v.cultura, v.duracion_meses, v.fecha_inicio, v.creada_por, v.creada_en, v.publicada_en,
-    v.cerrada_en, v.promedio_minimo, v.solo_carreras_preferidas, v.solo_universidades_preferidas
+    v.cerrada_en, v.promedio_minimo, v.solo_carreras_preferidas, v.solo_universidades_preferidas,
+    v.semestre_minimo_imprescindible, v.promedio_minimo_imprescindible
 """
 _DE_VACANTE = """
       FROM vacante v
