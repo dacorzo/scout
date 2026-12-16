@@ -236,15 +236,18 @@ function TableroPorBanda({ items, titulo, drag, estado, filtrando, conVacante, o
 }) {
   const activos = items.filter((p) => COLUMNAS.includes(p.estado));
   const cuantos = (k: Compatibilidad) => activos.filter((p) => bandaDe(p) === k).length;
-  // Filas: 1 títulos de columna; luego, por banda, su encabezado y sus tarjetas
-  const fila = (k: Compatibilidad, parte: "titulo" | "tarjetas") => 2 + BANDAS.findIndex((b) => b.k === k) * 2 + (parte === "tarjetas" ? 1 : 0);
+  // Sólo las filas que tienen a alguien. Sin nadie en el proceso (todos fuera), una fila vacía para que se vean las columnas.
+  const conGente = BANDAS.filter((b) => cuantos(b.k) > 0);
+  const filas = conGente.length ? conGente : null;
+  // Filas de la cuadrícula: 1 títulos de columna; luego, por banda, su encabezado y sus tarjetas
+  const fila = (k: Compatibilidad, parte: "titulo" | "tarjetas") => 2 + (filas ?? []).findIndex((b) => b.k === k) * 2 + (parte === "tarjetas" ? 1 : 0);
   return (
     <div
       className="m-kanban"
       ref={drag.gridRef}
       role="list"
       aria-label="Tablero de candidatos"
-      style={{ display: "grid", gridTemplateColumns: `repeat(${COLUMNAS.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${BANDAS.length}, auto auto)`, columnGap: 16, rowGap: 0, ["--kanban-cols" as string]: COLUMNAS.length }}
+      style={{ display: "grid", gridTemplateColumns: `repeat(${COLUMNAS.length}, minmax(0, 1fr))`, gridTemplateRows: filas ? `auto repeat(${filas.length}, auto auto)` : "auto auto", columnGap: 16, rowGap: 0, ["--kanban-cols" as string]: COLUMNAS.length }}
     >
       {COLUMNAS.map((col, i) => {
         const xs = items.filter((p) => p.estado === col);
@@ -260,7 +263,12 @@ function TableroPorBanda({ items, titulo, drag, estado, filtrando, conVacante, o
               <span style={{ fontSize: 14, fontWeight: 800, letterSpacing: "-0.01em" }}>{titulo(col)}</span>
               <span style={{ fontSize: 13, fontWeight: 400, color: "#6b6b6b" }}>{xs.length}</span>
             </h3>
-            {BANDAS.map(({ k }) => {
+            {!filas && (
+              <div style={{ gridRow: 2, minHeight: 96, marginTop: 12, border: "1px dashed #c9c9c3", borderRadius: 25, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#a3a39d" }}>
+                {filtrando ? "Ninguno con este filtro" : "Sin candidatos"}
+              </div>
+            )}
+            {(filas ?? []).map(({ k }, n) => {
               const ys = xs.filter((p) => bandaDe(p) === k).sort(ordenEnBanda);
               const visible = k !== "baja" || bajaAbierta;
               return (
@@ -286,7 +294,7 @@ function TableroPorBanda({ items, titulo, drag, estado, filtrando, conVacante, o
                   </AnimatePresence>
                   {visible && ys.length === 0 && (
                     <div style={{ height: 44, margin: "2px 2px 8px", border: "1px dashed #deded8", borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#b5b5af" }}>
-                      {xs.length === 0 && k === "alta" ? (filtrando ? "Ninguno con este filtro" : "Sin candidatos") : "—"}
+                      {xs.length === 0 && n === 0 ? "Sin candidatos" : "—"}
                     </div>
                   )}
                 </div>
@@ -297,7 +305,7 @@ function TableroPorBanda({ items, titulo, drag, estado, filtrando, conVacante, o
       })}
 
       {/* El encabezado de cada fila cruza todas las columnas (encima de ellas en la cuadrícula) */}
-      {BANDAS.map(({ k, label, rango }) => {
+      {(filas ?? []).map(({ k, label, rango }) => {
         const n = cuantos(k);
         const contenido = (
           <>

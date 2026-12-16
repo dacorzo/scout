@@ -10,7 +10,7 @@ import type { EstadoPostulacion, EstudianteTarjeta, Page, Panel, PostulacionEnLi
 import { C, ErrorBox, Notice } from "@/components/ui";
 import { TableroEsqueleto } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
-import { G2, SIN_LLAMADA, Tablero } from "@/components/Tablero";
+import { bandaDe, G2, SIN_LLAMADA, Tablero } from "@/components/Tablero";
 import CandidatoPanel from "@/components/CandidatoPanel";
 import { PasoModal, type Paso, type Quien } from "@/components/Pasos";
 
@@ -31,7 +31,8 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const [items, setItems] = useState<PostulacionEnLista[] | null>(null);
+  // Todas las postulaciones (sin filtrar): los filtros y sus pestañas se calculan aquí
+  const [todos, setTodos] = useState<PostulacionEnLista[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [compat, setCompat] = useState<Compat>("todas");
   const [soloSuper, setSoloSuper] = useState(false);
@@ -41,10 +42,10 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
 
   const load = useCallback(() => {
     setError(null);
-    // El tablero agrupa por match y ordena dentro de cada sección (super like, match, fecha): no hay «Ordenar por»
-    const q = `/reclutador/vacantes/${vacante.id}/postulaciones?orden=match${compat !== "todas" ? `&compatibilidad=${compat}` : ""}${soloSuper ? "&super_like=true" : ""}`;
-    apiAll<PostulacionEnLista>(q).then(setItems).catch((e) => setError(errorMessage(e)));
-  }, [vacante.id, compat, soloSuper]);
+    // El tablero agrupa por match y ordena dentro de cada sección (super like, match, fecha): no hay «Ordenar por».
+    // Se trae todo y se filtra aquí, para saber qué pestañas de compatibilidad tienen a alguien.
+    apiAll<PostulacionEnLista>(`/reclutador/vacantes/${vacante.id}/postulaciones?orden=match`).then(setTodos).catch((e) => setError(errorMessage(e)));
+  }, [vacante.id]);
   useEffect(load, [load]);
 
   // Enlaces desde el Panel o las notificaciones: ?candidate={postulación}
@@ -74,7 +75,12 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
   };
 
   if (!s) return null;
-  const filtrando = compat !== "todas" || soloSuper;
+  const conSuper = todos?.filter((p) => !soloSuper || p.es_super_like) ?? null;
+  // Una pestaña de compatibilidad sólo si hay alguien en esa banda (con el filtro de super likes puesto)
+  const hay = (k: Compat) => k === "todas" || !!conSuper?.some((p) => bandaDe(p) === k);
+  const compatVista: Compat = hay(compat) ? compat : "todas";
+  const items = conSuper?.filter((p) => compatVista === "todas" || bandaDe(p) === compatVista) ?? null;
+  const filtrando = compatVista !== "todas" || soloSuper;
   // Para ← / → en la hoja de quien ya aplicó: los que aplicaron, en el orden del tablero
   const ORDEN: EstadoPostulacion[] = ["aplico", "entrevista", "oferta", "contratado"];
   const aplicados = (items ?? []).filter((p) => ORDEN.includes(p.estado)).sort((a, b) => ORDEN.indexOf(a.estado) - ORDEN.indexOf(b.estado)).map((p) => p.id);
@@ -99,8 +105,8 @@ export default function Candidatos({ vacante, onChanged }: { vacante: Vacante; o
       {/* Filtros: compatibilidad y super likes (el backend filtra) */}
       <div style={{ marginBottom: 20, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, flexWrap: "wrap" }}>
         <div aria-label="Filtrar por compatibilidad" style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-          {MATCH.map((t) => (
-            <button key={t.k} type="button" aria-pressed={compat === t.k} className="vd-tab" onClick={() => setCompat(t.k)} style={tab(compat === t.k)}>
+          {MATCH.filter((t) => hay(t.k)).map((t) => (
+            <button key={t.k} type="button" aria-pressed={compatVista === t.k} className="vd-tab" onClick={() => setCompat(t.k)} style={tab(compatVista === t.k)}>
               {t.dot && <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: t.dot }} />}
               {t.label}
             </button>

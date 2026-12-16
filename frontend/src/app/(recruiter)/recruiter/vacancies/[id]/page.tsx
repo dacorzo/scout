@@ -79,16 +79,17 @@ function Detail({ id }: { id: number }) {
   const r = v.resumen;
   const verificada = s.empresa.estado_verificacion === "verificada";
   const sub = [v.departamento, lugarYTipo(v), v.fecha_limite ? `Aplican hasta el ${fecha(v.fecha_limite)}` : null].filter(Boolean).join(" · ");
+  // Al lado de la insignia del estado (una línea, sin caja)
   const estadoTexto: Record<Vacante["estado"], ReactNode> = {
     borrador: (
       <>
-        Este borrador todavía no lo ve ningún estudiante.
-        {v.faltan_para_publicar.length > 0 && <> Para publicarlo falta: {v.faltan_para_publicar.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}.</>}
+        Todavía no la ve ningún estudiante
+        {v.faltan_para_publicar.length > 0 && <> · Para publicarla falta: {v.faltan_para_publicar.map((c) => CAMPO_VACANTE[c] ?? c).join(", ")}</>}
       </>
     ),
-    activa: <>Publicada desde el {fecha(v.publicada_en)}: los estudiantes la ven en Descubrir.</>,
-    pausada: <>Pausada: no sale en Descubrir. Quien ya estaba en el proceso sigue en él.</>,
-    cerrada: <>Cerrada el {fecha(v.cerrada_en)}: ya no recibe interesados. Para reabrirla, duplícala.</>,
+    activa: <>Desde el {fecha(v.publicada_en)} · Los estudiantes la ven en Descubrir</>,
+    pausada: <>No sale en Descubrir · Quien ya estaba en el proceso sigue en él</>,
+    cerrada: <>El {fecha(v.cerrada_en)} · Ya no recibe interesados. Para reabrirla, duplícala</>,
   };
 
   // Las cinco métricas del diseño original, con los números del backend
@@ -123,6 +124,7 @@ function Detail({ id }: { id: number }) {
           </svg>
         </Link>
         <Badge tone={v.estado === "activa" ? "ok" : v.estado === "pausada" ? "warn" : "neutral"}>{ESTADO_VACANTE[v.estado]}</Badge>
+        <span style={{ fontSize: 13, color: C.muted, minWidth: 0 }}>{estadoTexto[v.estado]}</span>
       </div>
 
       {/* Título y acciones */}
@@ -170,7 +172,6 @@ function Detail({ id }: { id: number }) {
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 24 }}>
-        <Notice tone={v.estado === "activa" ? "ok" : "info"}>{estadoTexto[v.estado]}</Notice>
         {!verificada && (v.estado === "borrador" || v.estado === "pausada") && (
           <Notice tone="warn" title="Tu empresa está en revisión">
             No puedes {v.estado === "borrador" ? "publicar" : "reanudar"} vacantes hasta que Scout la verifique.
