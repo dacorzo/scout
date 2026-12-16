@@ -1,0 +1,38 @@
+# App del estudiante (student/): tipos, lint y la versión para navegador en cada subida y en cada
+# solicitud de unión a `main`, sólo cuando cambia student/. Así lo que se publica en Render compila.
+name: App del estudiante
+
+on:
+  push:
+    paths: ["student/**", ".github/workflows/student.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["student/**", ".github/workflows/student.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  tipos-lint-y-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: student
+    env:
+      # Valores de mentiras sólo para compilar; no son llaves reales.
+      EXPO_PUBLIC_API_URL: http://localhost:8000
+      EXPO_PUBLIC_SUPABASE_URL: https://ejemplo.supabase.co
+      EXPO_PUBLIC_SUPABASE_KEY: sb_publishable_ejemplo
+      EXPO_PUBLIC_WEB_URL: http://localhost:8081
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: student/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+      - run: npx expo export -p web
