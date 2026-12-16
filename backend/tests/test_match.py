@@ -8,6 +8,7 @@ from fractions import Fraction
 
 import pytest
 
+from app.consultas.match import REQUISITOS, armar_preferencias, requisitos
 from app.services.match import banda, match, redondear, redondear_raiz
 
 ESTUDIANTE = {1: "conoce", 2: "domina", 3: "basico", 10: "basico"}   # conoce = Intermedio, domina = Avanzado
@@ -129,3 +130,72 @@ def test_las_que_no_ordeno_van_despues_empatadas():
 def test_requisito_sin_cumplir_aunque_no_haya_nada_que_medir():
     r = match([False], [], [], ESTUDIANTE, [])
     assert (r["eligible"], r["percent"], r["band"]) == (False, 0, "baja")
+
+
+# --- Parte 2 (versión 11): sueldo no divulgado y requisitos imprescindibles -----------------------------
+# Las preferencias las arma quien llama (armar_preferencias); match() sólo recibe las que debe contar.
+
+MUST_P2 = [(1, "conoce"), (2, "basico")]       # Intermedio contra Intermedio, Avanzado contra Básico: 1 y 1
+GOOD_P2 = [(10, "basico")]                     # habilidades = 1.000 en los tres casos
+LUGARES = {"sueldo": 1, "ciudad": 2, "modalidad": 3}
+CUMPLE = {"sueldo": True, "ciudad": True, "modalidad": True}   # el sueldo «cumpliría», pero no se ve
+
+
+def test_t9_sueldo_oculto_y_le_importa_cuenta_como_no_cumplido():
+    p = armar_preferencias(CUMPLE, LUGARES, sueldo_visible=False, ignora_sueldo_no_divulgado=False)
+    assert {x["key"]: x["ok"] for x in p} == {"sueldo": False, "ciudad": True, "modalidad": True}
+    r = match([True], MUST_P2, GOOD_P2, ESTUDIANTE, p)       # α = 1, 2/3, 1/3 → (2/3 + 1/3) / 2
+    assert r == {"eligible": True, "percent": 71, "band": "alta", "skills": 1.0, "prefs": 0.5}
+
+
+def test_t10_sueldo_oculto_e_ignorado_sale_de_la_cuenta_y_se_recompacta():
+    p = armar_preferencias(CUMPLE, LUGARES, sueldo_visible=False, ignora_sueldo_no_divulgado=True)
+    assert [x["key"] for x in p] == ["ciudad", "modalidad"]  # lugares 2 y 3 → 1 y 2 dentro de match()
+    r = match([True], MUST_P2, GOOD_P2, ESTUDIANTE, p)
+    assert r == {"eligible": True, "percent": 100, "band": "alta", "skills": 1.0, "prefs": 1.0}
+
+
+def test_t11_el_sueldo_era_su_unica_preferencia():
+    p = armar_preferencias({"sueldo": True}, {"sueldo": 1}, sueldo_visible=False, ignora_sueldo_no_divulgado=True)
+    assert p == []
+    r = match([True], MUST_P2, GOOD_P2, ESTUDIANTE, p)
+    assert r == {"eligible": True, "percent": 100, "band": "alta", "skills": 1.0, "prefs": None}
+
+
+def test_sueldo_visible_no_cambia_aunque_lo_ignore():
+    p = armar_preferencias(CUMPLE, LUGARES, sueldo_visible=True, ignora_sueldo_no_divulgado=True)
+    assert all(x["ok"] for x in p) and len(p) == 3
+
+
+VACANTE_SIN_REQUISITOS = {"semestre_minimo": None, "semestre_minimo_imprescindible": False, "promedio_minimo": None,
+                          "promedio_minimo_imprescindible": False, "solo_carreras_preferidas": False,
+                          "solo_universidades_preferidas": False}
+ALUMNO = {"semestre": 5, "promedio": 8.0, "carrera_id": 1, "universidad_id": 1}
+
+
+def _bm(**vacante):
+    cumple = requisitos({**VACANTE_SIN_REQUISITOS, **vacante}, ALUMNO, carreras=[2], universidades=[2])
+    return [cumple[r] for r in REQUISITOS], [r for r in REQUISITOS if not cumple[r]]
+
+
+@pytest.mark.parametrize("vacante, falta", [
+    ({}, []),
+    ({"semestre_minimo": 7}, []),                                              # informativo: no cuenta
+    ({"semestre_minimo": 7, "semestre_minimo_imprescindible": True}, ["semestre"]),
+    ({"semestre_minimo": 5, "semestre_minimo_imprescindible": True}, []),
+    ({"promedio_minimo": 9}, []),
+    ({"promedio_minimo": 9, "promedio_minimo_imprescindible": True}, ["promedio"]),
+    ({"solo_carreras_preferidas": True}, ["carrera"]),
+    ({"solo_universidades_preferidas": True}, ["universidad"]),
+])
+def test_tabla_de_requisitos_imprescindibles(vacante, falta):
+    bm, faltantes = _bm(**vacante)
+    assert faltantes == falta
+
+
+def test_semestre_imprescindible_sin_cumplir_da_0_y_sin_marcar_no_cambia_nada():
+    bm, _ = _bm(semestre_minimo=7, semestre_minimo_imprescindible=True)
+    r = match(bm, MUST_P2, GOOD_P2, ESTUDIANTE, prefs(True))
+    assert (r["eligible"], r["percent"], r["band"]) == (False, 0, "baja")
+    bm, _ = _bm(semestre_minimo=7)
+    assert match(bm, MUST_P2, GOOD_P2, ESTUDIANTE, prefs(True)) == match([], MUST_P2, GOOD_P2, ESTUDIANTE, prefs(True))
